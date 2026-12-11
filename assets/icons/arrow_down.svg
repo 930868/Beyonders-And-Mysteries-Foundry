@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Uploaded to: SVG Repo, www.svgrepo.com, Transformed by: SVG Repo Mixer Tools -->
+
+<svg
+   width="200px"
+   height="200px"
+   viewBox="0 0 24 24"
+   fill="none"
+   style="width: 200px; height: 200px; color: rgb(255, 255, 255);"
+   stroke="#ffffff"
+   version="1.1"
+   id="svg1"
+   sodipodi:docname="arrow_down.svg"
+   inkscape:version="1.3.2 (091e20e, 2023-11-25, custom)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs1" />
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#cccccc"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="1"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="3.945"
+     inkscape:cx="99.873257"
+     inkscape:cy="100"
+     inkscape:window-width="1920"
+     inkscape:window-height="1027"
+     inkscape:window-x="-8"
+     inkscape:window-y="-8"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg1" />
+  <g
+     id="SVGRepo_bgCarrier"
+     stroke-width="0" />
+  <g
+     id="SVGRepo_tracerCarrier"
+     stroke-linecap="round"
+     stroke-linejoin="round" />
+  <g
+     id="SVGRepo_iconCarrier"
+     style="fill:#000000;fill-opacity:0;stroke:#ffffff;stroke-opacity:1"
+     transform="matrix(-1,0,0,1,24,0)">
+    <!-- Uploaded to: SVG Repo, www.svgrepo.com, Generator: SVG Repo Mixer Tools -->
+    <path
+       fill-rule="evenodd"
+       clip-rule="evenodd"
+       d="M 1,12 C 1,18.0751 5.92487,23 12,23 18.0751,23 23,18.0751 23,12 23,5.92487 18.0751,1 12,1 5.92487,1 1,5.92487 1,12 Z m 6.83335,0 c -0.33705,0 -0.64091,0.2088 -0.76989,0.5291 -0.12899,0.3203 -0.05769,0.689 0.18064,0.9341 l 4.1666,4.2857 c 0.3255,0.3348 0.8531,0.3348 1.1786,0 l 4.1666,-4.2857 c 0.2383,-0.2451 0.3096,-0.6138 0.1806,-0.9341 C 16.8076,12.2088 16.5037,12 16.1666,12 H 14 V 7 C 14,6.44771 13.5523,6 13,6 h -2 c -0.5523,0 -1,0.44771 -1,1 v 5 z"
+       fill="#ffffff"
+       id="path1"
+       style="fill:#000000;fill-opacity:0;stroke:#ffffff;stroke-opacity:1" />
+  </g>
+</svg>

@@ -1,0 +1,4953 @@
+
+import {rollD10Pool} from "../rolls/roll.js";
+import {assignPathwayToActor, getPathwayAttributeCeiling, getPathwayAttributeScoreOptions, getPathwayItemForActor} from "./pathwayProgression.js";
+import {grantEligibleBeyonderPowers} from "./beyonderPowerProgression.js";
+import {
+    getAvailableDeterminationMaximum,
+    getConditionActionBlockReason,
+    getEffectiveDeterminationMax,
+    getIntegrityPenalty,
+    getStabilityValue,
+    getUsableSpirituality
+} from "./progressionRules.js";
+import {getSequenceTier} from "../models/pathwayItem.js";
+import {getPathwayProfileScaling} from "../models/pathwayProfiles.js";
+import {captureSheetViewState, preserveSheetViewState} from "../sheets/sheetViewState.js";
+import {
+    allocateMythicDice,
+    applyMythicalFormTokenSize,
+    advanceMythicalFormRound,
+    getMythicalCreatureForm,
+    getMythicalFormLockedSpirituality,
+    getMythicalFormIntegrity,
+    getMythicalFormStageLimit,
+    getMythicalFormTokenSizeOptions,
+    getMythicProficiencyDifficultyReduction,
+    recordMythicalFormSpiritualitySpend,
+    restoreMythicalFormTokenSize,
+    MYTHICAL_CREATURE_FORM_FLAG,
+    MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG,
+    MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG,
+    MYTHICAL_FORM_RECOVERY_FLAG
+} from "./mythicalCreatureForm.js";
+import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
+import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./integrityRecovery.js";
+import {applyDamage, withIntegrityUpdateLock} from "./damageApplication.js";
+import {resolveIncomingDamage} from "./damageImmunities.js";
+import {reloadWeapon, runWeaponAttack} from "./inventoryCombat.js";
+import {INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
+import {
+    castEffectMaker,
+    EFFECT_MAKER_ACTIVE_FLAG,
+    EFFECT_MAKER_ATTEMPTS,
+    EFFECT_MAKER_PRESETS_FLAG,
+    getEffectMakerAttemptDifficulty,
+    getEffectMakerBonusDescription,
+    getEffectMakerConditionDescription,
+    getEffectMakerConditionOptions,
+    getEffectMakerDamageDescription,
+    getEffectMakerDurationLabel,
+    getEffectMakerTargetDescription,
+    removeEffectMakerActiveEffect
+} from "./effectMaker.js";
+import {
+    BEYONDER_POWER_ABILITY_OPTIONS,
+    BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+    BEYONDER_POWER_BASE_POOL_TYPES,
+    getEffectiveBeyonderPowerSpiritualityCost,
+    getBeyonderPowerAbilityModifiers,
+    getBeyonderPowerAttributeModifiers,
+    getEffectiveBeyonderPowerVersion
+} from "../models/beyonderPower.js";
+
+const {HandlebarsApplicationMixin} = foundry.applications.api;
+const {ActorSheetV2} = foundry.applications.sheets;
+const INVENTORY_ITEM_TYPES = new Set(["Weapon", "Armor", "Other", "Container"]);
+
+const ABILITY_ATTRIBUTE_OPTIONS = [
+    {key: "strength", label: "Strength", category: "physical"},
+    {key: "dexterity", label: "Dexterity", category: "physical"},
+    {key: "stamina", label: "Stamina", category: "physical"},
+    {key: "presence", label: "Presence", category: "social"},
+    {key: "manipulation", label: "Manipulation", category: "social"},
+    {key: "appearance", label: "Appearance", category: "social"},
+    {key: "perception", label: "Perception", category: "mental"},
+    {key: "intelligence", label: "Intelligence", category: "mental"},
+    {key: "wisdom", label: "Wisdom", category: "mental"}
+];
+
+const PHYSICAL_CONDITIONS = [
+    {key:"prone", name:"Prone", description:"−2d on melee and ranged attacks; adjacent attackers receive −1 difficulty against them."},
+    {key:"grappled", name:"Grappled", description:"Zero movement and −2d on everything that requires the arms. Whoever grapples is also occupied."},
+    {key:"immobilized", name:"Immobilized", description:"Zero movement, −2d on Dodge, but the arms respond if they are free."},
+    {key:"stunned", name:"Stunned", description:"Loses the main action of the next turn and cannot react until acting again."},
+    {key:"slowed", name:"Slowed", description:"Half movement and no running or jumping action."},
+    {key:"blinded", name:"Blinded", description:"Automatic failure on everything that depends on seeing. +3 to attack and Dodge difficulty; cannot choose a target beyond touch range."},
+    {key:"deafened", name:"Deafened", description:"Automatic failure on everything that depends on hearing. Immune to effects that require listening, including beneficial ones."},
+    {key:"silenced", name:"Silenced", description:"Does not speak, chant, or cast anything that requires voice, incantation, or declared concentration. An effect already in progress continues."},
+    {key:"paralyzed", name:"Paralyzed", description:"Conscious and with no action at all, not even reactive. Attacks against them receive −2 difficulty."},
+    {key:"petrified", name:"Petrified", description:"Turned to stone. Does not act, does not perceive, and does not age; counts as an object with hardness equivalent to Stamina 8. Aggravated damage suffered in this state is permanent."},
+    {key:"offGuard", name:"Off-Guard", description:"Loses the benefit of Dodge and cover against one specific attack."},
+    {key:"flanked", name:"Flanked", description:"Attacked by two or more enemies from opposite directions. −1 to the difficulty of melee attacks against them."}
+];
+
+const MENTAL_CONDITIONS = [
+    {key:"frightened", name:"Frightened", description:"Cannot voluntarily approach the source and suffers −2d on every roll while able to see it."},
+    {key:"confused", name:"Confused", description:"Loses fine control of their action: the Narrator chooses a plausible target or direction among those available, and the character cannot cast a Beyonder Effect."},
+    {key:"apathetic", name:"Apathetic", description:"Takes no initiative. Only reacts, and only to what affects them directly."},
+    {key:"asleep", name:"Asleep", description:"Unconscious and Off-Guard. Dreams, and is therefore accessible to dream effects."},
+    {key:"charmed", name:"Charmed", description:"Does not attack the source nor act against its declared interest, and treats it as a trusted person. Does not obey absurd orders nor kill themself."},
+    {key:"dominated", name:"Dominated", description:"Obeys direct orders from the source, including in combat. An order that demands their own death or betrays a mental anchor grants a new immediate roll."},
+    {key:"possessed", name:"Possessed", description:"Another consciousness operates the body. The player loses control of the character and the Narrator runs them."},
+    {key:"maddened", name:"Maddened", description:"Loses their reason for a scene: acts on the compulsion the effect planted, does not recognize allies, and does not cast with precision. Imposes 1 Stability roll at the end."}
+];
+
+const EXHAUSTION_DESCRIPTION = "Accumulates levels of Exhaustion from 1 to 3. If checked without a number, it is level 1. Level 1: −2d on physical rolls and −1 to the usable Spirituality pool. Level 2: −3d on physical rolls, −1d on all other rolls, and −2 to the usable pool. Level 3: −4d on physical rolls, −2d on all other rolls, and −3 to the usable pool; cannot run or take a complex action.";
+
+
+const EFFECT_MAKER_DEFAULT_STATE = {
+    attempt:"current",
+    spiritualityReduction:0,
+    determinationSpend:0,
+    mythicalScope:"none",
+    name:"",
+    allocation:{damage:0, duration:0, targets:0, conditions:0, bonusDice:0, bonusDifficulty:0, bonusAutomatic:0},
+    damageType:"bashing",
+    conditionKey:"prone",
+    burningMystical:false,
+    sickMystical:false,
+    successes:null,
+    difficulty:null,
+    rollError:""
+};
+
+const WALLET_CURRENCY_PENCE = {
+    pounds:240,
+    soli:12,
+    pence:1
+};
+
+const WEEKLY_INCOME_BY_RESOURCES = [
+    {amount:0, currency:"pence", pence:0, label:"Nothing"},
+    {amount:15, currency:"soli", pence:180, label:"15 Soli"},
+    {amount:60, currency:"soli", pence:720, label:"60 Soli"},
+    {amount:12, currency:"pounds", pence:2880, label:"12 Pounds"},
+    {amount:60, currency:"pounds", pence:14400, label:"60 Pounds"},
+    {amount:500, currency:"pounds", pence:120000, label:"500 Pounds"}
+];
+
+function formatWalletMoney(totalPence) {
+    const total = Math.trunc(Number(totalPence) || 0);
+    const sign = total < 0 ? "-" : "";
+    let remaining = Math.abs(total);
+    const pounds = Math.floor(remaining / WALLET_CURRENCY_PENCE.pounds);
+    remaining %= WALLET_CURRENCY_PENCE.pounds;
+    const soli = Math.floor(remaining / WALLET_CURRENCY_PENCE.soli);
+    const pence = remaining % WALLET_CURRENCY_PENCE.soli;
+    const parts = [];
+
+    if (pounds) parts.push(`${pounds} Pound${pounds === 1 ? "" : "s"}`);
+    if (soli) parts.push(`${soli} Soli`);
+    if (pence) parts.push(`${pence} Pence`);
+    if (!parts.length) return "0 Pence";
+    return `${sign}${parts.join(", ")}`;
+}
+
+function formatSignedBonus(value) {
+    const number = Math.trunc(Number(value) || 0);
+    return `${number >= 0 ? "+" : ""}${number}`;
+}
+
+function getInventoryModifierDescriptions(section, options) {
+    const descriptions = [];
+    for (const option of options) {
+        const setting = section?.[option.fieldKey];
+        if (setting?.enabled !== true) continue;
+        const effects = [];
+        const dice = Math.trunc(Number(setting.modifier) || 0);
+        const difficulty = Math.max(0, Math.trunc(Number(setting.difficultyReduction) || 0));
+        const automatic = Math.max(0, Math.trunc(Number(setting.automaticSuccesses) || 0));
+        if (dice) effects.push(`${formatSignedBonus(dice)}d`);
+        if (difficulty) effects.push(`-${difficulty} difficulty`);
+        if (automatic) effects.push(`+${automatic} automatic successes`);
+        if (setting.doubleDice) effects.push("Double the Dice");
+        descriptions.push({label:option.label, effects:effects.join(", "), description:String(setting.description ?? "")});
+    }
+    return descriptions;
+}
+
+function getEffectivePowerSequence(powerSystem, currentSequence) {
+    return getEffectiveBeyonderPowerVersion(powerSystem, currentSequence).sequence;
+}
+
+function getEffectMakerSpiritualityReductionLimit(actor, attempt, activeEffectCount = 0) {
+    const activeCount = Math.max(0, Math.trunc(Number(activeEffectCount) || 0));
+    const baseDifficulty = getEffectMakerAttemptDifficulty(attempt) + activeCount;
+    const availableSpirituality = getUsableSpirituality(actor);
+    return Math.min(3, Math.max(0, baseDifficulty - 3), availableSpirituality);
+}
+
+function getEffectMakerDeterminationLimit(actor) {
+    const temporaryDetermination = Math.max(0, Math.trunc(Number(actor?.system?.determination?.determination?.temp) || 0));
+    return Math.min(temporaryDetermination, Math.max(0, Math.trunc(Number(getAvailableDeterminationMaximum(actor)) || 0)));
+}
+
+function getDigestionImagePath(value) {
+    const digestion = Math.min(100, Math.max(0, Math.trunc(Number(value) || 0)));
+    const image = digestion < 10 ? "Empty" : String(Math.ceil(digestion / 10) * 10);
+    return `systems/Beyond/assets/digestion/${image}.svg`;
+}
+
+function getMythicalFormDisplayName(sequence) {
+    return ({
+        4:"Incomplete Mythical Creature Form",
+        3:"Stable Incomplete Mythical Creature Form",
+        2:"Complete Mythical Creature Form",
+        1:"Complete Angelic Mythical Creature Form",
+        0:"Divine Form"
+    })[Number(sequence)] ?? "Mythical Creature Form";
+}
+
+function getMythicalFormButtonName(sequence) {
+    return Number(sequence) >= 3
+        ? "Incomplete Mythical Creature Form"
+        : "Complete Mythical Creature Form";
+}
+
+function getPathwayTierValue(sequence) {
+    if (sequence === 0) return "Above";
+    if (sequence >= 1 && sequence <= 4) return "High";
+    if (sequence >= 5 && sequence <= 7) return "Mid";
+    return "Low";
+}
+
+function getStabilityOutcomeLabel(entry) {
+    const labels = {
+        stability:amount => `Stability +${amount}`,
+        derangement:amount => amount > 0 ? `Derangement x${amount} (add manually)` : "Derangement (add item manually)",
+        determinationMax:amount => `Maximum Determination −${amount}`,
+        determinationTemp:amount => `Temporary Determination −${amount}`
+    };
+
+    const outcomes = Array.isArray(entry.outcomes)
+        ? entry.outcomes
+        : entry.outcome && !["none", "pending", "multiple"].includes(String(entry.outcome))
+            ? [{type:entry.outcome, amount:entry.outcomeAmount}]
+            : [];
+
+    if (outcomes.length) {
+        return outcomes.map(outcome => labels[outcome.type]?.(Number(outcome.amount) || 0)).filter(Boolean).join("; ");
+    }
+    if (entry.outcome === "pending") return "Consequence not selected";
+    return "";
+}
+
+export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
+    static DEFAULT_OPTIONS = {
+        ...super.DEFAULT_OPTIONS,
+        classes: ["beyond", "beyonder"],
+        position: {width: 950, height: 900},
+        window: {
+            ...super.DEFAULT_OPTIONS.window,
+            title: "",
+            resizable: true,
+            minimizable: true
+        },
+        form: {
+            ...super.DEFAULT_OPTIONS.form,
+            submitOnChange: true,
+            closeOnSubmit: false
+        }
+    };
+
+    get title() {
+        return this.actor.name;
+    }
+
+    static PARTS = {
+        form: {
+            template: "systems/Beyond/templates/actor/beyonder-sheet.hbs"
+        }
+    };
+
+    _saveScrollPosition() {
+        captureSheetViewState(this);
+        const page = this.element.querySelector(".sheet-page:not([hidden])");
+        if (!page?.dataset.page) return;
+        this._savedScrollPositions ??= {};
+        this._savedScrollPositions[page.dataset.page] = page.scrollTop;
+    }
+
+    async _onAdvantageousSequenceSettingChange(event) {
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+
+        const toggle = this.element.querySelector("[data-advantageous-sequences-toggle]");
+        const averageSequenceInput = this.element.querySelector("[data-advantageous-sequences-average]");
+        const currentAverageSequence = this.actor.system.combatRules?.averageEnemySequence;
+        const selectedAverageSequence = averageSequenceInput?.value ?? currentAverageSequence;
+        const averageEnemySequence = toggle?.checked !== true || selectedAverageSequence === "" || selectedAverageSequence === null || selectedAverageSequence === undefined
+            ? null
+            : Number(selectedAverageSequence);
+        const update = {
+            "system.combatRules.advantageousSequences":toggle?.checked === true
+        };
+        if (toggle?.checked !== true || averageEnemySequence === null || (Number.isInteger(averageEnemySequence) && averageEnemySequence >= 0 && averageEnemySequence <= 9)) {
+            update["system.combatRules.averageEnemySequence"] = averageEnemySequence;
+        }
+
+        try {
+            await this.actor.update(update);
+        } catch (error) {
+            console.error("Beyond | Could not save Advantageous Sequences settings", error);
+            ui.notifications.error("Could not save the Advantageous Sequences setting.");
+        }
+    }
+
+
+    /* ============================================
+       1. PREPARE SHEET CONTEXT
+    ============================================ */
+
+    async _prepareContext(options) {
+        console.log("Beyond | Preparing BeyonderSheet context");
+
+        const context = await super._prepareContext(options);
+
+        context.actor = this.actor;
+        context.system = this.actor.system;
+        context.editable = this.isEditable;
+        context.isGM = game.user.isGM;
+        const averageEnemySequence = context.system.combatRules?.averageEnemySequence;
+        context.hasAverageEnemySequence = Number.isInteger(Number(averageEnemySequence)) &&
+            averageEnemySequence !== null && averageEnemySequence !== undefined;
+        context.enemyAverageSequenceOptions = Array.from({length:10}, (_, sequence) => ({
+            number:sequence,
+            label:`Sequence ${sequence} (${10 - sequence} Sequence Points)`,
+            selected:context.hasAverageEnemySequence && Number(averageEnemySequence) === sequence
+        }));
+        context.tierLabel = getSequenceTier(
+            context.system.pathway?.sequence?.number
+        ) ?? "Mundane";
+
+        const pathwaySystem = context.system.pathway ?? {};
+        const currentSequenceNumber = Number(pathwaySystem.sequence?.number);
+        const pathwayProfileLabels = {
+            mystic:"Mystic",
+            mixed:"Mixed",
+            corporeal:"Corporeal"
+        };
+        let pathwayItemForContext = null;
+        let pathwayIcon = this.actor.getFlag("Beyond", "pathwayIcon");
+        if (!pathwayIcon && pathwaySystem.pathway?.name) {
+            try {
+                pathwayItemForContext = await getPathwayItemForActor(this.actor);
+                if (pathwayItemForContext?.img) {
+                    pathwayIcon = pathwayItemForContext.img;
+                    if (this.isEditable) {
+                        await this.actor.setFlag("Beyond", "pathwayIcon", pathwayIcon);
+                    }
+                }
+            } catch (error) {
+                console.warn("Beyond | Could not load the assigned Pathway icon", error);
+            }
+        }
+        context.pathwayPage = {
+            name:pathwaySystem.pathway?.name || "No Pathway assigned",
+            hasPathway:Boolean(pathwaySystem.pathway?.name),
+            sequenceNumber:pathwaySystem.sequence?.number,
+            sequenceName:pathwaySystem.sequence?.name,
+            hasSequence:pathwaySystem.sequence?.number !== null && pathwaySystem.sequence?.number !== undefined,
+            profile:pathwayProfileLabels[pathwaySystem.pathway?.profile] ?? (pathwaySystem.pathway?.profile || "Not set"),
+            authorities:pathwaySystem.pathway?.authority,
+            icon:pathwayIcon,
+            actingMethod:pathwaySystem.actingMethod ?? "",
+            anchors:pathwaySystem.anchors ?? ""
+        };
+        const activeMythicalForm = getMythicalCreatureForm(this.actor);
+        let formQuality = String(activeMythicalForm?.quality ?? "");
+        let formBurden = String(activeMythicalForm?.burden ?? "");
+        if (activeMythicalForm && (!formQuality || !formBurden)) {
+            try {
+                pathwayItemForContext ??= await getPathwayItemForActor(this.actor);
+                formQuality ||= String(pathwayItemForContext?.system?.mythicalQuality ?? "");
+                formBurden ||= String(pathwayItemForContext?.system?.mythicalBurden ?? "");
+            } catch (error) {
+                console.warn("Beyond | Could not load Pathway Mythical Form descriptions", error);
+            }
+        }
+        context.mythicalIntegrity = getMythicalFormIntegrity(this.actor);
+        const formSequence = activeMythicalForm ? Number(activeMythicalForm.sequence) : currentSequenceNumber;
+        const formName = getMythicalFormDisplayName(formSequence);
+        const buttonFormName = getMythicalFormButtonName(formSequence);
+        const mythicAttributeLabels = {
+            strength:"Strength", dexterity:"Dexterity", stamina:"Stamina",
+            presence:"Presence", manipulation:"Manipulation", appearance:"Appearance",
+            perception:"Perception", intelligence:"Intelligence", wisdom:"Wisdom"
+        };
+        const mythicDiceAttributes = Object.entries(activeMythicalForm?.mythicDiceAllocation?.byAttribute ?? {})
+            .filter(([, dice]) => Math.max(0, Math.trunc(Number(dice) || 0)) > 0)
+            .map(([attribute]) => mythicAttributeLabels[attribute] ?? attribute);
+        const mythicProficiencies = (activeMythicalForm?.mythicProfile?.signatureAbilities ?? [])
+            .map(abilityKey => {
+                const ability = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === abilityKey);
+                if (!ability) return null;
+                return {
+                    label:ability.label,
+                    difficultyReduction:getMythicProficiencyDifficultyReduction(this.actor, abilityKey)
+                };
+            })
+            .filter(Boolean);
+        const sessionFormPenalty = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG)) || 0));
+        const formRecovery = this.actor.getFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG) ?? {};
+        const physicalRecoveryPenalty = Math.max(0, Math.trunc(Number(formRecovery.physicalPenalty) || 0));
+        let safeDuration = "Safe duration: no limit.";
+        if (activeMythicalForm?.sequence === 4) {
+            const safeRounds = Math.max(0, Math.trunc(Number(activeMythicalForm.safeRounds) || 0));
+            const roundsElapsed = Math.max(0, Math.trunc(Number(activeMythicalForm.roundsElapsed) || 0));
+            const scenesElapsed = Math.max(0, Math.trunc(Number(activeMythicalForm.scenesElapsed) || 0));
+            const remainingRounds = scenesElapsed >= 1 ? 0 : Math.max(0, safeRounds - roundsElapsed);
+            safeDuration = `Safe for ${remainingRounds} more round${remainingRounds === 1 ? "" : "s"}, up to one scene.`;
+        } else if (activeMythicalForm?.sequence === 3 || activeMythicalForm?.sequence === 2) {
+            const safeScenes = Math.max(0, Math.trunc(Number(activeMythicalForm.safeScenes) || 0));
+            const scenesElapsed = Math.max(0, Math.trunc(Number(activeMythicalForm.scenesElapsed) || 0));
+            const scenesRemaining = Math.max(0, safeScenes - scenesElapsed);
+            safeDuration = `Safe for ${scenesRemaining} scene${scenesRemaining === 1 ? "" : "s"}.`;
+        } else if (activeMythicalForm?.sequence === 0) {
+            safeDuration = "Permanent form.";
+        }
+        context.mythicalForm = {
+            available:Boolean(activeMythicalForm) || (
+                pathwaySystem.sequence?.number !== null &&
+                pathwaySystem.sequence?.number !== undefined &&
+                pathwaySystem.sequence?.number !== "" &&
+                Number.isInteger(currentSequenceNumber) &&
+                currentSequenceNumber >= 0 &&
+                currentSequenceNumber <= 4 &&
+                Boolean(pathwaySystem.pathway?.name)
+            ),
+            active:Boolean(activeMythicalForm),
+            name:formName,
+            buttonLabel:activeMythicalForm ? `Leave ${buttonFormName}` : `Enter ${buttonFormName}`,
+            showTransformation:Boolean(activeMythicalForm && formSequence <= 2),
+            transformationLabel:activeMythicalForm?.transformation === "partial" ? "Partial" : "Full",
+            quality:formQuality,
+            burden:formBurden,
+            mythicDiceAttributes,
+            mythicProficiencies,
+            mythicBoxes:getMythicalFormIntegrity(this.actor)?.maximum ?? 0,
+            tokenSize:activeMythicalForm?.tokenSize ?? "",
+            safeDuration,
+            roundsElapsed:Math.max(0, Math.trunc(Number(activeMythicalForm?.roundsElapsed) || 0)),
+            scenesElapsed:Math.max(0, Math.trunc(Number(activeMythicalForm?.scenesElapsed) || 0)),
+            overstayRounds:Math.max(0, Math.trunc(Number(activeMythicalForm?.overstayRounds) || 0)),
+            spiritualitySpent:Math.max(0, Math.trunc(Number(activeMythicalForm?.spiritualitySpent) || 0)),
+            manualRoundAvailable:!game.combat?.started || !Array.from(game.combat.combatants ?? []).some(combatant => combatant.actorId === this.actor.id),
+            sessionPenalty:sessionFormPenalty,
+            canClearSessionPenalty:game.user.isGM && sessionFormPenalty > 0,
+            physicalRecoveryPenalty,
+            lockedSpirituality:getMythicalFormLockedSpirituality(this.actor)
+        };
+        const progressionDetermination = context.system.determination ?? {};
+        const digestionValue = Math.min(100, Math.max(0, Math.trunc(Number(pathwaySystem.sequence?.digestion) || 0)));
+        const digestionOverflow = Math.min(19, Math.max(0, Math.trunc(Number(pathwaySystem.sequence?.digestionOverflow) || 0)));
+        const stabilityValue = getStabilityValue(this.actor);
+        const transgressionRaw = progressionDetermination.transgressions?.value;
+        const transgressionValue = transgressionRaw === null || transgressionRaw === undefined
+            ? null
+            : Number(transgressionRaw);
+        const transgressionOverflow = Math.max(0, Math.trunc(Number(progressionDetermination.transgressions?.overflow) || 0));
+        const stabilityStages = ["Lucid", "Tense", "Shaken", "Fragmented", "Fragmented", "Dissociated", "Dissociated", "Collapse"];
+        const transgressionStage = transgressionValue === null ? "None" :
+            transgressionValue === 0 ? "Clear" :
+            transgressionValue <= 2 ? "Residue" :
+            transgressionValue <= 4 ? "Dissonance" :
+            transgressionValue <= 6 ? "Resonance" :
+            transgressionValue <= 8 ? "Creator's Voice" :
+            transgressionValue === 9 ? "Imminent Rupture" : "Rupture";
+        const collapseApplied = stabilityValue === 7 && progressionDetermination.stability?.collapseApplied === true;
+        const collapsePending = stabilityValue === 7 && !collapseApplied;
+        const stabilityEffects = [
+            "No Stability penalties.",
+            "Effective Determination -1; Stability roll difficulty +1.",
+            "Effective Determination -2; Perception and Wisdom rolls -1 die.",
+            "Effective Determination -3; mental and social rolls -2 dice.",
+            "Effective Determination -4; mental and social rolls -2 dice.",
+            "Effective Determination -5; mental and social rolls -3 dice; Sequence rolls -1 die.",
+            "Effective Determination -6; mental and social rolls -3 dice; Sequence rolls -1 die.",
+            collapseApplied
+                ? "Collapse applied: Effective Determination -7; Temporary Determination unavailable; Loss of Control advanced."
+                : "Collapse is ready to apply. Effective Determination is -7; use the button below to advance Loss of Control and make Temporary Determination unavailable."
+        ];
+        let transgressionEffects = transgressionValue === null
+            ? "No transgressions recorded."
+            : transgressionValue === 0
+                ? "Rupture cleared the Transgression track."
+                : transgressionValue <= 2
+                    ? "The next Stability roll difficulty increases by 1."
+                    : transgressionValue <= 4
+                        ? "Sequence roll difficulty +1; Loss of Control difficulty +1."
+                        : transgressionValue <= 6
+                            ? "Narrative consequences decided by the Narrator."
+                            : transgressionValue <= 8
+                                ? "Creator's Voice; narrative consequences."
+                                : transgressionValue === 9
+                                    ? "Imminent Rupture; narrative consequences."
+                                    : "Rupture is ready to apply; it clears this track and advances Loss of Control.";
+        if (transgressionOverflow > 0) {
+            transgressionEffects += ` ${transgressionOverflow} additional Transgression${transgressionOverflow === 1 ? " is" : "s are"} queued after Rupture.`;
+        }
+        const residuePending = progressionDetermination.transgressions?.residuePending === true;
+        if (residuePending && (transgressionValue === null || transgressionValue > 2)) {
+            transgressionEffects += " A Residue penalty is pending on the next Stability roll.";
+        }
+        const controlValue = Math.min(4, Math.max(0, Math.trunc(Number(progressionDetermination.control?.value) || 0)));
+        context.progressionPage = {
+            digestion:digestionValue,
+            digestionImage:getDigestionImagePath(digestionValue),
+            digestionOverflow,
+            canIncreaseDigestion:digestionValue < 100,
+            canDecreaseDigestion:digestionValue > 0,
+            canAdvance:digestionValue >= 60 &&
+                Boolean(pathwaySystem.pathway?.name) &&
+                Number.isInteger(currentSequenceNumber) &&
+                currentSequenceNumber > 0,
+            transgressions:transgressionValue,
+            transgressionOverflow,
+            hasTransgressions:transgressionValue !== null,
+            canApplyRupture:transgressionValue === 10,
+            canIncreaseTransgressions:transgressionValue === null || transgressionValue < 10,
+            canDecreaseTransgressions:(transgressionValue !== null && transgressionValue > 0) || transgressionOverflow > 0,
+            transgressionBoxes:Array.from({length:10}, (_, index) => ({
+                active:transgressionValue !== null && transgressionValue >= index + 1
+            })),
+            transgressionStage,
+            transgressionEffects,
+            stability:stabilityValue,
+            stabilityStage:stabilityStages[stabilityValue],
+            stabilityEffects:stabilityEffects[stabilityValue],
+            stabilityBoxes:Array.from({length:7}, (_, index) => ({active:stabilityValue >= index + 1})),
+            isCollapse:collapseApplied,
+            collapsePending,
+            stabilityAtMaximum:stabilityValue === 7,
+            canRollStability:getEffectiveDeterminationMax(this.actor) > 0,
+            control:controlValue,
+            controlAtFinalRung:controlValue >= 4,
+            controlRungs:[
+                {number:1, label:"Instability"},
+                {number:2, label:"Destabilization"},
+                {number:3, label:"Mental Pollution"},
+                {number:4, label:"Absolute Loss of Control"}
+            ].map(rung => ({
+                ...rung,
+                active:controlValue >= rung.number,
+                current:controlValue === rung.number
+            }))
+        };
+        const stabilityHistory = Array.from(progressionDetermination.stability?.history ?? []);
+        const stabilityTriggerMap = new Map();
+        for (const entry of stabilityHistory) {
+            const triggerKey = String(entry.trigger ?? "").trim().toLocaleLowerCase();
+            if (!triggerKey) continue;
+            const previous = stabilityTriggerMap.get(triggerKey);
+            stabilityTriggerMap.set(triggerKey, {
+                trigger:String(entry.trigger).trim(),
+                baseDifficulty:Number(entry.baseDifficulty) || 6,
+                exposures:(previous?.exposures ?? 0) + 1
+            });
+        }
+        context.stabilityTriggers = [...stabilityTriggerMap.values()]
+            .sort((a, b) => a.trigger.localeCompare(b.trigger));
+        context.stabilityHistory = [...stabilityHistory]
+            .reverse()
+            .map(entry => ({
+                ...entry,
+                outcomeLabel:getStabilityOutcomeLabel(entry),
+                timestampLabel:entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ""
+            }));
+        context.stabilityHistoryCount = stabilityHistory.length;
+
+        context.importanceOptions = ["Primary", "Secondary", "Tertiary"];
+        context.importanceInitials = {Primary: "P", Secondary: "S", Tertiary: "T"};
+        context.attributeDots = {};
+        context.abilityGroups = {};
+
+        const currentSequence = context.system.pathway?.sequence?.number;
+        const activeMythicDiceByAttribute = activeMythicalForm?.mythicDiceAllocation?.byAttribute ?? {};
+
+        const favoritePowerIds = new Set(
+            this.actor.getFlag("Beyond", "favoriteBeyonderPowers") ?? []
+        );
+        context.beyonderPowers = this.actor.items
+            .filter(item => item.type === "BeyonderPower")
+            .map(item => {
+                const activeVersion = getEffectiveBeyonderPowerVersion(item.system, currentSequence);
+                const relevantAbilities = getBeyonderPowerAbilityModifiers(item.system, currentSequence);
+                const relevantAttributes = getBeyonderPowerAttributeModifiers(item.system, currentSequence);
+                const configuredRolls = Array.from(activeVersion.preMadeRolls ?? []);
+                const preMadeRolls = configuredRolls.map((roll, index) => {
+                    const ability = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === roll.ability);
+                    const attribute = ABILITY_ATTRIBUTE_OPTIONS.find(option => option.key === roll.attribute);
+                    const poolType = BEYONDER_POWER_BASE_POOL_TYPES[roll.poolType] ? roll.poolType : "ability";
+                    const poolSummary = poolType === "ability" && roll.ability !== "none"
+                        ? `${ability?.label ?? roll.ability} + ${attribute?.label ?? roll.attribute}`
+                        : poolType === "attribute" || (poolType === "ability" && roll.ability === "none")
+                            ? attribute?.label ?? roll.attribute
+                            : poolType === "determination"
+                                ? "Effective Determination"
+                                : "Sequence Points";
+                    return {
+                        ...roll,
+                        index,
+                        poolType,
+                        poolSummary,
+                        isAbilityPool:poolType === "ability",
+                        displayName:roll.name || poolSummary,
+                        abilityLabel:ability?.label ?? roll.ability,
+                        attributeLabel:attribute?.label ?? roll.attribute,
+                        quickRollLabel:configuredRolls.length === 1 ? "Roll" : `Roll ${index + 1}`
+                    };
+                });
+                return {
+                    id:item.id,
+                    name:item.name,
+                    sequence:Number(item.system.sequence),
+                    spiritualityCost:getEffectiveBeyonderPowerSpiritualityCost(item.system, currentSequence),
+                    pathwayName:item.system.pathwayName,
+                    description:item.system.description,
+                    activeVersionSequence:activeVersion.sequence,
+                    activeVersionLabel:activeVersion.isUpgrade
+                        ? `S.${activeVersion.sequence}`
+                        : `Origin · S.${activeVersion.sequence}`,
+                    isUpgraded:activeVersion.isUpgrade,
+                    enhancements:Array.from(item.system.upgrades ?? [])
+                        .filter(upgrade =>
+                            currentSequence !== null && currentSequence !== undefined && currentSequence !== "" &&
+                            Number.isInteger(Number(currentSequence)) &&
+                            Number(upgrade.sequence) >= Number(currentSequence) &&
+                            Number(upgrade.sequence) < Number(item.system.sequence)
+                        )
+                        .map(upgrade => ({
+                            sequence:Number(upgrade.sequence),
+                            description:String(upgrade.description ?? "")
+                        }))
+                        .sort((a, b) => b.sequence - a.sequence),
+                    isFavorite:favoritePowerIds.has(item.id),
+                    relevantAbilities:relevantAbilities.map(ability => ({
+                        label:ability.label,
+                        modifier:ability.modifier,
+                        difficultyReduction:ability.difficultyReduction,
+                        automaticSuccesses:ability.automaticSuccesses,
+                        description:ability.description,
+                        modifierLabel:`${ability.modifier > 0 ? "+" : ""}${ability.modifier}`
+                    })),
+                    relevantAttributes:relevantAttributes.map(attribute => ({
+                        label:attribute.label,
+                        modifier:attribute.modifier,
+                        difficultyReduction:attribute.difficultyReduction,
+                        automaticSuccesses:attribute.automaticSuccesses,
+                        doubleDice:attribute.doubleDice,
+                        description:attribute.description,
+                        modifierLabel:`${attribute.modifier > 0 ? "+" : ""}${attribute.modifier}`
+                    })),
+                    effectRolls:item.system.effectRolls,
+                    preMadeRolls
+                };
+            })
+            .sort((a, b) => b.sequence - a.sequence || a.name.localeCompare(b.name));
+
+            const favoritePowers = context.beyonderPowers.filter(power => power.isFavorite);
+
+            context.beyonderPowerSections = [
+                ...(favoritePowers.length
+                    ? [{label:"Favorite Powers", isFavorite:true, powers:favoritePowers}]
+                    : []),
+
+                ...Array.from({length:10}, (_, index) => 9 - index)
+                    .map(sequence => ({
+                        label:`Sequence ${sequence} Powers`,
+                        powers:context.beyonderPowers.filter(
+                            power => power.sequence === sequence && !power.isFavorite
+                        )
+                    }))
+                    .filter(section => section.powers.length > 0)
+            ];
+
+        const previousEffectMakerAllocation = this._effectMakerState?.allocation;
+        if (previousEffectMakerAllocation && previousEffectMakerAllocation.bonusDice === undefined && Number(previousEffectMakerAllocation.bonuses) > 0) {
+            const oldBonus = Math.max(0, Math.trunc(Number(previousEffectMakerAllocation.bonuses) || 0));
+            const legacyType = this._effectMakerState.bonusType;
+            previousEffectMakerAllocation.bonusDice = legacyType === "dice" ? Math.min(5, oldBonus) : 0;
+            previousEffectMakerAllocation.bonusDifficulty = legacyType === "difficulty" ? Math.min(3, Math.floor(oldBonus / 2)) : 0;
+            previousEffectMakerAllocation.bonusAutomatic = legacyType === "automatic" ? oldBonus : 0;
+            delete previousEffectMakerAllocation.bonuses;
+            delete this._effectMakerState.bonusType;
+        }
+        this._effectMakerState = {
+            ...EFFECT_MAKER_DEFAULT_STATE,
+            ...this._effectMakerState,
+            allocation:{
+                ...EFFECT_MAKER_DEFAULT_STATE.allocation,
+                ...(this._effectMakerState?.allocation ?? {})
+            }
+        };
+        const activeEffectMakerEffects = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_ACTIVE_FLAG) ?? []);
+        const effectMakerPresets = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_PRESETS_FLAG) ?? []);
+        const effectMakerAttemptDifficulty = getEffectMakerAttemptDifficulty(this._effectMakerState.attempt);
+        const effectMakerBaseDifficulty = effectMakerAttemptDifficulty + activeEffectMakerEffects.length;
+        const preservesEffectMakerSpend = this._effectMakerState.rollError === "Rolling..." || Number.isInteger(this._effectMakerState.successes);
+        const effectMakerSpiritualityReductionMax = Math.max(
+            getEffectMakerSpiritualityReductionLimit(this.actor, this._effectMakerState.attempt, activeEffectMakerEffects.length),
+            preservesEffectMakerSpend ? Math.max(0, Math.trunc(Number(this._effectMakerState.spiritualityReduction) || 0)) : 0
+        );
+        const effectMakerDeterminationSpendMax = Math.max(
+            getEffectMakerDeterminationLimit(this.actor),
+            preservesEffectMakerSpend ? Math.max(0, Math.trunc(Number(this._effectMakerState.determinationSpend) || 0)) : 0
+        );
+        this._effectMakerState.spiritualityReduction = Math.min(effectMakerSpiritualityReductionMax, Math.max(0, Math.trunc(Number(this._effectMakerState.spiritualityReduction) || 0)));
+        this._effectMakerState.determinationSpend = Math.min(effectMakerDeterminationSpendMax, Math.max(0, Math.trunc(Number(this._effectMakerState.determinationSpend) || 0)));
+        const effectMakerSpiritualityReduction = this._effectMakerState.spiritualityReduction;
+        const effectMakerDifficultyPreview = Math.max(3, effectMakerBaseDifficulty - effectMakerSpiritualityReduction);
+        const effectMakerAllocation = this._effectMakerState.allocation;
+        const effectMakerAllocated =
+            Math.max(0, Math.trunc(Number(effectMakerAllocation.damage) || 0)) +
+            Math.max(0, Math.trunc(Number(effectMakerAllocation.duration) || 0)) +
+            Math.max(0, Math.trunc(Number(effectMakerAllocation.targets) || 0)) +
+            Math.max(0, Math.trunc(Number(effectMakerAllocation.conditions) || 0)) +
+            Math.max(0, Math.trunc(Number(effectMakerAllocation.bonusDice) || 0)) +
+            (Math.max(0, Math.min(3, Math.trunc(Number(effectMakerAllocation.bonusDifficulty) || 0))) * 2) +
+            Math.max(0, Math.trunc(Number(effectMakerAllocation.bonusAutomatic) || 0));
+        const availableEffectMakerConditions = getEffectMakerConditionOptions(effectMakerAllocation.conditions);
+        if (availableEffectMakerConditions.length && !availableEffectMakerConditions.some(condition => condition.value === this._effectMakerState.conditionKey)) {
+            this._effectMakerState.conditionKey = availableEffectMakerConditions[0].value;
+        }
+        const effectMakerState = this._effectMakerState;
+        context.effectMaker = {
+            ...effectMakerState,
+            attemptOptions:Object.entries(EFFECT_MAKER_ATTEMPTS).map(([value, option]) => ({value, label:option.label, difficulty:option.difficulty, selected:value === effectMakerState.attempt})),
+            conditionOptions:availableEffectMakerConditions.map(option => ({value:option.value, label:option.label, selected:option.value === effectMakerState.conditionKey})),
+            hasEffectMakerConditionOptions:availableEffectMakerConditions.length > 0,
+            showBurningMystical:availableEffectMakerConditions.some(option => option.value === effectMakerState.conditionKey && option.value === "burning"),
+            showSickMystical:availableEffectMakerConditions.some(option => option.value === effectMakerState.conditionKey && option.value === "sick"),
+            activeEffects:activeEffectMakerEffects.map(effect => ({
+                ...effect,
+                targetsLabel:Array.from(effect.targets ?? []).join(", ")
+            })),
+            presets:effectMakerPresets,
+            sequence:Number.isInteger(currentSequenceNumber) ? currentSequenceNumber : null,
+            showMythicalScope:Boolean(activeMythicalForm && Number(activeMythicalForm.sequence) <= 1),
+            activeEffectCount:activeEffectMakerEffects.length,
+            difficultyPreview:effectMakerDifficultyPreview,
+            difficultyBase:effectMakerBaseDifficulty,
+            spiritualityReductionMax:effectMakerSpiritualityReductionMax,
+            determinationSpendMax:effectMakerDeterminationSpendMax,
+            canDecreaseSpiritualityReduction:this.isEditable && effectMakerState.spiritualityReduction > 0,
+            canIncreaseSpiritualityReduction:this.isEditable && effectMakerState.spiritualityReduction < effectMakerSpiritualityReductionMax,
+            canDecreaseDeterminationSpend:this.isEditable && effectMakerState.determinationSpend > 0,
+            canIncreaseDeterminationSpend:this.isEditable && effectMakerState.determinationSpend < effectMakerDeterminationSpendMax,
+            allocated:effectMakerAllocated,
+            successes:effectMakerState.successes,
+            remaining:effectMakerState.successes === null ? null : Number(effectMakerState.successes) - effectMakerAllocated,
+            attemptDifficulty:effectMakerAttemptDifficulty,
+            durationDescription:getEffectMakerDurationLabel(effectMakerAllocation.duration),
+            damageDescription:getEffectMakerDamageDescription(effectMakerAllocation.damage, effectMakerState.damageType),
+            targetDescription:getEffectMakerTargetDescription(effectMakerAllocation.targets),
+            conditionDescription:getEffectMakerConditionDescription(effectMakerAllocation.conditions, effectMakerState.conditionKey),
+            bonusDiceDescription:getEffectMakerBonusDescription(effectMakerAllocation.bonusDice, "dice"),
+            bonusDifficultyDescription:getEffectMakerBonusDescription(effectMakerAllocation.bonusDifficulty, "difficulty"),
+            bonusAutomaticDescription:getEffectMakerBonusDescription(effectMakerAllocation.bonusAutomatic, "automatic"),
+            canCast:this.isEditable && effectMakerState.successes !== null && effectMakerAllocated > 0 && effectMakerAllocated <= Number(effectMakerState.successes) && (effectMakerAllocation.damage + effectMakerAllocation.conditions + effectMakerAllocation.bonusDice + effectMakerAllocation.bonusDifficulty + effectMakerAllocation.bonusAutomatic > 0),
+            hasRollResult:Number.isInteger(effectMakerState.successes),
+            castSpiritualityRequired:((effectMakerAllocation.damage > 0 && ["aggravated", "healing"].includes(effectMakerState.damageType)) || effectMakerAllocation.duration >= 6) && Number(effectMakerState.spiritualityReduction) < 1
+        };
+
+        const traitItems = this.actor.items.filter(item => item.type === "Advantage");
+        const buildTraitContext = polarity => traitItems
+            .filter(item => (item.system.polarity === "disadvantage" ? "disadvantage" : "advantage") === polarity)
+            .map(item => {
+                const magnitude = Math.abs(Math.trunc(Number(item.system.points) || 0));
+                const points = polarity === "disadvantage" ? -magnitude : magnitude;
+                const abilities = getBeyonderPowerAbilityModifiers(item.system, null);
+                const attributes = getBeyonderPowerAttributeModifiers(item.system, null);
+                return {
+                    id:item.id,
+                    name:item.name,
+                    description:item.system.description,
+                    typeLabel:polarity === "disadvantage" ? "Disadvantage" : "Advantage",
+                    points,
+                    pointsLabel:`${points > 0 ? "+" : ""}${points}`,
+                    applicableDuringRoll:item.system.applicableDuringRoll === true,
+                    abilities:abilities.map(ability => ({
+                        label:ability.label,
+                        modifierLabel:`${ability.modifier > 0 ? "+" : ""}${ability.modifier}`,
+                        modifier:ability.modifier,
+                        difficultyReduction:ability.difficultyReduction,
+                        automaticSuccesses:ability.automaticSuccesses,
+                        description:ability.description
+                    })),
+                    attributes:attributes.map(attribute => ({
+                        label:attribute.label,
+                        modifierLabel:`${attribute.modifier > 0 ? "+" : ""}${attribute.modifier}`,
+                        modifier:attribute.modifier,
+                        difficultyReduction:attribute.difficultyReduction,
+                        automaticSuccesses:attribute.automaticSuccesses,
+                        doubleDice:attribute.doubleDice,
+                        description:attribute.description
+                    }))
+                };
+            })
+            .sort((a, b) => a.name.localeCompare(b.name));
+
+        context.pathwayPage.advantages = buildTraitContext("advantage");
+        context.pathwayPage.disadvantages = buildTraitContext("disadvantage");
+        const advantagePoints = context.pathwayPage.advantages.reduce((total, item) => total + item.points, 0);
+        const disadvantagePoints = context.pathwayPage.disadvantages.reduce((total, item) => total + item.points, 0);
+        const totalPointsUsed = advantagePoints + disadvantagePoints;
+        const formatPoints = points => `${points > 0 ? "+" : ""}${points}`;
+        context.pathwayPage.advantagePointsLabel = `Advantage points: ${formatPoints(advantagePoints)}`;
+        context.pathwayPage.disadvantagePointsLabel = `Disadvantage points: ${formatPoints(disadvantagePoints)}`;
+        context.pathwayPage.pointsUsedText = `Total points used: ${formatPoints(totalPointsUsed)} (Advantages ${formatPoints(advantagePoints)}; Disadvantages ${formatPoints(disadvantagePoints)})`;
+
+        context.attributeLocked = context.system.attributes.locked;
+        context.abilityLocked = context.system.abilities.locked;
+        context.backgroundLocked = context.system.backgrounds.locked;
+
+        /* ============================================
+           INTEGRITY
+        ============================================ */
+
+        const integrity = context.system.health.integrity;
+        const damage = context.system.health.damage;
+        const conditionState = context.system.conditions ?? {};
+        const exhaustionLevel = Math.max(0, Math.min(3, Math.trunc(Number(conditionState.physical?.exhausted) || 0)));
+        context.physicalConditions = PHYSICAL_CONDITIONS.map(condition => ({
+            ...condition,
+            path:`system.conditions.physical.${condition.key}`,
+            checked:conditionState.physical?.[condition.key] === true
+        }));
+        context.mentalConditions = MENTAL_CONDITIONS.map(condition => ({
+            ...condition,
+            path:`system.conditions.mental.${condition.key}`,
+            checked:conditionState.mental?.[condition.key] === true
+        }));
+        context.exhaustionLevel = exhaustionLevel;
+        context.exhaustionDescription = EXHAUSTION_DESCRIPTION;
+        context.exhaustionDots = Array.from({length:3}, (_, index) => ({
+            value:index + 1,
+            active:exhaustionLevel >= index + 1
+        }));
+        const lastingEffects = conditionState.lastingEffects ?? {};
+        context.bleedingLevel = Math.max(0, Math.min(4, Math.trunc(Number(lastingEffects.bleedingLevel) || 0)));
+        context.bleedingDots = Array.from({length:4}, (_, index) => ({
+            value:index + 1,
+            active:context.bleedingLevel >= index + 1
+        }));
+        context.burning = lastingEffects.burning === true;
+        context.burningMystical = lastingEffects.burningMystical === true;
+        context.poisoned = lastingEffects.poisoned === true;
+        context.sick = lastingEffects.sick === true;
+        context.sickMystical = lastingEffects.sickMystical === true;
+        context.corrupted = lastingEffects.corrupted === true;
+
+        const bashing = Number(damage.bashing) || 0;
+        const lethal = Number(damage.lethal) || 0;
+        const aggravated = Number(damage.aggravated) || 0;
+
+        context.integrityBoxes = Array.from({length: integrity.max}, (_, i) => {
+            const type = i < aggravated ? "aggravated" :
+                i < aggravated + lethal ? "lethal" :
+                i < aggravated + lethal + bashing ? "bashing" : "empty";
+
+            return {
+                index: i,
+                type,
+                label: type.charAt(0).toUpperCase() + type.slice(1)
+            };
+        });
+
+        const freeIntegrity = Math.max(0, integrity.max - bashing - lethal - aggravated);
+
+        context.integrityConditions = {
+            unharmed: freeIntegrity >= 5,
+            bruised: freeIntegrity === 4,
+            wounded: freeIntegrity === 3,
+            badlyWounded: freeIntegrity === 2,
+            crippled: freeIntegrity === 1,
+            incapacitated: freeIntegrity === 0
+        };
+        this._integrityAdjustmentAmounts ??= {bashing:0, lethal:0, aggravated:0};
+        context.integrityDamageControls = [
+            {type:"bashing", label:"Bashing"},
+            {type:"lethal", label:"Lethal"},
+            {type:"aggravated", label:"Aggravated"}
+        ].map(control => {
+            const amount = Math.max(-100, Math.min(100, Math.trunc(Number(this._integrityAdjustmentAmounts[control.type]) || 0)));
+            this._integrityAdjustmentAmounts[control.type] = amount;
+            return {
+                ...control,
+                amount,
+                actionLabel:amount > 0 ? "Deal" : amount < 0 ? "Heal" : "Set Amount",
+                disabled:!context.editable || amount === 0
+            };
+        });
+
+        context.conditionPenalty = getIntegrityPenalty(this.actor);
+
+        this._conditionPenalty = context.conditionPenalty;
+
+
+        /* ============================================
+           ATTRIBUTES
+        ============================================ */
+
+        for (const [category, attributes] of Object.entries(context.system.attributes)) {
+            if (category === "locked") continue;
+
+            context.attributeDots[category] = {
+                importance: attributes.importance,
+                categories: context.importanceOptions
+            };
+
+            for (const [name, attribute] of Object.entries(attributes)) {
+                if (name === "importance" || name === "locked") continue;
+
+                const mythicDiceCount = Math.max(0, Math.trunc(Number(activeMythicDiceByAttribute[name]) || 0));
+
+                context.attributeDots[category][name] = {
+                    name,
+                    mythicDiceCount,
+                    // This is an editable value. Keep injury penalties in the roll calculation only.
+                    bonus: Number(attribute.bonus) || 0,
+                    max: attribute.max,
+                    cap: attribute.cap,
+                    dots: Array.from({length: 10}, (_, i) => ({
+                        value: i + 1,
+                        checked: attribute.value >= i + 1,
+                        locked: i + 1 > attribute.cap,
+                        creationCap: i + 1 === 5,
+                        mythicEnhanced: i < mythicDiceCount,
+                        editable: context.editable && !context.attributeLocked
+                    }))
+                };
+            }
+        }
+
+
+        /* ============================================
+           ABILITIES
+        ============================================ */
+
+        const sequenceNumber = context.system.pathway?.sequence?.number ?? null;
+
+        for (const [category, abilities] of Object.entries(context.system.abilities)) {
+            if (category === "locked") continue;
+
+            context.abilityGroups[category] = {
+                importance: abilities.importance,
+                categories: context.importanceOptions,
+                abilities: Object.entries(abilities)
+                    .filter(([name]) => name !== "importance" && name !== "locked")
+                    .map(([name, ability]) => {
+                        const abilityOption = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === `${category}.${name}`);
+                        const dangerousLimit = ability.dangerous &&
+                            (sequenceNumber === null || sequenceNumber >= 6)
+                            ? 3
+                            : ability.max;
+
+                        return {
+                            name,
+                            label:abilityOption?.label ?? name.charAt(0).toUpperCase() + name.slice(1),
+                            bonus: ability.bonus,
+                            dangerous: ability.dangerous,
+                            dots: Array.from({length: 5}, (_, i) => ({
+                                value: i + 1,
+                                checked: ability.value >= i + 1,
+                                locked: i + 1 > dangerousLimit,
+                                editable: context.editable && !context.abilityLocked
+                            }))
+                        };
+                    })
+            };
+        }
+
+
+        /* ============================================
+           BACKGROUNDS
+        ============================================ */
+
+        context.backgroundGroups = Object.entries(context.system.backgrounds)
+            .filter(([name]) => name !== "locked")
+            .map(([name, background]) => ({
+                name,
+                label: {
+                    allies: "Allies",
+                    contacts: "Contacts",
+                    spirituality: "Spirituality",
+                    inheritance: "Inheritance",
+                    beyonderOrganization: "Beyonder Organization",
+                    influence: "Influence",
+                    mentor: "Mentor",
+                    resources: "Resources"
+                }[name] ?? name,
+                valueDots: Array.from({length: 5}, (_, i) => ({
+                    value: i + 1,
+                    checked: background.value >= i + 1,
+                    editable: context.editable && !context.backgroundLocked
+                })),
+                legendaryDots: Array.from({length: 5}, (_, i) => ({
+                    value: i + 1,
+                    checked: background.legendary >= i + 1,
+                    editable: context.editable && !context.backgroundLocked
+                }))
+            }));
+
+        const walletData = context.system.inventory?.wallet ?? {};
+        const walletBalance = Math.trunc(Number(walletData.balancePence) || 0);
+        const resourcesRating = Math.max(0, Math.min(5, Math.trunc(Number(context.system.backgrounds?.resources?.value) || 0)));
+        const weeklyIncome = WEEKLY_INCOME_BY_RESOURCES[resourcesRating] ?? WEEKLY_INCOME_BY_RESOURCES[0];
+        context.wallet = {
+            balancePence:walletBalance,
+            balanceLabel:formatWalletMoney(walletBalance),
+            resourcesRating,
+            weeklyIncomePence:weeklyIncome.pence,
+            weeklyIncomeLabel:weeklyIncome.label,
+            ledgerCount:Array.from(walletData.ledger ?? []).length
+        };
+
+        const inventoryItems = Array.from(this.actor.items ?? [])
+            .filter(item => INVENTORY_ITEM_TYPES.has(item.type))
+            .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+            .map(item => {
+                const system = item.system ?? {};
+                const isWeapon = item.type === "Weapon";
+                const isArmor = item.type === "Armor";
+                const isContainer = item.type === "Container";
+                const isShield = isArmor && system.armorType === "shield";
+                const weaponType = system.weaponType === "ranged" ? "ranged" : "melee";
+                const restriction = system.restriction ?? {};
+                const socialImpact = system.socialImpact ?? {};
+                const penalty = system.penalty ?? {};
+                return {
+                    id:item.id,
+                    name:item.name,
+                    itemType:item.type,
+                    isWeapon,
+                    isArmor,
+                    isContainer,
+                    isOther:item.type === "Other",
+                    isShield,
+                    isArmorType:isArmor && !isShield,
+                    carried:system.carried !== false,
+                    carriedLabel:system.carried === false ? "Stored" : "Carried",
+                    slots:Math.max(0, Math.trunc(Number(system.slots) || 0)),
+                    containerCapacity:Math.max(0, Math.trunc(Number(system.slots) || 0)),
+                    description:String(system.description ?? ""),
+                    weaponType,
+                    weaponTypeLabel:weaponType === "ranged" ? "Ranged" : "Melee",
+                    isRanged:weaponType === "ranged",
+                    meleeAttributeLabel:system.meleeAttribute === "dexterity" ? "Dexterity" : "Strength",
+                    range:String(system.range ?? ""),
+                    damageModifier:Number(system.damageModifier) || 0,
+                    damageModifierLabel:formatSignedBonus(system.damageModifier),
+                    damageTypeLabel:INVENTORY_DAMAGE_TYPES[system.damageType] ?? "Bashing",
+                    damageType:system.damageType ?? "bashing",
+                    reloadTurns:Math.max(1, Math.trunc(Number(system.reloadTurns) || 1)),
+                    reloadActionType:system.reloadActionType === "move" ? "Move" : "Main",
+                    reloadActions:Math.max(1, Math.trunc(Number(system.reloadActions) || 1)),
+                    reloadPeople:system.reloadPeople,
+                    reloadSingleUse:system.reloadSingleUse === true,
+                    shots:Math.max(1, Math.min(100, Math.trunc(Number(system.shots) || 1))),
+                    shotsRemaining:Math.max(0, Math.min(
+                        Math.max(1, Math.min(100, Math.trunc(Number(system.shots) || 1))),
+                        Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0)
+                    )),
+                    outOfShots:weaponType === "ranged" && Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0) <= 0,
+                    weaponUseDisabled:!this.isEditable || (weaponType === "ranged" && Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0) <= 0),
+                    canReload:weaponType === "ranged" && system.reloadSingleUse !== true &&
+                        Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0) < Math.max(1, Math.trunc(Number(system.shots) || 1)),
+                    weaponProperties:Object.entries(WEAPON_PROPERTIES)
+                        .filter(([key]) => system.properties?.[key] === true)
+                        .map(([key, description]) => ({label:key === "twoHanded" ? "Two-handed" : key.charAt(0).toUpperCase() + key.slice(1), description})),
+                    equipped:system.equipped === true,
+                    equippedLabel:system.equipped === true ? "Unequip" : "Equip",
+                    armorTypeLabel:isShield ? "Shield" : "Armor",
+                    protection:{
+                        bashing:Math.max(0, Math.trunc(Number(system.protection?.bashing) || 0)),
+                        lethal:Math.max(0, Math.trunc(Number(system.protection?.lethal) || 0)),
+                        aggravated:Math.max(0, Math.trunc(Number(system.protection?.aggravated) || 0))
+                    },
+                    defenseDice:Math.max(0, Math.trunc(Number(system.defenseDice) || 0)),
+                    minimumStrength:Math.max(0, Math.trunc(Number(system.minimumStrength) || 0)),
+                    containerPenaltyApplies:system.carried !== false &&
+                        Math.max(0, Math.trunc(Number(context.system.attributes?.physical?.strength?.value) || 0)) < Math.max(0, Math.trunc(Number(system.minimumStrength) || 0)),
+                    containerPenaltyDescription:String(penalty.description ?? ""),
+                    containerPenaltyAbilities:getInventoryModifierDescriptions(penalty.abilityModifiers, BEYONDER_POWER_ABILITY_OPTIONS),
+                    containerPenaltyAttributes:getInventoryModifierDescriptions(penalty.attributeModifiers, BEYONDER_POWER_ATTRIBUTE_OPTIONS),
+                    restrictionDescription:String(restriction.description ?? ""),
+                    restrictionAbilities:getInventoryModifierDescriptions(restriction.abilityModifiers, BEYONDER_POWER_ABILITY_OPTIONS),
+                    restrictionAttributes:getInventoryModifierDescriptions(restriction.attributeModifiers, BEYONDER_POWER_ATTRIBUTE_OPTIONS),
+                    socialImpactDescription:String(socialImpact.description ?? ""),
+                    socialImpactAbilities:getInventoryModifierDescriptions(socialImpact.abilityModifiers, BEYONDER_POWER_ABILITY_OPTIONS),
+                    socialImpactAttributes:getInventoryModifierDescriptions(socialImpact.attributeModifiers, BEYONDER_POWER_ATTRIBUTE_OPTIONS)
+                };
+            });
+        const carriedItems = inventoryItems.filter(item => item.carried);
+        const storedItems = inventoryItems.filter(item => !item.carried);
+        const baseLoadCapacity = Math.max(0, Math.trunc(Number(context.system.attributes?.physical?.strength?.value) || 0)) +
+            Math.max(0, Math.trunc(Number(context.system.attributes?.physical?.stamina?.value) || 0));
+        const containerCapacity = carriedItems.reduce((total, item) => total + (item.isContainer ? item.containerCapacity : 0), 0);
+        const loadCapacity = baseLoadCapacity + containerCapacity;
+        const usedSlots = carriedItems.reduce((total, item) => total + (item.isContainer ? 0 : item.slots), 0);
+        const wornArmorCount = inventoryItems.filter(item => item.isArmorType && item.carried && item.equipped).length;
+        const wornShieldCount = inventoryItems.filter(item => item.isShield && item.carried && item.equipped).length;
+        context.load = {
+            items:inventoryItems,
+            carriedItems,
+            storedItems,
+            capacity:loadCapacity,
+            baseCapacity:baseLoadCapacity,
+            containerCapacity,
+            usedSlots,
+            remainingSlots:loadCapacity - usedSlots,
+            overloaded:usedSlots > loadCapacity,
+            wornArmorCount,
+            wornShieldCount,
+            hasWornArmor:wornArmorCount > 0,
+            socialSuitability:Math.max(-3, Math.min(3, Math.trunc(Number(context.system.inventory?.socialSuitability) || 0))),
+            hasItems:inventoryItems.length > 0
+        };
+
+
+        /* ============================================
+           SPIRITUALITY
+        ============================================ */
+
+        const spirituality = context.system.pathway?.spirituality;
+
+        const spiritualityMax = Math.min(
+            20,
+            Math.max(0, Math.trunc(Number(spirituality?.max) || 0))
+        );
+
+        const lockedSpirituality = getMythicalFormLockedSpirituality(this.actor);
+        const spiritualityAvailableMax = Math.max(0, spiritualityMax - lockedSpirituality);
+        const spiritualityValue = Math.min(
+            spiritualityAvailableMax,
+            Math.max(0, Math.trunc(Number(spirituality?.value) || 0))
+        );
+
+        context.spirituality = {
+            max: spiritualityMax,
+            value: spiritualityValue,
+            locked:lockedSpirituality,
+            availableMax:spiritualityAvailableMax,
+            boxes: Array.from({length: spiritualityMax}, (_, i) => ({
+                index: i,
+                value: i + 1,
+                checked: i < spiritualityValue,
+                aggravated:i >= spiritualityAvailableMax,
+                editable: context.editable && i < spiritualityAvailableMax
+            }))
+        };
+
+
+        /* ============================================
+           DETERMINATION
+        ============================================ */
+
+        const determinationData = context.system.determination?.determination;
+
+        const determinationBaseMax = Math.min(
+            10,
+            Math.max(0, Math.trunc(Number(determinationData?.max) || 0))
+        );
+
+        const determinationMax = getEffectiveDeterminationMax(this.actor, determinationBaseMax);
+        const determinationAvailableMax = getAvailableDeterminationMaximum(this.actor, determinationBaseMax);
+
+        const determinationTemp = Math.min(
+            determinationAvailableMax,
+            Math.max(0, Math.trunc(Number(determinationData?.temp) || 0))
+        );
+
+        const determinationLocked = context.system.determination?.locked ?? true;
+
+        // Locked: show only the current maximum number of boxes.
+        // Unlocked: show all ten boxes so the maximum can be changed.
+        const determinationBoxCount = determinationLocked
+            ? determinationBaseMax
+            : 10;
+
+        context.determinationLocked = determinationLocked;
+
+        context.determination = {
+            max: determinationMax,
+            baseMax:determinationBaseMax,
+            temp: determinationTemp,
+
+            maxBoxes: Array.from({length: determinationBoxCount}, (_, i) => ({
+                value: i + 1,
+                checked: i < determinationMax,
+                penalized:i >= determinationMax && i < determinationBaseMax
+            })),
+
+            tempBoxes: Array.from({length: determinationAvailableMax}, (_, i) => ({
+                value: i + 1,
+                checked: i < determinationTemp,
+                disabled: i >= determinationAvailableMax
+            }))
+        };
+
+
+        // All derived context must be prepared before this return.
+        return context;
+    }
+
+    async _onAddInventoryItem(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const type = event.currentTarget.dataset.addInventoryItem;
+        const labels = {Weapon:"New Weapon", Armor:"New Armor", Other:"New Item", Container:"New Container"};
+        if (!Object.hasOwn(labels, type)) return;
+        const menu = event.currentTarget.closest(".load-add-menu");
+        if (menu) menu.open = false;
+        this._saveScrollPosition();
+        try {
+            const [item] = await this.actor.createEmbeddedDocuments("Item", [{name:labels[type], type, system:{}}]);
+            if (item?.sheet) await item.sheet.render({force:true});
+        } catch (error) {
+            console.error("Beyond | Could not create inventory item", error);
+            ui.notifications.error("Could not create this inventory item.");
+        }
+    }
+
+    async _onEditInventoryItem(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const item = this.actor.items.get(event.currentTarget.dataset.editInventoryItem);
+        if (!item || !INVENTORY_ITEM_TYPES.has(item.type)) return;
+
+        this._saveScrollPosition();
+        try {
+            if (item.sheet) await item.sheet.render({force:true});
+        } catch (error) {
+            console.error("Beyond | Could not open inventory item", error);
+            ui.notifications.error("Could not edit this inventory item.");
+        }
+    }
+
+    async _onToggleInventoryCarried(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const item = this.actor.items.get(event.currentTarget.dataset.toggleInventoryCarried);
+        if (!item || !INVENTORY_ITEM_TYPES.has(item.type)) return;
+        const carried = item.system.carried !== false;
+        const update = {"system.carried":!carried};
+        if (carried && item.type === "Armor" && item.system.equipped) update["system.equipped"] = false;
+        this._saveScrollPosition();
+        try {
+            await item.update(update);
+        } catch (error) {
+            console.error("Beyond | Could not change inventory carry state", error);
+            ui.notifications.error("Could not move this item between Carried and Stored.");
+        }
+    }
+
+    async _onRemoveInventoryItem(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const item = this.actor.items.get(event.currentTarget.dataset.removeInventoryItem);
+        if (!item || !INVENTORY_ITEM_TYPES.has(item.type)) return;
+
+        this._saveScrollPosition();
+        try {
+            await this.actor.deleteEmbeddedDocuments("Item", [item.id]);
+            ui.notifications.info(`${item.name} removed from ${this.actor.name}.`);
+        } catch (error) {
+            console.error("Beyond | Could not remove inventory item", error);
+            ui.notifications.error("Could not remove this item from the character.");
+        }
+    }
+
+    async _onToggleInventoryEquipped(event) {
+        event.preventDefault();
+        if (!this.isEditable) return;
+        const item = this.actor.items.get(event.currentTarget.dataset.toggleInventoryEquipped);
+        if (item?.type !== "Armor") return;
+        const currentlyEquipped = item.system.equipped === true;
+        if (!currentlyEquipped && item.system.carried === false) {
+            ui.notifications.warn("Move this item to Carried before equipping it.");
+            return;
+        }
+
+        if (!currentlyEquipped && item.system.armorType === "armor") {
+            const armorCount = this.actor.items.filter(candidate =>
+                candidate.type === "Armor" && candidate.system?.armorType === "armor" &&
+                candidate.system?.carried !== false && candidate.system?.equipped === true
+            ).length;
+            if (armorCount >= 3) {
+                ui.notifications.warn("A character can wear up to 3 armor layers.");
+                return;
+            }
+        }
+
+        if (!currentlyEquipped && item.system.armorType === "shield") {
+            const strength = Math.max(0, Math.trunc(Number(this.actor.system.attributes?.physical?.strength?.value) || 0));
+            const minimum = Math.max(0, Math.trunc(Number(item.system.minimumStrength) || 0));
+            if (strength < minimum) {
+                ui.notifications.warn(`${item.name} requires Strength ${minimum} to equip.`);
+                return;
+            }
+        }
+
+        this._saveScrollPosition();
+        try {
+            await item.update({"system.equipped":!currentlyEquipped});
+        } catch (error) {
+            console.error("Beyond | Could not equip inventory item", error);
+            ui.notifications.error("Could not equip or unequip this item.");
+        }
+    }
+
+    async _onSocialSuitabilityChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const value = Number(field.value);
+        if (!Number.isSafeInteger(value) || value < -3 || value > 3) {
+            ui.notifications.warn("Social Suitability must be a whole number from -3 to 3.");
+            field.value = String(this.actor.system.inventory?.socialSuitability ?? 0);
+            return;
+        }
+        this._saveScrollPosition();
+        try {
+            await this.actor.update({"system.inventory.socialSuitability":value});
+        } catch (error) {
+            console.error("Beyond | Could not save Social Suitability", error);
+            ui.notifications.error("Could not save Social Suitability.");
+        }
+    }
+
+    async _onUseLoadWeapon(event) {
+        event.preventDefault();
+        if (!this.isEditable || this._weaponAttackPending) return;
+        const weapon = this.actor.items.get(event.currentTarget.dataset.useLoadWeapon);
+        if (weapon?.type !== "Weapon" || weapon.system.carried === false) return;
+        this._weaponAttackPending = true;
+        this._saveScrollPosition();
+        try {
+            await runWeaponAttack({attacker:this.actor, weapon});
+        } catch (error) {
+            console.error("Beyond | Weapon attack failed", error);
+            ui.notifications.error("Could not complete this weapon attack.");
+        } finally {
+            this._weaponAttackPending = false;
+        }
+    }
+
+    async _onReloadLoadWeapon(event) {
+        event.preventDefault();
+        if (!this.isEditable || this._weaponReloadPending) return;
+        const weapon = this.actor.items.get(event.currentTarget.dataset.reloadLoadWeapon);
+        if (weapon?.type !== "Weapon" || weapon.system.carried === false) return;
+        this._weaponReloadPending = true;
+        this._saveScrollPosition();
+        try {
+            await reloadWeapon(weapon);
+        } catch (error) {
+            console.error("Beyond | Weapon reload failed", error);
+            ui.notifications.error("Could not reload this weapon.");
+        } finally {
+            this._weaponReloadPending = false;
+        }
+    }
+
+    _renderWalletLedgerContent(entries) {
+        const typeLabels = {gain:"Gain", set:"Set", spend:"Spend", weeklyIncome:"Weekly Income"};
+        const ledgerRows = entries.map((entry, index) => ({entry, index})).reverse().map(({entry, index}) => {
+            const type = String(entry.type ?? "gain");
+            const before = Math.trunc(Number(entry.balanceBeforePence) || 0);
+            const after = Math.trunc(Number(entry.balanceAfterPence) || 0);
+            const change = after - before;
+            const amount = type === "set"
+                ? Math.abs(change)
+                : Math.max(0, Math.trunc(Number(entry.amountPence) || 0));
+            const timestamp = Math.max(0, Math.trunc(Number(entry.timestamp) || 0));
+            const date = timestamp ? new Date(timestamp).toLocaleString() : "";
+            const sign = change < 0 ? "-" : change > 0 ? "+" : "";
+            const description = String(entry.description ?? "").trim();
+            const heading = description || typeLabels[type] || "Transaction";
+
+            return `
+                <li class="wallet-ledger-entry">
+                    <header>
+                        <strong>${foundry.utils.escapeHTML(heading)}</strong>
+                        <time>${foundry.utils.escapeHTML(date)}</time>
+                    </header>
+                    ${description ? `<p class="wallet-ledger-type">${foundry.utils.escapeHTML(typeLabels[type] ?? "Transaction")}</p>` : ""}
+                    <div class="wallet-ledger-change-row">
+                        <p class="wallet-ledger-change">Change: ${sign}${foundry.utils.escapeHTML(formatWalletMoney(amount))}</p>
+                        ${this.isEditable ? `<button type="button" class="wallet-ledger-remove" data-wallet-ledger-remove="${index}">Remove</button>` : ""}
+                    </div>
+                    <div class="wallet-ledger-balances">
+                        <p><span>Before:</span> ${foundry.utils.escapeHTML(formatWalletMoney(before))}</p>
+                        <p><span>After:</span> ${foundry.utils.escapeHTML(formatWalletMoney(after))}</p>
+                    </div>
+                </li>
+            `;
+        }).join("");
+
+        const rows = ledgerRows || `<li class="empty">No Wallet transactions recorded yet.</li>`;
+        return `<div class="wallet-ledger-popup"><ol class="wallet-ledger-list">${rows}</ol></div>`;
+    }
+
+    async _openWalletLedger() {
+        const entries = Array.from(this.actor.system.inventory?.wallet?.ledger ?? []);
+        await foundry.applications.api.DialogV2.input({
+            classes:["beyond-progression-dialog", "wallet-ledger-dialog"],
+            window:{title:"Wallet Ledger"},
+            position:{width:720},
+            rejectClose:false,
+            content:this._renderWalletLedgerContent(entries),
+            ok:{label:"Close"},
+            render:(event, dialog) => {
+                const bindRemoveButtons = () => {
+                    dialog.element.querySelectorAll("[data-wallet-ledger-remove]").forEach(button => {
+                        button.addEventListener("click", async clickEvent => {
+                            clickEvent.preventDefault();
+                            clickEvent.stopPropagation();
+                            if (!this.isEditable || this._walletLedgerRemovePending) return;
+
+                            const index = Number(button.dataset.walletLedgerRemove);
+                            const currentLedger = Array.from(this.actor.system.inventory?.wallet?.ledger ?? []);
+                            if (!Number.isInteger(index) || index < 0 || index >= currentLedger.length) return;
+
+                            this._walletLedgerRemovePending = true;
+                            try {
+                                const nextLedger = currentLedger.filter((_, entryIndex) => entryIndex !== index);
+                                this._saveScrollPosition();
+                                await this.actor.update({"system.inventory.wallet.ledger":nextLedger});
+                                const content = dialog.element.querySelector(".wallet-ledger-popup");
+                                if (content) content.outerHTML = this._renderWalletLedgerContent(nextLedger);
+                                bindRemoveButtons();
+                            } catch (error) {
+                                console.error("Beyond | Could not remove Wallet ledger entry", error);
+                                ui.notifications.error("Could not remove this Wallet ledger entry.");
+                            } finally {
+                                this._walletLedgerRemovePending = false;
+                            }
+                        });
+                    });
+                };
+                bindRemoveButtons();
+            }
+        });
+    }
+
+    async _onWalletAction(event) {
+        event.preventDefault();
+        if (!this.isEditable || this._walletActionPending) return;
+
+        const action = event.currentTarget.dataset.walletAction;
+        if (!Object.hasOwn({gain:true, set:true, spend:true, "weekly-income":true}, action)) return;
+        this._walletActionPending = true;
+
+        try {
+            const resourcesRating = Math.max(0, Math.min(5, Math.trunc(Number(this.actor.system.backgrounds?.resources?.value) || 0)));
+            const weeklyIncome = WEEKLY_INCOME_BY_RESOURCES[resourcesRating] ?? WEEKLY_INCOME_BY_RESOURCES[0];
+            let amountPence;
+
+            if (action === "weekly-income") {
+                amountPence = weeklyIncome.pence;
+                if (amountPence <= 0) {
+                    ui.notifications.info("Resources 0 provides no Weekly Income.");
+                    return;
+                }
+            } else {
+                const amountInput = this.element.querySelector("[data-wallet-amount]");
+                const amount = Number(amountInput?.value);
+                const coin = this.element.querySelector("[data-wallet-coin]")?.value;
+                const conversion = WALLET_CURRENCY_PENCE[coin];
+                const minimumAmount = action === "set" ? 0 : 1;
+                if (!Number.isSafeInteger(amount) || amount < minimumAmount || !conversion) {
+                    ui.notifications.warn(`Enter a whole number ${action === "set" ? "of 0 or more" : "above 0"} and choose a valid Coin.`);
+                    amountInput?.focus();
+                    return;
+                }
+                amountPence = amount * conversion;
+                if (!Number.isSafeInteger(amountPence) || (action !== "set" && amountPence <= 0)) {
+                    ui.notifications.warn("That amount is too large to add to the Wallet.");
+                    return;
+                }
+            }
+
+            const wallet = this.actor.system.inventory?.wallet ?? {};
+            const before = Number(wallet.balancePence ?? 0);
+            if (!Number.isSafeInteger(before)) {
+                ui.notifications.error("The current Wallet balance is invalid and could not be changed.");
+                return;
+            }
+
+            const isSpend = action === "spend";
+            const after = action === "set"
+                ? amountPence
+                : before + (isSpend ? -amountPence : amountPence);
+            if (!Number.isSafeInteger(after)) {
+                ui.notifications.warn("That transaction would exceed the Wallet's supported balance.");
+                return;
+            }
+
+            if (action === "set") {
+                const confirmed = await foundry.applications.api.DialogV2.confirm({
+                    classes:["beyond-progression-dialog"],
+                    window:{title:"Set Wallet Balance?"},
+                    content:`<p>Set the Wallet total from <strong>${foundry.utils.escapeHTML(formatWalletMoney(before))}</strong> to <strong>${foundry.utils.escapeHTML(formatWalletMoney(after))}</strong>?</p>`,
+                    rejectClose:false,
+                    modal:true
+                });
+                if (!confirmed) return;
+                if (after === before) {
+                    const amountInput = this.element.querySelector("[data-wallet-amount]");
+                    const descriptionInput = this.element.querySelector("[data-wallet-description]");
+                    if (amountInput) amountInput.value = "";
+                    if (descriptionInput) descriptionInput.value = "";
+                    ui.notifications.info(`The Wallet already contains ${formatWalletMoney(after)}.`);
+                    return;
+                }
+            }
+
+            if (isSpend && after < 0) {
+                const confirmed = await foundry.applications.api.DialogV2.confirm({
+                    classes:["beyond-progression-dialog"],
+                    window:{title:"Spend Beyond Current Funds?"},
+                    content:`<p>This spend will leave the Wallet at <strong>${foundry.utils.escapeHTML(formatWalletMoney(after))}</strong>. Continue?</p>`,
+                    rejectClose:false,
+                    modal:true
+                });
+                if (!confirmed) return;
+            }
+
+            const descriptionInput = this.element.querySelector("[data-wallet-description]");
+            const suppliedDescription = String(descriptionInput?.value ?? "").trim().slice(0, 200);
+            const transactionType = action === "weekly-income" ? "weeklyIncome" : action;
+            const description = suppliedDescription || (transactionType === "weeklyIncome"
+                ? `Weekly Income (Resources ${resourcesRating})`
+                : transactionType === "set" ? "Wallet balance set" : "");
+            const ledger = foundry.utils.deepClone(Array.from(wallet.ledger ?? []));
+            ledger.push({
+                type:transactionType,
+                amountPence:transactionType === "set" ? Math.abs(after - before) : amountPence,
+                balanceBeforePence:before,
+                balanceAfterPence:after,
+                description,
+                timestamp:Date.now()
+            });
+
+            this._saveScrollPosition();
+            await this.actor.update({
+                "system.inventory.wallet.balancePence":after,
+                "system.inventory.wallet.ledger":ledger
+            });
+
+            const amountInput = this.element.querySelector("[data-wallet-amount]");
+            const currentDescriptionInput = this.element.querySelector("[data-wallet-description]");
+            if (amountInput) amountInput.value = "";
+            if (currentDescriptionInput) currentDescriptionInput.value = "";
+            ui.notifications.info(transactionType === "set"
+                ? `Wallet balance set to ${formatWalletMoney(after)}.`
+                : `${transactionType === "weeklyIncome" ? "Weekly Income collected" : isSpend ? "Money spent" : "Money gained"}: ${formatWalletMoney(amountPence)}.`);
+        } catch (error) {
+            console.error("Beyond | Could not update Wallet", error);
+            ui.notifications.error("Could not save this Wallet transaction.");
+        } finally {
+            this._walletActionPending = false;
+        }
+    }
+
+    _renderStabilityHistoryContent(history) {
+        const groups = new Map();
+        for (const entry of history) {
+            const name = String(entry.trigger ?? "").trim();
+            const key = name.toLocaleLowerCase();
+            if (!key) continue;
+            const group = groups.get(key) ?? {name, count:0, baseDifficulty:Number(entry.baseDifficulty) || 6};
+            group.count += 1;
+            group.baseDifficulty = Number(entry.baseDifficulty) || group.baseDifficulty;
+            groups.set(key, group);
+        }
+
+        const categoryList = groups.size
+            ? [...groups.entries()].map(([key, group]) => `
+                <li>
+                    <span>${foundry.utils.escapeHTML(group.name)} · ${group.count} exposure${group.count === 1 ? "" : "s"} · Trigger difficulty ${group.baseDifficulty}</span>
+                    ${this.isEditable ? `<button type="button" data-remove-stability-category="${foundry.utils.escapeHTML(key)}">Remove category</button>` : ""}
+                </li>
+            `).join("")
+            : `<li class="empty">No trigger categories recorded.</li>`;
+
+        const outcomeLabel = entry => getStabilityOutcomeLabel(entry);
+
+        const rollList = history.length
+            ? [...history].reverse().map(entry => `
+                <li>
+                    <strong>${foundry.utils.escapeHTML(String(entry.trigger ?? "Uncategorized trigger"))}</strong>
+                    <span>Exposure ${Number(entry.exposure) || 1} · Difficulty ${Number(entry.difficulty) || 6} · ${Number(entry.pool) || 0} dice · ${Number(entry.successes) || 0} successes</span>
+                    <span class="${entry.passed ? "passed" : "failed"}">${entry.passed ? "Success" : "Fail"} ${entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ""}</span>
+                    ${outcomeLabel(entry) ? `<span>${foundry.utils.escapeHTML(outcomeLabel(entry))}</span>` : ""}
+                </li>
+            `).join("")
+            : `<li class="empty">No Stability rolls recorded yet.</li>`;
+
+        return `
+            <div class="stability-history-popup">
+                <section>
+                    <h3>Trigger categories</h3>
+                    <ul class="stability-history-categories">${categoryList}</ul>
+                </section>
+                <section>
+                    <h3>Rolls</h3>
+                    <ol class="progression-stability-history">${rollList}</ol>
+                </section>
+            </div>
+        `;
+    }
+
+    async _openStabilityHistory() {
+        const history = Array.from(this.actor.system.determination?.stability?.history ?? []);
+        await foundry.applications.api.DialogV2.input({
+            classes:["beyond-progression-dialog"],
+            window:{title:"Stability History"},
+            position:{width:700},
+            rejectClose:false,
+            content:this._renderStabilityHistoryContent(history),
+            render:(event, dialog) => {
+                const bindRemoveButtons = () => {
+                    dialog.element.querySelectorAll("[data-remove-stability-category]").forEach(button => {
+                        button.addEventListener("click", async clickEvent => {
+                            clickEvent.preventDefault();
+                            clickEvent.stopPropagation();
+                            if (!this.isEditable) return;
+
+                            const categoryKey = button.dataset.removeStabilityCategory;
+                            const currentHistory = Array.from(this.actor.system.determination?.stability?.history ?? []);
+                            const nextHistory = currentHistory.filter(entry =>
+                                String(entry.trigger ?? "").trim().toLocaleLowerCase() !== categoryKey
+                            );
+
+                            try {
+                                await this.actor.update({"system.determination.stability.history":nextHistory});
+                                const content = dialog.element.querySelector(".stability-history-popup");
+                                if (content) content.outerHTML = this._renderStabilityHistoryContent(nextHistory);
+                                bindRemoveButtons();
+                            } catch (error) {
+                                console.error("Beyond | Could not remove Stability trigger category", error);
+                                ui.notifications.error("Could not remove this trigger category.");
+                            }
+                        });
+                    });
+                };
+                bindRemoveButtons();
+            },
+            ok:{label:"Close"}
+        });
+    }
+
+    async _onStabilityRoll() {
+        if (!this.isEditable) return;
+
+        const history = Array.from(this.actor.system.determination?.stability?.history ?? []);
+        const triggerMap = new Map();
+        for (const entry of history) {
+            const key = String(entry.trigger ?? "").trim().toLocaleLowerCase();
+            if (!key) continue;
+            const previous = triggerMap.get(key);
+            triggerMap.set(key, {
+                name:String(entry.trigger).trim(),
+                baseDifficulty:Number(entry.baseDifficulty) || 6,
+                exposures:(previous?.exposures ?? 0) + 1
+            });
+        }
+        const triggers = [...triggerMap.values()];
+        const triggerOptions = triggers.map((trigger, index) =>
+            `<option value="${index}">${foundry.utils.escapeHTML(trigger.name)} (Difficulty ${trigger.baseDifficulty}; ${trigger.exposures} exposure${trigger.exposures === 1 ? "" : "s"})</option>`
+        ).join("");
+        const stabilityPenalty = getStabilityValue(this.actor) === 1 ? 1 : 0;
+        const residuePenalty = this.actor.system.determination?.transgressions?.residuePending === true ? 1 : 0;
+        const pool = getEffectiveDeterminationMax(this.actor);
+        let selectedStabilitySetup = null;
+
+        const resolveStabilitySetup = (choice, newTriggerValue, newDifficultyValue) => {
+            let trigger;
+            let baseDifficulty;
+            if (String(choice) === "new") {
+                trigger = String(newTriggerValue ?? "").trim();
+                baseDifficulty = Number(newDifficultyValue);
+            } else {
+                const selected = triggers[Number(choice)];
+                if (!selected) return null;
+                trigger = selected.name;
+                baseDifficulty = selected.baseDifficulty;
+            }
+
+            if (!trigger || !Number.isInteger(baseDifficulty) || baseDifficulty < 3 || baseDifficulty > 10) return null;
+
+            const triggerKey = trigger.toLocaleLowerCase();
+            const exposure = history.filter(entry =>
+                String(entry.trigger ?? "").trim().toLocaleLowerCase() === triggerKey
+            ).length + 1;
+            const habituation = exposure >= 3 ? 1 : 0;
+            return {
+                trigger,
+                baseDifficulty,
+                exposure,
+                habituation,
+                difficultyPenalty:stabilityPenalty + residuePenalty,
+                difficulty:baseDifficulty
+            };
+        };
+
+        const extraDialogContent = `
+            <div class="stability-roll-setup">
+                <label>
+                    Trigger category
+                    <select name="stabilityTriggerChoice">
+                        ${triggerOptions}
+                        <option value="new" ${triggers.length ? "" : "selected"}>New trigger category</option>
+                    </select>
+                </label>
+                <div class="stability-roll-new-trigger">
+                    <label>
+                        New trigger category
+                        <input type="text" name="stabilityNewTrigger" maxlength="120" placeholder="Describe the trigger category">
+                    </label>
+                    <label>
+                        Trigger difficulty
+                        <input type="number" name="stabilityNewDifficulty" min="3" max="10" step="1" value="6">
+                    </label>
+                </div>
+                <div class="stability-roll-preview">
+                    <span>Exposure</span><strong data-stability-exposure>1</strong>
+                    <span>Roll difficulty</span><strong data-stability-difficulty>6</strong>
+                </div>
+                <p>From the third exposure onward, habituation reduces difficulty by 1. All difficulty reductions together are capped at 3, and final difficulty cannot be lower than 3.</p>
+            </div>
+        `;
+
+        this._saveScrollPosition();
+        const result = await rollD10Pool({
+            basePool:pool,
+            sheetBonus:0,
+            situational:0,
+            difficulty:6,
+            baseLabel:"Effective Determination",
+            bonusLabel:"Stability Modifier",
+            label:"Stability Roll",
+            actor:this.actor,
+            maxPool:10,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:false,
+            allowWhenActionBlocked:true,
+            isStabilityRoll:true,
+            isDeterminationRoll:true,
+            extraDialogContent,
+            hideDifficultyControl:true,
+            dialogClasses:["beyond-progression-dialog"],
+            difficultyResolver:formData => {
+                selectedStabilitySetup = resolveStabilitySetup(
+                    formData.stabilityTriggerChoice,
+                    formData.stabilityNewTrigger,
+                    formData.stabilityNewDifficulty
+                );
+                return selectedStabilitySetup?.difficulty ?? Number.NaN;
+            },
+            difficultyPenaltyResolver:() => selectedStabilitySetup?.difficultyPenalty ?? 0,
+            difficultyReductionResolver:() => selectedStabilitySetup?.habituation ?? 0,
+            onDialogRender:(event, dialog) => {
+                const root = dialog.element;
+                const choice = root.querySelector('[name="stabilityTriggerChoice"]');
+                const newTrigger = root.querySelector('[name="stabilityNewTrigger"]');
+                const newDifficulty = root.querySelector('[name="stabilityNewDifficulty"]');
+                const exposureOutput = root.querySelector("[data-stability-exposure]");
+                const difficultyOutput = root.querySelector("[data-stability-difficulty]");
+
+                const updateSetupPreview = () => {
+                    const useNew = choice?.value === "new";
+                    if (newTrigger) {
+                        newTrigger.disabled = !useNew;
+                        newTrigger.required = useNew;
+                    }
+                    if (newDifficulty) {
+                        newDifficulty.disabled = !useNew;
+                        newDifficulty.required = useNew;
+                    }
+
+                    const setup = resolveStabilitySetup(
+                        choice?.value,
+                        newTrigger?.value,
+                        newDifficulty?.value
+                    );
+                    if (exposureOutput) exposureOutput.textContent = setup ? String(setup.exposure) : "—";
+                    const restReduction = this.actor.getFlag("Beyond", "shortRestDeterminationPending") === true ? 1 : 0;
+                    const reductions = Math.min(3, (setup?.habituation ?? 0) + restReduction);
+                    const finalDifficulty = setup
+                        ? Math.min(10, Math.max(3, setup.difficulty + setup.difficultyPenalty - reductions))
+                        : null;
+                    if (difficultyOutput) difficultyOutput.textContent = finalDifficulty === null ? "—" : String(finalDifficulty);
+                };
+
+                choice?.addEventListener("change", updateSetupPreview);
+                newTrigger?.addEventListener("input", updateSetupPreview);
+                newDifficulty?.addEventListener("input", updateSetupPreview);
+                updateSetupPreview();
+            }
+        });
+        if (!result) return;
+
+        if (!selectedStabilitySetup) {
+            ui.notifications.warn("Choose or enter a valid trigger category and difficulty.");
+            return;
+        }
+
+        const {trigger, baseDifficulty, exposure} = selectedStabilitySetup;
+
+        const passed = result.successes >= 1;
+        let selectedOutcomes = [];
+        let consequenceDialogSubmitted = false;
+        const consequenceUpdate = {};
+
+        if (!passed) {
+            const determination = this.actor.system.determination?.determination ?? {};
+            const currentMaximum = Math.min(10, Math.max(0, Math.trunc(Number(determination.max) || 0)));
+            const currentTemporary = Math.min(
+                currentMaximum,
+                Math.max(0, Math.trunc(Number(determination.temp) || 0))
+            );
+            const currentStability = getStabilityValue(this.actor);
+            const consequenceOptions = [
+                {key:"stability", label:"Lose Stability points", amountLabel:"Stability points", maximum:7 - currentStability},
+                {key:"derangement", label:"Derangement (add its item manually)", amountLabel:"Derangement items", maximum:10},
+                {key:"determinationMax", label:"Lose Maximum Determination", amountLabel:"Maximum Determination", maximum:currentMaximum},
+                {key:"determinationTemp", label:"Lose Temporary Determination", amountLabel:"Temporary Determination", maximum:currentTemporary}
+            ];
+            const consequenceRows = consequenceOptions.map(option => {
+                const unavailable = option.maximum <= 0 && option.key !== "derangement";
+                const hasModifier = option.key !== "derangement";
+                return `
+                    <div class="stability-failure-option ${hasModifier ? "" : "no-modifier"}">
+                        <label class="stability-failure-option-label">
+                            <input type="checkbox" name="${option.key}" data-stability-penalty-toggle="${option.key}" ${unavailable ? "disabled" : ""}>
+                            <span>${option.label}${unavailable ? " (unavailable)" : ""}</span>
+                        </label>
+                        ${hasModifier ? `<input type="number" name="${option.key}Amount" min="1" max="${Math.max(1, option.maximum)}" step="1" value="1" aria-label="${option.amountLabel} modifier" data-stability-penalty-amount="${option.key}" ${unavailable ? "disabled" : ""}>` : ""}
+                    </div>
+                `;
+            }).join("");
+            const outcomeData = await foundry.applications.api.DialogV2.input({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Stability Failure"},
+                rejectClose:false,
+                content:`
+                    <div class="stability-failure-setup">
+                        <p>Select any consequences that apply and set each amount.</p>
+                        <div class="stability-failure-options">${consequenceRows}</div>
+                        <p>Stability loss increases the Stability track. Determination losses reduce their respective tracks. Add any Derangement items manually.</p>
+                    </div>
+                `
+            });
+
+            if (outcomeData) {
+                consequenceDialogSubmitted = true;
+                const isChecked = value => value === true || value === "true" || value === "on";
+                const amountFor = (key, maximum) => {
+                    const value = Number(outcomeData[`${key}Amount`]);
+                    const amount = Number.isFinite(value) && Number.isInteger(value) ? value : 1;
+                    return Math.min(maximum, Math.max(1, amount));
+                };
+                const selected = consequenceOptions.filter(option =>
+                    !((option.maximum <= 0) && option.key !== "derangement") && isChecked(outcomeData[option.key])
+                ).map(option => ({
+                    ...option,
+                    amount:option.key === "derangement" ? 0 : amountFor(option.key, option.maximum)
+                }));
+
+                const stabilityPenalty = selected.find(option => option.key === "stability");
+                if (stabilityPenalty) {
+                    const newStability = currentStability + stabilityPenalty.amount;
+                    consequenceUpdate["system.determination.stability.value"] = newStability;
+                    if (currentStability < 7 && newStability >= 7) {
+                        consequenceUpdate["system.determination.stability.collapseApplied"] = false;
+                    }
+                    selectedOutcomes.push({type:"stability", amount:stabilityPenalty.amount});
+                }
+
+                const maximumPenalty = selected.find(option => option.key === "determinationMax");
+                const newMaximum = currentMaximum - (maximumPenalty?.amount ?? 0);
+                if (maximumPenalty) {
+                    consequenceUpdate["system.determination.determination.max"] = newMaximum;
+                    consequenceUpdate["system.determination.determination.temp"] = Math.min(currentTemporary, newMaximum);
+                    selectedOutcomes.push({type:"determinationMax", amount:maximumPenalty.amount});
+                }
+
+                const temporaryAfterMaximumLoss = Math.min(currentTemporary, newMaximum);
+                const temporaryPenalty = selected.find(option => option.key === "determinationTemp");
+                if (temporaryPenalty && temporaryAfterMaximumLoss > 0) {
+                    const amount = Math.min(temporaryPenalty.amount, temporaryAfterMaximumLoss);
+                    consequenceUpdate["system.determination.determination.temp"] = temporaryAfterMaximumLoss - amount;
+                    selectedOutcomes.push({type:"determinationTemp", amount});
+                }
+
+                const derangementPenalty = selected.find(option => option.key === "derangement");
+                if (derangementPenalty) {
+                    selectedOutcomes.push({type:"derangement", amount:0});
+                    ui.notifications.info("Add the appropriate Derangement item manually.");
+                }
+            }
+        }
+
+        const nextHistory = foundry.utils.deepClone(
+            this.actor.system.determination?.stability?.history ?? []
+        );
+        nextHistory.push({
+            trigger,
+            baseDifficulty,
+            difficulty:result.difficulty,
+            exposure,
+            pool:result.pool,
+            successes:result.successes,
+            passed,
+            outcome:selectedOutcomes.length > 1 ? "multiple" : selectedOutcomes[0]?.type ?? (passed ? "none" : consequenceDialogSubmitted ? "none" : "pending"),
+            outcomeAmount:selectedOutcomes.length === 1 ? Number(selectedOutcomes[0].amount) || 0 : 0,
+            outcomes:selectedOutcomes,
+            timestamp:Date.now()
+        });
+
+        const update = {
+            "system.determination.stability.history":nextHistory,
+            ...consequenceUpdate
+        };
+        if (residuePenalty) update["system.determination.transgressions.residuePending"] = false;
+
+        try {
+            await this.actor.update(update);
+        } catch (error) {
+            console.error("Beyond | Could not save Stability roll history", error);
+            ui.notifications.error("Could not save Stability roll history.");
+        }
+    }
+
+    async _promptPathwayAttributeScores(options, title) {
+        const available = options.filter(option => option.maxIncrease > 0);
+        const inputs = available.map((option, index) => `
+            <label class="pathway-score-option">
+                <span>${foundry.utils.escapeHTML(option.label)} <small>${option.currentScore} → ${option.currentScore + option.maxIncrease} (cap ${option.resultingCap})</small></span>
+                <input type="number" name="pathwayScore${index}" min="0" max="${option.maxIncrease}" step="1" value="${option.maxIncrease}">
+            </label>
+        `).join("");
+        const response = await foundry.applications.api.DialogV2.input({
+            classes:["beyond-progression-dialog"],
+            window:{title},
+            position:{width:560},
+            rejectClose:false,
+            content:`
+                <div class="pathway-score-dialog">
+                    <p>Choose how which attributes to increase. The values start at their maximum; set any to 0 to skip it.</p>
+                    ${inputs || '<p class="pathway-score-empty">No Attribute score increases are available at this Sequence.</p>'}
+                </div>
+            `
+        });
+        if (!response) return null;
+
+        return Object.fromEntries(available.map((option, index) => {
+            const requested = Math.trunc(Number(response[`pathwayScore${index}`]) || 0);
+            return [option.key, Math.min(option.maxIncrease, Math.max(0, requested))];
+        }));
+    }
+
+    async _onAdvancePathway(event) {
+        if (!this.isEditable) return;
+
+        event.preventDefault();
+        this._saveScrollPosition();
+
+        const pathway = this.actor.system.pathway ?? {};
+        const currentSequence = Number(pathway.sequence?.number);
+        const digestion = Math.min(100, Math.max(0, Math.trunc(Number(pathway.sequence?.digestion) || 0)));
+        if (!Number.isInteger(currentSequence) || currentSequence <= 0) {
+            ui.notifications.warn("This Actor has no lower Sequence to advance to.");
+            return;
+        }
+        if (digestion < 60) {
+            ui.notifications.warn("At least 60 Digestion is required to advance.");
+            return;
+        }
+
+        try {
+            const pathwayItem = await getPathwayItemForActor(this.actor);
+            if (!pathwayItem) {
+                ui.notifications.error("Could not find the assigned Pathway Item. Reassign the Pathway, then try again.");
+                return;
+            }
+
+            const targetSequence = currentSequence - 1;
+            const sequenceData = Array.from(pathwayItem.system.sequences ?? [])
+                .find(sequence => Number(sequence.number) === targetSequence);
+            if (!sequenceData) {
+                ui.notifications.error(`The assigned Pathway has no data for Sequence ${targetSequence}.`);
+                return;
+            }
+
+            const profile = pathwayItem.system.profile ?? pathway.pathway?.profile;
+            const scaling = getPathwayProfileScaling(profile, targetSequence);
+            if (!scaling) {
+                ui.notifications.error(`Could not find progression values for the ${profile || "unknown"} Pathway profile.`);
+                return;
+            }
+
+            const attributeScoreOptions = getPathwayAttributeScoreOptions(
+                this.actor,
+                pathwayItem,
+                targetSequence
+            );
+            const attributeScores = await this._promptPathwayAttributeScores(
+                attributeScoreOptions,
+                `Advance to ${sequenceData.name || `Sequence ${targetSequence}`}`
+            );
+            if (!attributeScores) return;
+
+            const transgressionsGained = Math.floor((100 - digestion) / 10);
+            const update = {
+                "system.pathway.pathway.name":pathwayItem.name,
+                "system.pathway.pathway.profile":profile,
+                "system.pathway.sequence.number":targetSequence,
+                "system.pathway.sequence.name":sequenceData.name ?? "",
+                "system.pathway.sequence.digestion":0,
+                "system.pathway.tier":getPathwayTierValue(targetSequence),
+                "system.pathway.spirituality.max":scaling.spirituality,
+                "system.health.integrity.max":scaling.integrity
+            };
+
+            for (const category of ["physical", "social", "mental"]) {
+                for (const [attribute, advancement] of Object.entries(sequenceData.attributeAdvancements?.[category] ?? {})) {
+                    const prefix = `system.attributes.${category}.${attribute}.advancements`;
+                    const currentLevels = Number(foundry.utils.getProperty(this.actor, `${prefix}.pathwayLevels`)) || 0;
+                    const addedLevels = Math.max(0, Math.trunc(Number(advancement?.levels) || 0));
+                    const pathwayLevels = Math.min(10, currentLevels + addedLevels);
+                    const pathwayCeiling = getPathwayAttributeCeiling(pathwayItem, targetSequence, category, attribute);
+                    update[`${prefix}.pathwayLevels`] = pathwayLevels;
+                    update[`${prefix}.pathwayCeiling`] = pathwayCeiling;
+
+                    const record = this.actor.system.attributes[category][attribute];
+                    const normalLevels = record.advancements?.active
+                        ? Number(record.advancements.levelsGained) || 0
+                        : 0;
+                    const resultingCap = pathwayCeiling !== null
+                        ? pathwayCeiling
+                        : Math.min(10, (Number(record.baseCap) || 0) + normalLevels);
+                    if (Number(record.value) > resultingCap) {
+                        update[`system.attributes.${category}.${attribute}.value`] = resultingCap;
+                    }
+                }
+            }
+
+            for (const option of attributeScoreOptions) {
+                const amount = Math.min(option.maxIncrease, Math.max(0, Math.trunc(Number(attributeScores[option.key]) || 0)));
+                const prefix = `system.attributes.${option.category}.${option.attribute}`;
+                const advancementPrefix = `${prefix}.advancements`;
+                update[`${advancementPrefix}.pathwayScoreLevels`] = option.previousScoreLevels + amount;
+                if (amount > 0) update[`${prefix}.value`] = option.currentScore + amount;
+            }
+
+            let trackValue = this.actor.system.determination?.transgressions?.value;
+            let track = trackValue == null ? 0 : Math.max(0, Math.trunc(Number(trackValue) || 0));
+            let residuePending = this.actor.system.determination?.transgressions?.residuePending === true;
+            let overflow = Math.max(0, Math.trunc(Number(this.actor.system.determination?.transgressions?.overflow) || 0));
+            for (let index = 0; index < transgressionsGained; index++) {
+                if (track >= 10) {
+                    overflow += 1;
+                    continue;
+                }
+                const previous = track;
+                track += 1;
+                if (previous < 2 && track >= 1) residuePending = true;
+            }
+            if (transgressionsGained > 0) {
+                update["system.determination.transgressions.value"] = track;
+                update["system.determination.transgressions.residuePending"] = residuePending;
+                update["system.determination.transgressions.overflow"] = Math.min(999, overflow);
+            }
+
+            await this.actor.update(update);
+
+            let grantedPowers = [];
+            try {
+                grantedPowers = await grantEligibleBeyonderPowers(this.actor, {includeCurrentSequence:true});
+            } catch (error) {
+                console.error("Beyond | Could not grant Pathway powers after advancement", error);
+                ui.notifications.error("The Actor advanced, but Pathway Powers could not be added.");
+            }
+
+            const sequenceName = sequenceData.name || `Sequence ${targetSequence}`;
+            const transgressionMessage = transgressionsGained
+                ? ` Gained ${transgressionsGained} Transgression${transgressionsGained === 1 ? "" : "s"}.`
+                : " No Transgressions gained.";
+            const powerMessage = grantedPowers.length
+                ? ` Added ${grantedPowers.length} Pathway Power${grantedPowers.length === 1 ? "" : "s"}.`
+                : "";
+            const attributeMessage = attributeScoreOptions
+                .filter(option => Number(attributeScores[option.key]) > 0)
+                .map(option => `${option.label} +${attributeScores[option.key]}`)
+                .join(", ");
+            ui.notifications.info(`${pathwayItem.name} advanced to ${sequenceName}.${transgressionMessage}${powerMessage}${attributeMessage ? ` Attribute scores increased: ${attributeMessage}.` : ""}`);
+        } catch (error) {
+            console.error("Beyond | Could not advance Pathway", error);
+            ui.notifications.error("Could not advance this Pathway. Check the configured sequence data and try again.");
+        }
+    }
+
+    async _onRemovePathway(event) {
+        if (!this.isEditable) return;
+        event.preventDefault();
+
+        const pathwayName = String(this.actor.system.pathway?.pathway?.name ?? "").trim();
+        if (!pathwayName) return;
+
+        const normalizeName = value => String(value ?? "").trim().toLocaleLowerCase();
+        const autoGrantedPowers = this.actor.items.filter(item => {
+            if (item.type !== "BeyonderPower") return false;
+            const grant = item.flags?.Beyond?.pathwayPowerGrant;
+            return grant?.granted === true &&
+                normalizeName(grant.pathwayName ?? item.system.pathwayName) === normalizeName(pathwayName);
+        });
+        const powerCount = autoGrantedPowers.length;
+        const response = await foundry.applications.api.DialogV2.input({
+            classes:["beyond-progression-dialog"],
+            window:{title:"Remove Pathway"},
+            rejectClose:false,
+            content:`
+                <div class="pathway-remove-dialog">
+                    <p>Remove the ${foundry.utils.escapeHTML(pathwayName)} Pathway from this character?</p>
+                    <p>This clears its Sequence, digestion, attribute increases and caps, ingegrity and spirituality.</p>
+                    <p>Attribute scores above their initial cap will be lowered to those caps.</p>
+                    <label>
+                        <input type="checkbox" name="removeAutoPowers">
+                        <span>Also remove its ${powerCount} auto-granted Power${powerCount === 1 ? "" : "s"}</span>
+                    </label>
+                </div>
+            `
+        });
+        if (!response) return;
+
+        const removeAutoPowers = response.removeAutoPowers === true ||
+            response.removeAutoPowers === "true" ||
+            response.removeAutoPowers === "on";
+
+        const update = {
+            "system.pathway.pathway.name":"",
+            "system.pathway.pathway.profile":"",
+            "system.pathway.pathway.group":"",
+            "system.pathway.pathway.authority":"",
+            "system.pathway.actingMethod":"",
+            "system.pathway.anchors":"",
+            "system.pathway.sequence.number":null,
+            "system.pathway.sequence.name":"",
+            "system.pathway.sequence.digestion":0,
+            "system.pathway.sequence.digestionOverflow":0,
+            "system.pathway.sequence.sequencePoints":1,
+            "system.pathway.tier":"Mundane",
+            "system.pathway.spirituality.max":0,
+            "system.pathway.spirituality.value":0,
+            "system.health.integrity.max":6,
+            "system.health.integrity.value":Math.min(6, Math.max(0, Number(this.actor.system.health?.integrity?.value) || 0))
+        };
+
+        for (const category of ["physical", "social", "mental"]) {
+            for (const attribute of Object.keys(this.actor.system.attributes?.[category] ?? {})) {
+                if (attribute === "importance") continue;
+                const record = this.actor.system.attributes[category][attribute];
+                const advancement = record.advancements ?? {};
+                const normalLevels = advancement.active ? Number(advancement.levelsGained) || 0 : 0;
+                const remainingCap = Math.min(10, (Number(record.baseCap) || 0) + normalLevels);
+                const prefix = `system.attributes.${category}.${attribute}`;
+                update[`${prefix}.advancements.pathwayLevels`] = 0;
+                update[`${prefix}.advancements.pathwayScoreLevels`] = 0;
+                update[`${prefix}.advancements.pathwayCeiling`] = null;
+                if (Number(record.value) > remainingCap) {
+                    update[`${prefix}.value`] = remainingCap;
+                }
+            }
+        }
+
+        try {
+            this._saveScrollPosition();
+            await this.actor.update(update);
+
+            await this.actor.unsetFlag("Beyond", "pathwaySourceUuid");
+            await this.actor.unsetFlag("Beyond", "pathwayIcon");
+
+            if (removeAutoPowers && autoGrantedPowers.length) {
+                const removedIds = new Set(autoGrantedPowers.map(item => item.id));
+                await this.actor.deleteEmbeddedDocuments("Item", [...removedIds]);
+
+                const favorites = this.actor.getFlag("Beyond", "favoriteBeyonderPowers") ?? [];
+                const remainingFavorites = favorites.filter(id => !removedIds.has(id));
+                if (remainingFavorites.length) {
+                    await this.actor.setFlag("Beyond", "favoriteBeyonderPowers", remainingFavorites);
+                } else {
+                    await this.actor.unsetFlag("Beyond", "favoriteBeyonderPowers");
+                }
+            }
+
+            ui.notifications.info(`${pathwayName} removed from ${this.actor.name}.`);
+        } catch (error) {
+            console.error("Beyond | Could not remove Pathway", error);
+            ui.notifications.error("Could not fully remove the Pathway. Check the console for details.");
+        }
+    }
+
+    async _spendPowerSpirituality(power) {
+        const currentSequence = this.actor.system.pathway?.sequence?.number;
+        const cost = getEffectiveBeyonderPowerSpiritualityCost(power?.system, currentSequence);
+        if (!cost) return true;
+        if (!this.isEditable) {
+            ui.notifications.warn("You need permission to spend this character's Spirituality.");
+            return false;
+        }
+
+        const available = getUsableSpirituality(this.actor);
+        if (available < cost) {
+            ui.notifications.warn(`${power.name} costs ${cost} Spirituality, but this character only has ${available}.`);
+            return false;
+        }
+        const currentValue = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.value) || 0));
+
+        this._saveScrollPosition();
+        try {
+            await this.actor.update({"system.pathway.spirituality.value":currentValue - cost});
+            await recordMythicalFormSpiritualitySpend(this.actor, cost);
+            ui.notifications.info(`${power.name} used. Spent ${cost} Spirituality.`);
+            return true;
+        } catch (error) {
+            console.error("Beyond | Could not spend Spirituality for Beyonder Power", error);
+            ui.notifications.error("Could not spend Spirituality for this Power.");
+            return false;
+        }
+    }
+
+    async _onUseBeyonderPower(event) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const power = this.actor.items.get(event.currentTarget.dataset.useBeyonderPower);
+        const currentSequence = this.actor.system.pathway?.sequence?.number;
+        const activeVersion = getEffectiveBeyonderPowerVersion(power?.system, currentSequence);
+        if (!power || power.type !== "BeyonderPower" || activeVersion.preMadeRolls?.length) return;
+        const actionBlock = getConditionActionBlockReason(this.actor, "beyonderEffect");
+        if (actionBlock) {
+            ui.notifications.warn(actionBlock);
+            return;
+        }
+        const spent = await this._spendPowerSpirituality(power);
+        if (!spent) return;
+
+        this._saveScrollPosition();
+        const integrityRecoveryResult = await applyConfiguredIntegrityRecovery(this.actor, [{
+            id:power.id,
+            name:power.name,
+            integrityRecovery:activeVersion.integrityRecovery
+        }], {canEdit:this.isEditable});
+
+        const description = String(power.system.description ?? "").trim();
+        const enhancementDescription = String(activeVersion.enhancementDescription ?? "").trim();
+        await ChatMessage.create({
+            speaker:ChatMessage.getSpeaker({actor:this.actor}),
+            content:`
+                <div class="beyond-roll-card beyond-power-use-card">
+                    <div class="beyond-roll-header">
+                        <h2>${foundry.utils.escapeHTML(power.name)}</h2>
+                    </div>
+                    <details class="beyond-roll-power-description">
+                        <summary>Ability Description</summary>
+                        ${description
+                            ? `<p>${foundry.utils.escapeHTML(description)}</p>`
+                            : `<p>No description configured.</p>`}
+                        ${enhancementDescription ? `
+                            <p><strong>S.${activeVersion.sequence} Enhancement:</strong> ${foundry.utils.escapeHTML(enhancementDescription)}</p>
+                        ` : ""}
+                    </details>
+                    ${integrityRecoveryResult?.message ? `
+                        <div class="beyond-roll-success-description beyond-roll-integrity-recovery">
+                            <strong>Integrity Recovery:</strong>
+                            <p>${foundry.utils.escapeHTML(integrityRecoveryResult.message)}</p>
+                        </div>
+                    ` : ""}
+                </div>
+            `
+        });
+    }
+
+    _refreshEffectMaker() {
+        const root = this.element.querySelector("[data-effect-maker]");
+        if (!root) return;
+        const state = this._effectMakerState ?? EFFECT_MAKER_DEFAULT_STATE;
+        const allocation = state.allocation ?? EFFECT_MAKER_DEFAULT_STATE.allocation;
+        const allocated =
+            Math.max(0, Math.trunc(Number(allocation.damage) || 0)) +
+            Math.max(0, Math.trunc(Number(allocation.duration) || 0)) +
+            Math.max(0, Math.trunc(Number(allocation.targets) || 0)) +
+            Math.max(0, Math.trunc(Number(allocation.conditions) || 0)) +
+            Math.max(0, Math.trunc(Number(allocation.bonusDice) || 0)) +
+            (Math.max(0, Math.min(3, Math.trunc(Number(allocation.bonusDifficulty) || 0))) * 2) +
+            Math.max(0, Math.trunc(Number(allocation.bonusAutomatic) || 0));
+        const hasRoll = Number.isInteger(state.successes);
+        const activeEffects = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_ACTIVE_FLAG) ?? []);
+        const attemptDifficulty = getEffectMakerAttemptDifficulty(state.attempt);
+        const preservesEffectMakerSpend = state.rollError === "Rolling..." || hasRoll;
+        const spiritualityReductionMax = Math.max(
+            getEffectMakerSpiritualityReductionLimit(this.actor, state.attempt, activeEffects.length),
+            preservesEffectMakerSpend ? Math.max(0, Math.trunc(Number(state.spiritualityReduction) || 0)) : 0
+        );
+        const determinationSpendMax = Math.max(
+            getEffectMakerDeterminationLimit(this.actor),
+            preservesEffectMakerSpend ? Math.max(0, Math.trunc(Number(state.determinationSpend) || 0)) : 0
+        );
+        state.spiritualityReduction = Math.min(spiritualityReductionMax, Math.max(0, Math.trunc(Number(state.spiritualityReduction) || 0)));
+        state.determinationSpend = Math.min(determinationSpendMax, Math.max(0, Math.trunc(Number(state.determinationSpend) || 0)));
+        const reduction = state.spiritualityReduction;
+        const difficulty = Math.max(3, attemptDifficulty + activeEffects.length - reduction);
+        const total = hasRoll ? Number(state.successes) : null;
+        const castCostRequired = ((allocation.damage > 0 && ["aggravated", "healing"].includes(state.damageType)) || allocation.duration >= 6) && reduction < 1;
+        const conditionOptions = getEffectMakerConditionOptions(allocation.conditions);
+        if (conditionOptions.length && !conditionOptions.some(condition => condition.value === state.conditionKey)) {
+            state.conditionKey = conditionOptions[0].value;
+        }
+
+        root.querySelectorAll("[data-effect-maker-field]").forEach(field => {
+            const key = field.dataset.effectMakerField;
+            const value = state[key];
+            if (value === undefined) return;
+            if (field.type === "checkbox") field.checked = value === true;
+            else if (document.activeElement !== field) field.value = String(value ?? "");
+        });
+        const conditionSelect = root.querySelector('[data-effect-maker-field="conditionKey"]');
+        if (conditionSelect) {
+            conditionSelect.replaceChildren();
+            if (conditionOptions.length) {
+                for (const condition of conditionOptions) {
+                    conditionSelect.add(new Option(condition.label, condition.value));
+                }
+                conditionSelect.value = state.conditionKey;
+                conditionSelect.disabled = !this.isEditable;
+            } else {
+                conditionSelect.add(new Option("Allocate Condition successes first", ""));
+                conditionSelect.value = "";
+                conditionSelect.disabled = true;
+            }
+        }
+        for (const [key, value] of Object.entries(allocation)) {
+            const output = root.querySelector(`[data-effect-maker-count="${key}"]`);
+            if (output) output.textContent = String(value);
+        }
+        const spiritualityValue = root.querySelector('[data-effect-maker-resource-value="spiritualityReduction"]');
+        if (spiritualityValue) spiritualityValue.textContent = String(state.spiritualityReduction);
+        const determinationValue = root.querySelector('[data-effect-maker-resource-value="determinationSpend"]');
+        if (determinationValue) determinationValue.textContent = String(state.determinationSpend);
+        root.querySelectorAll("[data-effect-maker-adjust]").forEach(button => {
+            const key = button.dataset.effectMakerAdjust;
+            if (!Object.hasOwn({spiritualityReduction:true, determinationSpend:true}, key)) return;
+            const current = key === "spiritualityReduction" ? state.spiritualityReduction : state.determinationSpend;
+            const maximum = key === "spiritualityReduction" ? spiritualityReductionMax : determinationSpendMax;
+            const delta = Number(button.dataset.delta);
+            button.disabled = !this.isEditable || (delta < 0 ? current <= 0 : current >= maximum);
+        });
+
+        const descriptions = {
+            damage:getEffectMakerDamageDescription(allocation.damage, state.damageType),
+            duration:getEffectMakerDurationLabel(allocation.duration),
+            targets:getEffectMakerTargetDescription(allocation.targets),
+            conditions:getEffectMakerConditionDescription(allocation.conditions, state.conditionKey),
+            bonusDice:getEffectMakerBonusDescription(allocation.bonusDice, "dice"),
+            bonusDifficulty:getEffectMakerBonusDescription(allocation.bonusDifficulty, "difficulty"),
+            bonusAutomatic:getEffectMakerBonusDescription(allocation.bonusAutomatic, "automatic")
+        };
+        for (const [key, value] of Object.entries(descriptions)) {
+            const output = root.querySelector(`[data-effect-maker-description="${key}"]`);
+            if (output) {
+                output.textContent = value;
+                if (key.startsWith("bonus")) output.hidden = Number(allocation[key]) <= 0;
+            }
+        }
+        root.querySelectorAll("[data-effect-maker-condition-option]").forEach(option => {
+            option.hidden = !conditionOptions.some(condition => condition.value === state.conditionKey) ||
+                option.dataset.effectMakerConditionOption !== state.conditionKey;
+        });
+
+        const result = root.querySelector("[data-effect-maker-result]");
+        if (result) result.innerHTML = hasRoll
+            ? `<strong>${total} ${total === 1 ? "success" : "successes"}</strong> · Difficulty ${Number(state.difficulty) || difficulty}`
+            : state.rollError || "Roll to determine available successes.";
+        const difficultyOutput = root.querySelector("[data-effect-maker-difficulty]");
+        if (difficultyOutput) difficultyOutput.textContent = String(difficulty);
+        const allocationOutput = root.querySelector("[data-effect-maker-allocated]");
+        if (allocationOutput) allocationOutput.textContent = String(allocated);
+        const totalOutput = root.querySelector("[data-effect-maker-success-total]");
+        if (totalOutput) totalOutput.textContent = hasRoll ? String(total) : "—";
+        const remainingOutput = root.querySelector("[data-effect-maker-remaining]");
+        if (remainingOutput) remainingOutput.textContent = hasRoll ? `(${total - allocated} remaining)` : "";
+        const activeCountOutput = root.querySelector("[data-effect-maker-active-count]");
+        if (activeCountOutput) activeCountOutput.textContent = `${activeEffects.length} active effect${activeEffects.length === 1 ? "" : "s"}: +${activeEffects.length} difficulty`;
+        const castButton = root.querySelector("[data-effect-maker-cast]");
+        if (castButton) castButton.disabled = !this.isEditable || !hasRoll || allocated <= 0 || allocated > total || allocation.damage + allocation.conditions + allocation.bonusDice + allocation.bonusDifficulty + allocation.bonusAutomatic <= 0;
+        const costWarning = root.querySelector("[data-effect-maker-cost-warning]");
+        if (costWarning) costWarning.hidden = !castCostRequired;
+    }
+
+    _onEffectMakerFieldChange(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const key = field.dataset.effectMakerField;
+        if (!key) return;
+        const state = this._effectMakerState ??= structuredClone(EFFECT_MAKER_DEFAULT_STATE);
+        let value;
+        if (field.type === "checkbox") value = field.checked;
+        else if (field.type === "number") value = Math.max(0, Math.trunc(Number(field.value) || 0));
+        else value = field.value;
+
+        if (key === "attempt" && !EFFECT_MAKER_ATTEMPTS[value]) value = "current";
+        if (key === "conditionKey" && !getEffectMakerConditionOptions(state.allocation.conditions).some(condition => condition.value === value)) {
+            value = getEffectMakerConditionOptions(state.allocation.conditions)[0]?.value ?? "";
+        }
+        state[key] = value;
+        state.rollError = "";
+        const activeEffectCount = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_ACTIVE_FLAG) ?? []).length;
+        state.spiritualityReduction = Math.min(
+            getEffectMakerSpiritualityReductionLimit(this.actor, state.attempt, activeEffectCount),
+            Math.max(0, Math.trunc(Number(state.spiritualityReduction) || 0))
+        );
+        state.determinationSpend = Math.min(
+            getEffectMakerDeterminationLimit(this.actor),
+            Math.max(0, Math.trunc(Number(state.determinationSpend) || 0))
+        );
+        if (["attempt", "spiritualityReduction", "determinationSpend", "mythicalScope"].includes(key)) {
+            state.successes = null;
+            state.difficulty = null;
+        }
+        this._refreshEffectMaker();
+    }
+
+    async _onEffectMakerSequenceRoll(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) {
+            ui.notifications.warn("You need permission to roll this character's Sequence and spend resources.");
+            return;
+        }
+        const actionBlock = getConditionActionBlockReason(this.actor, "beyonderEffect");
+        if (actionBlock) {
+            ui.notifications.warn(actionBlock);
+            return;
+        }
+        const state = this._effectMakerState ??= structuredClone(EFFECT_MAKER_DEFAULT_STATE);
+        const sequence = Number(this.actor.system.pathway?.sequence?.number);
+        if (!Number.isInteger(sequence) || sequence < 0 || sequence > 9) {
+            ui.notifications.warn("The Effect Maker needs a character with a valid Sequence.");
+            return;
+        }
+        const button = event.currentTarget;
+        button.disabled = true;
+        state.successes = null;
+        state.difficulty = null;
+        state.rollError = "Rolling...";
+        this._refreshEffectMaker();
+        try {
+            const activeEffects = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_ACTIVE_FLAG) ?? []);
+            const baseDifficulty = getEffectMakerAttemptDifficulty(state.attempt) + activeEffects.length;
+            const spiritualityReduction = Math.min(
+                getEffectMakerSpiritualityReductionLimit(this.actor, state.attempt, activeEffects.length),
+                Math.max(0, Math.trunc(Number(state.spiritualityReduction) || 0))
+            );
+            state.spiritualityReduction = spiritualityReduction;
+            const availableDetermination = getEffectMakerDeterminationLimit(this.actor);
+            const determinationSpend = Math.min(
+                availableDetermination,
+                Math.max(0, Math.trunc(Number(state.determinationSpend) || 0))
+            );
+            state.determinationSpend = determinationSpend;
+            const activeForm = getMythicalCreatureForm(this.actor);
+            const mythicScope = activeForm && Number(activeForm.sequence) <= 1 ? state.mythicalScope : "none";
+            this._saveScrollPosition();
+            const result = await rollD10Pool({
+                basePool:10 - sequence,
+                baseLabel:"Sequence Points",
+                difficulty:baseDifficulty,
+                minDifficulty:3,
+                maxDifficulty:100,
+                allowDifficultyEdit:false,
+                allowSpiritualitySpending:false,
+                fixedSpiritualityCost:spiritualityReduction,
+                difficultyReductionResolver:() => spiritualityReduction,
+                silentRoll:true,
+                silentDeterminationSpend:determinationSpend,
+                silentMythicRollScope:mythicScope,
+                isSequenceRoll:true,
+                actor:this.actor,
+                onRollResolved:rollResult => {
+                    // Store the result before rollD10Pool updates spent resources. Those updates can refresh this sheet.
+                    const currentState = this._effectMakerState ?? state;
+                    currentState.successes = rollResult.successes;
+                    currentState.difficulty = rollResult.difficulty;
+                    currentState.rollError = "";
+                },
+                label:"Effect Maker Sequence Roll"
+            });
+            if (!result || !Number.isInteger(result.successes)) {
+                const currentState = this._effectMakerState ?? state;
+                currentState.rollError = "Roll did not complete. Check the notification and console for details.";
+                return;
+            }
+            // Spending resources can refresh the Actor sheet during rollD10Pool.
+            // That refresh replaces _effectMakerState, so update the live state object.
+            const currentState = this._effectMakerState ?? state;
+            currentState.successes = result.successes;
+            currentState.difficulty = result.difficulty;
+            currentState.rollError = "";
+        } catch (error) {
+            console.error("Beyond | Effect Maker Sequence roll failed", error);
+            const currentState = this._effectMakerState ?? state;
+            currentState.rollError = "Roll failed. Check the console for details.";
+            ui.notifications.error(error?.message ?? "The Effect Maker roll failed.");
+        } finally {
+            button.disabled = false;
+            this._refreshEffectMaker();
+        }
+    }
+
+    _onEffectMakerAdjust(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const key = button.dataset.effectMakerAdjust;
+        const delta = Number(button.dataset.delta);
+        const allocationKey = Object.hasOwn(EFFECT_MAKER_DEFAULT_STATE.allocation, key);
+        const resourceKey = key === "spiritualityReduction" || key === "determinationSpend";
+        if ((!allocationKey && !resourceKey) || ![-1, 1].includes(delta)) return;
+        const state = this._effectMakerState ??= structuredClone(EFFECT_MAKER_DEFAULT_STATE);
+        state.rollError = "";
+        if (allocationKey) {
+            const maximum = key === "bonusDice" ? 5 : key === "bonusDifficulty" ? 3 : Number.POSITIVE_INFINITY;
+            state.allocation[key] = Math.max(0, Math.min(maximum, Math.trunc(Number(state.allocation[key]) || 0) + delta));
+        } else {
+            const activeEffectCount = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_ACTIVE_FLAG) ?? []).length;
+            const current = Math.max(0, Math.trunc(Number(state[key]) || 0));
+            const maximum = key === "spiritualityReduction"
+                ? getEffectMakerSpiritualityReductionLimit(this.actor, state.attempt, activeEffectCount)
+                : getEffectMakerDeterminationLimit(this.actor);
+            state[key] = Math.max(0, Math.min(maximum, current + delta));
+            state.successes = null;
+            state.difficulty = null;
+        }
+        this._refreshEffectMaker();
+    }
+
+    async _onEffectMakerCast(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const actionBlock = getConditionActionBlockReason(this.actor, "beyonderEffect");
+        if (actionBlock) {
+            ui.notifications.warn(actionBlock);
+            return;
+        }
+        const state = this._effectMakerState ??= structuredClone(EFFECT_MAKER_DEFAULT_STATE);
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            this._saveScrollPosition();
+            const targets = [...(game.user.targets ?? [])].map(token => token.actor).filter(Boolean);
+            await castEffectMaker({
+                caster:this.actor,
+                state,
+                successes:state.successes,
+                targetedActors:targets
+            });
+            state.successes = null;
+            state.difficulty = null;
+            state.allocation = {damage:0, duration:0, targets:0, conditions:0, bonusDice:0, bonusDifficulty:0, bonusAutomatic:0};
+            await this.render({force:true});
+        } catch (error) {
+            console.error("Beyond | Effect Maker cast failed", error);
+            ui.notifications.warn(error?.message ?? "Could not cast this Effect.");
+            button.disabled = false;
+        }
+    }
+
+    async _onEffectMakerLoadPreset(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const selector = this.element.querySelector("[data-effect-maker-preset]");
+        const presetId = selector?.value;
+        const preset = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_PRESETS_FLAG) ?? [])
+            .find(entry => entry.id === presetId);
+        if (!preset) return;
+        const state = this._effectMakerState ??= structuredClone(EFFECT_MAKER_DEFAULT_STATE);
+        const loadedPreset = structuredClone(preset);
+        delete loadedPreset.physicalResistance;
+        const presetAllocation = loadedPreset.allocation ?? {};
+        if (presetAllocation.bonusDice === undefined && Number(presetAllocation.bonuses) > 0) {
+            const legacyBonus = Math.max(0, Math.trunc(Number(presetAllocation.bonuses) || 0));
+            presetAllocation.bonusDice = loadedPreset.bonusType === "dice" ? Math.min(5, legacyBonus) : 0;
+            presetAllocation.bonusDifficulty = loadedPreset.bonusType === "difficulty" ? Math.min(3, Math.floor(legacyBonus / 2)) : 0;
+            presetAllocation.bonusAutomatic = loadedPreset.bonusType === "automatic" ? legacyBonus : 0;
+        }
+        delete presetAllocation.bonuses;
+        delete loadedPreset.bonusType;
+        loadedPreset.allocation = {...EFFECT_MAKER_DEFAULT_STATE.allocation, ...presetAllocation};
+        Object.assign(state, loadedPreset, {successes:null, difficulty:null});
+        delete state.id;
+        this._refreshEffectMaker();
+    }
+
+    async _onEffectMakerEnd(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+        await removeEffectMakerActiveEffect(this.actor, event.currentTarget.dataset.effectMakerEnd);
+        await this.render({force:true});
+    }
+
+    async _onRollPremadePower(event) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const button = event.currentTarget;
+        const power = this.actor.items.get(button.dataset.rollPremadePower);
+        if (!power || power.type !== "BeyonderPower") return;
+        const actionBlock = getConditionActionBlockReason(this.actor, "beyonderEffect");
+        if (actionBlock) {
+            ui.notifications.warn(actionBlock);
+            return;
+        }
+        const currentSequenceForVersion = this.actor.system.pathway?.sequence?.number;
+        const activeVersion = getEffectiveBeyonderPowerVersion(power.system, currentSequenceForVersion);
+        const configuredRolls = Array.from(activeVersion.preMadeRolls ?? []);
+        let rollIndex = button.dataset.premadeRollIndex === undefined
+            ? Number.NaN
+            : Number(button.dataset.premadeRollIndex);
+
+        if (!Number.isInteger(rollIndex) && configuredRolls.length === 1) rollIndex = 0;
+        if (!Number.isInteger(rollIndex) && configuredRolls.length > 1) {
+            const options = configuredRolls.map((roll, index) => {
+                const ability = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === roll.ability);
+                const attribute = ABILITY_ATTRIBUTE_OPTIONS.find(option => option.key === roll.attribute);
+                const poolType = BEYONDER_POWER_BASE_POOL_TYPES[roll.poolType] ? roll.poolType : "ability";
+                const poolLabel = poolType === "ability" && roll.ability !== "none"
+                    ? `${ability?.label ?? roll.ability} + ${attribute?.label ?? roll.attribute}`
+                    : poolType === "attribute" || (poolType === "ability" && roll.ability === "none")
+                        ? attribute?.label ?? roll.attribute
+                        : poolType === "determination"
+                            ? "Effective Determination"
+                            : "Sequence Points";
+                const name = String(roll.name || poolLabel);
+                return `<option value="${index}">${foundry.utils.escapeHTML(name)} · Difficulty ${Number(roll.difficulty) || 6}</option>`;
+            }).join("");
+            const selection = await foundry.applications.api.DialogV2.input({
+                window:{title:`Roll ${power.name}`},
+                position:{width:420},
+                rejectClose:false,
+                content:`<label class="beyond-premade-roll-select-label">Choose a roll<select name="premadeRollIndex">${options}</select></label>`
+            });
+            if (!selection) return;
+            rollIndex = Number(selection.premadeRollIndex);
+        }
+
+        const premadeRoll = configuredRolls[rollIndex];
+        if (!premadeRoll) return;
+        const spiritualityCost = getEffectiveBeyonderPowerSpiritualityCost(power.system, currentSequenceForVersion);
+        if (spiritualityCost && !this.isEditable) {
+            ui.notifications.warn("You need permission to spend this character's Spirituality.");
+            return;
+        }
+
+        const poolType = BEYONDER_POWER_BASE_POOL_TYPES[premadeRoll.poolType] ? premadeRoll.poolType : "ability";
+        const [abilityCategory, abilityName] = String(premadeRoll.ability ?? "").split(".");
+        const abilityOption = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === premadeRoll.ability);
+        const attributeOption = ABILITY_ATTRIBUTE_OPTIONS.find(option => option.key === premadeRoll.attribute);
+        const hasAbilityBase = poolType === "ability" && premadeRoll.ability !== "none";
+        const hasAttributeBase = poolType === "attribute" || (poolType === "ability" && !hasAbilityBase);
+        const abilityRecord = hasAbilityBase
+            ? this.actor.system.abilities?.[abilityCategory]?.[abilityName]
+            : null;
+        const attributeRecord = attributeOption && (hasAbilityBase || hasAttributeBase)
+            ? this.actor.system.attributes?.[attributeOption.category]?.[attributeOption.key]
+            : null;
+
+        if (hasAbilityBase && (!abilityOption || !attributeOption || !abilityRecord || !attributeRecord)) {
+            ui.notifications.error("This premade roll has an invalid Attribute or Ability selection.");
+            return;
+        }
+        if (hasAttributeBase && (!attributeOption || !attributeRecord)) {
+            ui.notifications.error("This premade roll has an invalid Attribute selection.");
+            return;
+        }
+
+        const abilityValue = hasAbilityBase
+            ? Math.max(0, Math.trunc(Number(abilityRecord.value) || 0))
+            : null;
+        const untrained = hasAbilityBase && abilityValue === 0;
+        const successDescription = String(premadeRoll.successEffect ?? "").trim();
+        const powerDescription = String(power.system.description ?? "").trim();
+        const enhancementDescription = String(activeVersion.enhancementDescription ?? "").trim();
+        const chatPowerDescription = [
+            powerDescription,
+            enhancementDescription ? `S.${activeVersion.sequence} Enhancement: ${enhancementDescription}` : ""
+        ].filter(Boolean).join("\n\n");
+        const attributeValue = attributeRecord
+            ? Math.max(0, Math.trunc(Number(attributeRecord.value) || 0))
+            : 0;
+        let basePool = 0;
+        let baseLabel = "Base Pool";
+        let bonusLabel = "Sheet Bonus";
+        let sheetBonus = 0;
+        let attributeSelector = null;
+        let attributeKey = null;
+        let sequenceRoll = false;
+
+        if (hasAbilityBase) {
+            basePool = abilityValue;
+            baseLabel = "Ability Rating";
+            bonusLabel = "Ability Bonus";
+            const conditionPenalty = attributeOption.category === "physical"
+                ? Number(this._conditionPenalty) || 0
+                : 0;
+            const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
+            sheetBonus = (Number(abilityRecord.bonus) || 0) + conditionPenalty + untrainedPenalty;
+            attributeSelector = {
+                selected:attributeOption.key,
+                options:[{
+                    value:attributeOption.key,
+                    label:attributeOption.label,
+                    attributeValue,
+                    sheetBonus
+                }]
+            };
+        } else if (hasAttributeBase) {
+            basePool = attributeValue;
+            baseLabel = `Attribute: ${attributeOption.label}`;
+            attributeKey = attributeOption.key;
+            const conditionPenalty = attributeOption.category === "physical"
+                ? Number(this._conditionPenalty) || 0
+                : 0;
+            sheetBonus = (Number(attributeRecord.bonus) || 0) + conditionPenalty;
+            bonusLabel = "Attribute Bonus";
+        } else if (poolType === "determination") {
+            basePool = getEffectiveDeterminationMax(this.actor);
+            baseLabel = "Effective Determination";
+        } else {
+            const currentSequence = Number(this.actor.system.pathway?.sequence?.number);
+            if (!Number.isInteger(currentSequence) || currentSequence < 0 || currentSequence > 9) {
+                ui.notifications.warn("A Sequence roll needs a character with a valid Sequence.");
+                return;
+            }
+            basePool = 10 - currentSequence;
+            baseLabel = "Sequence Points";
+            sequenceRoll = true;
+        }
+
+        const poolSummary = hasAbilityBase
+            ? `${abilityOption.label} + ${attributeOption.label}`
+            : hasAttributeBase
+                ? attributeOption.label
+                : poolType === "determination"
+                    ? "Effective Determination"
+                    : "Sequence Points";
+        const rollLabel = `${power.name}: ${premadeRoll.name || poolSummary}`;
+
+        if (hasAbilityBase && abilityCategory === "knowledges" && untrained) {
+            let shouldSpendPowerCost = spiritualityCost > 0;
+            if (spiritualityCost > 0) {
+                const availableSpirituality = getUsableSpirituality(this.actor);
+                const canPay = availableSpirituality >= spiritualityCost;
+                const costChoice = await foundry.applications.api.DialogV2.input({
+                    window:{title:`${power.name}: Automatic Failure`},
+                    rejectClose:false,
+                    content:`
+                        <div class="beyond-power-cost-choice">
+                            <label>
+                                <input type="checkbox" name="payPowerCost" ${canPay ? "checked" : ""} ${canPay ? "" : "disabled"}>
+                                Pay this Power's ${spiritualityCost} Spirituality cost
+                            </label>
+                            <p>${canPay ? "You can leave this unchecked to use the Power without paying its cost." : `This character has ${availableSpirituality} Spirituality, so the cost will be skipped.`}</p>
+                        </div>
+                    `
+                });
+                if (!costChoice) return;
+                shouldSpendPowerCost = costChoice.payPowerCost === true ||
+                    costChoice.payPowerCost === "true" ||
+                    costChoice.payPowerCost === "on";
+            }
+            this._saveScrollPosition();
+            const integrityRecoveryResult = await applyConfiguredIntegrityRecovery(this.actor, [{
+                id:power.id,
+                name:power.name,
+                integrityRecovery:activeVersion.integrityRecovery
+            }], {canEdit:this.isEditable});
+            await ChatMessage.create({
+                speaker:ChatMessage.getSpeaker({actor:this.actor}),
+                content:`
+                    <div class="beyond-roll-card beyond-auto-failure">
+                        <div class="beyond-roll-header">
+                            <h2>${foundry.utils.escapeHTML(rollLabel)}</h2>
+                        </div>
+                        <div class="beyond-roll-successes automatic-failure">
+                            <span>RESULT</span>
+                            <strong>Automatic Failure</strong>
+                            <span>No points in ${foundry.utils.escapeHTML(abilityOption.label)}</span>
+                        </div>
+                        ${spiritualityCost > 0 ? `<p class="beyond-roll-cost-result">${shouldSpendPowerCost ? `Spent ${spiritualityCost} Spirituality.` : "Power cost skipped."}</p>` : ""}
+                        ${integrityRecoveryResult?.message ? `<div class="beyond-roll-success-description beyond-roll-integrity-recovery"><strong>Integrity Recovery:</strong><p>${foundry.utils.escapeHTML(integrityRecoveryResult.message)}</p></div>` : ""}
+                        ${chatPowerDescription ? `<details class="beyond-roll-power-description"><summary>Ability Description</summary><p>${foundry.utils.escapeHTML(chatPowerDescription)}</p></details>` : ""}
+                        ${successDescription ? `<div class="beyond-roll-success-description"><strong>success:</strong><p>${foundry.utils.escapeHTML(successDescription)}</p></div>` : ""}
+                    </div>
+                `
+            });
+            if (hasAbilityBase && abilityCategory === "knowledges" && !game.combat?.started &&
+                this.actor.getFlag("Beyond", "reposeSkillBonusPending") === true) {
+                await this.actor.unsetFlag("Beyond", "reposeSkillBonusPending");
+            }
+            if (shouldSpendPowerCost) await this._spendPowerSpirituality(power);
+            return;
+        }
+
+        const currentSequence = this.actor.system.pathway?.sequence?.number;
+        const relevantPowers = hasAbilityBase || hasAttributeBase
+            ? this.actor.items
+            .filter(item => item.type === "BeyonderPower")
+            .map(item => {
+                const abilitySetting = hasAbilityBase
+                    ? getBeyonderPowerAbilityModifiers(item.system, currentSequence)
+                        .find(ability => ability.key === premadeRoll.ability)
+                    : null;
+                const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, currentSequence);
+                return {
+                    id:item.id,
+                    name:item.name,
+                    sourceCategory:"power",
+                    abilityModifier:abilitySetting?.modifier ?? 0,
+                    abilityDifficultyReduction:abilitySetting?.difficultyReduction ?? 0,
+                    abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
+                    abilityActiveByDefault:abilitySetting?.activeByDefault === true,
+                    abilityDescription:abilitySetting?.description ?? "",
+                    attributeModifiers,
+                    integrityRecovery:getEffectiveBeyonderPowerVersion(item.system, currentSequence).integrityRecovery,
+                    versionSequence:getEffectivePowerSequence(item.system, currentSequence)
+                };
+            })
+            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 || item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice))
+            : [];
+        if (hasAbilityBase || hasAttributeBase) {
+            relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
+                ...(hasAbilityBase ? {abilityKey:premadeRoll.ability} : {}),
+                attributeKey:attributeOption.key
+            }));
+        }
+
+        this._saveScrollPosition();
+        await rollD10Pool({
+            basePool,
+            abilityValue,
+            sheetBonus,
+            situational:0,
+            difficulty:Number(premadeRoll.difficulty) || 6,
+            label:rollLabel,
+            actor:this.actor,
+            fixedSpiritualityCost:spiritualityCost,
+            allowFixedSpiritualityCostToggle:true,
+            allowSpiritualitySpending:true,
+            maxPool:100,
+            allowDifficultyEdit:true,
+            baseLabel,
+            bonusLabel,
+            attributeSelector,
+            attributeKey,
+            untrained,
+            relevantPowers,
+            isSequenceRoll:sequenceRoll,
+            isDeterminationRoll:poolType === "determination",
+            abilityKey:hasAbilityBase ? premadeRoll.ability : null,
+            successDescription,
+            powerDescription:chatPowerDescription,
+            integrityRecoverySource:{
+                id:power.id,
+                name:power.name,
+                integrityRecovery:activeVersion.integrityRecovery
+            }
+        });
+    }
+
+    async _onApplyRupture(event) {
+        if (!this.isEditable) return;
+        event.preventDefault();
+
+        const button = event.currentTarget;
+        if (Number(this.actor.system.determination?.transgressions?.value) !== 10) return;
+        button.disabled = true;
+        this._saveScrollPosition();
+
+        try {
+            const control = Math.min(4, Math.max(0, Number(this.actor.system.determination?.control?.value) || 0));
+            const nextControl = Math.min(4, control + 1);
+            const overflow = Math.max(0, Math.trunc(Number(this.actor.system.determination?.transgressions?.overflow) || 0));
+            const nextCount = Math.min(10, overflow);
+            await this.actor.update({
+                "system.determination.transgressions.value":nextCount,
+                "system.determination.transgressions.residuePending":nextCount > 0,
+                "system.determination.transgressions.overflow":Math.max(0, overflow - nextCount),
+                "system.determination.control.value":nextControl
+            });
+            ui.notifications.warn(nextControl >= 4
+                ? "Rupture advanced Loss of Control to its final rung."
+                : "Rupture advanced Loss of Control by one rung.");
+        } catch (error) {
+            button.disabled = false;
+            console.error("Beyond | Could not apply Rupture", error);
+            ui.notifications.error("Could not apply Rupture.");
+        }
+    }
+
+    async _onApplyCollapse(event) {
+        if (!this.isEditable) return;
+        event.preventDefault();
+
+        const button = event.currentTarget;
+        if (getStabilityValue(this.actor) !== 7 || this.actor.system.determination?.stability?.collapseApplied === true) return;
+        button.disabled = true;
+        this._saveScrollPosition();
+
+        try {
+            const control = Math.min(4, Math.max(0, Number(this.actor.system.determination?.control?.value) || 0));
+            const nextControl = Math.min(4, control + 1);
+            await this.actor.update({
+                "system.determination.stability.collapseApplied":true,
+                "system.determination.control.value":nextControl
+            });
+            ui.notifications.warn(nextControl >= 4
+                ? "Collapse advanced Loss of Control to its final rung."
+                : "Collapse advanced Loss of Control by one rung.");
+        } catch (error) {
+            button.disabled = false;
+            console.error("Beyond | Could not apply Collapse", error);
+            ui.notifications.error("Could not apply Collapse.");
+        }
+    }
+
+    async _onProgressionAdjust(event) {
+        if (!this.isEditable) return;
+
+        const button = event.currentTarget;
+        const track = button.dataset.progressionAdjust;
+        const delta = Number(button.dataset.delta);
+        if (![-5, -1, 1, 5].includes(delta)) return;
+
+        try {
+            this._saveScrollPosition();
+
+            if (track === "digestion") {
+                const current = Math.min(100, Math.max(0, Math.trunc(Number(this.actor.system.pathway?.sequence?.digestion) || 0)));
+                const next = Math.min(100, Math.max(0, current + delta));
+                if (next === current) return;
+                await this.actor.update({"system.pathway.sequence.digestion":next});
+                return;
+            }
+
+            if (track === "stability") {
+                const current = getStabilityValue(this.actor);
+                const next = Math.min(7, Math.max(0, current + delta));
+                if (next === current) return;
+
+                const update = {"system.determination.stability.value":next};
+                if (next < 7) update["system.determination.stability.collapseApplied"] = false;
+                else if (current < 7) update["system.determination.stability.collapseApplied"] = false;
+                await this.actor.update(update);
+                return;
+            }
+
+            if (track !== "transgressions") return;
+            const currentRaw = this.actor.system.determination?.transgressions?.value;
+            const currentValue = currentRaw === null || currentRaw === undefined ? 0 : Number(currentRaw);
+            const overflow = Math.max(0, Math.trunc(Number(this.actor.system.determination?.transgressions?.overflow) || 0));
+            if (delta < 0 && overflow > 0) {
+                await this.actor.update({"system.determination.transgressions.overflow":overflow - 1});
+                return;
+            }
+            if (delta < 0 && currentValue <= 0) return;
+
+            const nextCount = Math.max(0, Math.min(10, currentValue + delta));
+            const nextValue = delta < 0 && currentValue === 1
+                ? null
+                : nextCount;
+            const update = {"system.determination.transgressions.value":nextValue};
+
+            if (delta > 0) {
+                const digestion = Math.max(0, Number(this.actor.system.pathway?.sequence?.digestion) || 0);
+                const digestionOverflow = Math.min(19, Math.max(0, Math.trunc(Number(this.actor.system.pathway?.sequence?.digestionOverflow) || 0)));
+                const negativeDigestion = Math.max(0, 10 - digestion);
+                const overflowTotal = digestionOverflow + negativeDigestion;
+                const stabilityGain = Math.floor(overflowTotal / 20);
+                update["system.pathway.sequence.digestion"] = Math.max(0, digestion - 10);
+                update["system.pathway.sequence.digestionOverflow"] = overflowTotal % 20;
+
+                if (stabilityGain > 0) {
+                    const currentStability = getStabilityValue(this.actor);
+                    const nextStability = Math.min(7, currentStability + stabilityGain);
+                    if (nextStability > currentStability) {
+                        update["system.determination.stability.value"] = nextStability;
+                        if (currentStability < 7) update["system.determination.stability.collapseApplied"] = false;
+                    }
+                }
+
+                if (currentValue < 2 && nextCount >= 1 && nextCount < 10) {
+                    update["system.determination.transgressions.residuePending"] = true;
+                }
+
+            } else if (nextCount === 0) {
+                update["system.determination.transgressions.residuePending"] = false;
+            } else if (currentValue > 2 && nextCount <= 2) {
+                update["system.determination.transgressions.residuePending"] = true;
+            }
+
+            await this.actor.update(update);
+        } catch (error) {
+            console.error("Beyond | Could not adjust progression track", error);
+            ui.notifications.error("Could not update this progression track.");
+        }
+    }
+
+    async _onControlRungClick(event, button = event.currentTarget) {
+        const rung = Number(button.dataset.controlRung);
+        if (!Number.isInteger(rung) || rung < 1 || rung > 4) return;
+
+        const current = Math.min(4, Math.max(0, Number(this.actor.system.determination?.control?.value) || 0));
+        const next = current >= rung ? rung - 1 : rung;
+        this._saveScrollPosition();
+        try {
+            await this.actor.update({"system.determination.control.value":next});
+        } catch (error) {
+            console.error("Beyond | Could not update Loss of Control", error);
+            ui.notifications.error("Could not update Loss of Control.");
+        }
+    }
+
+    async _onProgressionFieldChange(event) {
+        if (!this.isEditable) return;
+
+        const field = event.currentTarget;
+        const fieldName = field.dataset.progressionField;
+        const paths = {
+            actingMethod:"system.pathway.actingMethod",
+            anchors:"system.pathway.anchors",
+            digestion:"system.pathway.sequence.digestion"
+        };
+        const path = paths[fieldName];
+        if (!path) return;
+
+        let value = field.value;
+        if (fieldName !== "actingMethod" && fieldName !== "anchors") {
+            value = Number(value);
+
+            const maximum = 100;
+            const minimum = 0;
+            if (value !== null && (!Number.isInteger(value) || value < minimum || value > maximum)) {
+                ui.notifications.warn(`${fieldName} must be a whole number from 0 to ${maximum}.`);
+                field.value = String(foundry.utils.getProperty(
+                    this.actor,
+                    path
+                ) ?? "");
+                return;
+            }
+        }
+
+        try {
+            this._saveScrollPosition();
+
+            await this.actor.update({[path]:value});
+        } catch (error) {
+            console.error("Beyond | Could not update progression", error);
+            ui.notifications.error("Could not save progression changes.");
+        }
+    }
+
+    async _onClearDigestionOverflow(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+
+        const overflow = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.sequence?.digestionOverflow) || 0));
+        if (overflow === 0) return;
+
+        this._saveScrollPosition();
+        try {
+            await this.actor.update({"system.pathway.sequence.digestionOverflow":0});
+        } catch (error) {
+            console.error("Beyond | Could not clear negative Digestion", error);
+            ui.notifications.error("Could not clear negative Digestion.");
+        }
+    }
+
+    async _onDropItem(event, item) {
+        if (INVENTORY_ITEM_TYPES.has(item.type)) {
+            // ActorSheetV2 creates a copy of world and compendium Items on the Actor.
+            // Keep the existing behavior for embedded Items, which Foundry can sort.
+            this._saveScrollPosition();
+            const alreadyOwned = item.parent?.uuid === this.actor.uuid;
+            try {
+                const addedItem = await super._onDropItem(event, item);
+                if (addedItem && !alreadyOwned) {
+                    ui.notifications.info(`${item.name} added to ${this.actor.name}'s Load.`);
+                }
+                return addedItem;
+            } catch (error) {
+                console.error("Beyond | Could not add dropped inventory item", error);
+                ui.notifications.error(`Could not add ${item.name} to this character's Load.`);
+                return null;
+            }
+        }
+
+        // Let Foundry handle every Item type other than Pathway normally.
+        if (item.type !== "Pathway") {
+            return super._onDropItem(event, item);
+        }
+
+        event.preventDefault();
+
+        try {
+            const sequences = Array.from(item.system.sequences ?? []);
+            const currentSequenceValue = this.actor.system.pathway?.sequence?.number;
+            const currentSequence = Number(currentSequenceValue);
+            const hasCurrentSequence = currentSequenceValue !== null && currentSequenceValue !== undefined && currentSequenceValue !== "";
+            const targetSequence = hasCurrentSequence && Number.isInteger(currentSequence) && sequences.some(sequence => Number(sequence.number) === currentSequence)
+                ? currentSequence
+                : 9;
+            const existingSourceUuid = this.actor.getFlag?.("Beyond", "pathwaySourceUuid");
+            const existingPathway = this.actor.system.pathway?.pathway ?? {};
+            const samePathway = existingSourceUuid
+                ? existingSourceUuid === item.uuid
+                : String(existingPathway.name ?? "").trim().toLocaleLowerCase() === String(item.name ?? "").trim().toLocaleLowerCase() &&
+                    String(existingPathway.profile ?? "").trim().toLocaleLowerCase() === String(item.system.profile ?? "").trim().toLocaleLowerCase();
+            const attributeScoreOptions = getPathwayAttributeScoreOptions(
+                this.actor,
+                item,
+                targetSequence,
+                {resetProgress:!samePathway}
+            );
+            const attributeScores = await this._promptPathwayAttributeScores(
+                attributeScoreOptions,
+                `Assign ${item.name} Pathway`
+            );
+            if (!attributeScores) return null;
+
+            const assignedPathway = await assignPathwayToActor(this.actor, item, {attributeScores});
+
+            if (assignedPathway) {
+                const scoreChanges = attributeScoreOptions
+                    .filter(option => Number(attributeScores[option.key]) > 0)
+                    .map(option => `${option.label} +${attributeScores[option.key]}`)
+                    .join(", ");
+                ui.notifications.info(
+                    `${assignedPathway.name} assigned as the character's Pathway.${scoreChanges ? ` Attribute scores increased: ${scoreChanges}.` : ""}`
+                );
+            }
+
+            return assignedPathway;
+        } catch (error) {
+            console.error("Beyond | Could not assign Pathway", error);
+            ui.notifications.error("Could not assign this Pathway.");
+            return null;
+        }
+    }
+
+
+    /* ============================================
+       2. RENDER AND EVENT HANDLERS
+    ============================================ */
+
+    async _onMythicalFormToggle(event) {
+        event.preventDefault();
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+        if (getMythicalCreatureForm(this.actor)) {
+            await this._leaveMythicalCreatureForm();
+            return;
+        }
+        if (this._mythicalFormEntryPending) return;
+        this._mythicalFormEntryPending = true;
+        try {
+            await this._enterMythicalCreatureForm();
+        } finally {
+            this._mythicalFormEntryPending = false;
+        }
+    }
+
+    async _enterMythicalCreatureForm() {
+        const rawSequence = this.actor.system.pathway?.sequence?.number;
+        const sequence = Number(rawSequence);
+        if (rawSequence === null || rawSequence === undefined || rawSequence === "" || !Number.isInteger(sequence) || sequence < 0 || sequence > 4) {
+            ui.notifications.warn("Mythical Creature Form is available from Sequence 4 onward.");
+            return;
+        }
+
+        const maximum = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+        const locked = getMythicalFormLockedSpirituality(this.actor);
+        const current = Math.min(
+            Math.max(0, maximum - locked),
+            getUsableSpirituality(this.actor)
+        );
+        let transformation = "";
+        if (sequence <= 2) {
+            const choice = await foundry.applications.api.DialogV2.input({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Choose Mythical Creature Form"},
+                rejectClose:false,
+                content:`
+                    <label class="beyond-rest-choice-label">Transformation
+                        <select name="transformation">
+                            <option value="full">Full</option>
+                            <option value="partial">Partial</option>
+                        </select>
+                    </label>
+                `
+            });
+            if (!choice) return;
+            transformation = choice.transformation === "partial" ? "partial" : "full";
+        }
+
+        let investment = transformation === "partial" ? 1 : 3;
+        if (sequence === 2 && transformation !== "partial") {
+            if (current < 3) {
+                ui.notifications.warn("A Full transformation requires at least 3 available Spirituality.");
+                return;
+            }
+            const options = Array.from({length:current - 2}, (_, index) => index + 3)
+                .map(value => `<option value="${value}" ${value === 3 ? "selected" : ""}>${value} Spirituality · ${value} safe scenes</option>`)
+                .join("");
+            const choice = await foundry.applications.api.DialogV2.input({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Invest in Mythical Creature Form"},
+                rejectClose:false,
+                content:`<label class="beyond-rest-choice-label">Spirituality to invest (minimum 3)<select name="spiritualityInvestment">${options}</select></label>`
+            });
+            if (!choice) return;
+            investment = Math.trunc(Number(choice.spiritualityInvestment));
+            if (!Number.isInteger(investment) || investment < 3 || investment > current) {
+                ui.notifications.warn("Choose an available investment of at least 3 Spirituality.");
+                return;
+            }
+        }
+        if (current < investment) {
+            ui.notifications.warn(`${transformation === "partial" ? "A Partial transformation requires" : "Mythical Creature Form requires"} ${investment} available Spirituality.`);
+            return;
+        }
+
+        const tokenSizeOptions = getMythicalFormTokenSizeOptions(sequence);
+        let tokenSize = tokenSizeOptions[0] ?? "";
+        if (tokenSizeOptions.length > 1) {
+            const tokenSizeChoices = tokenSizeOptions
+                .map(size => `<option value="${size}">${size}</option>`)
+                .join("");
+            const choice = await foundry.applications.api.DialogV2.input({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Choose Mythical Form Size"},
+                rejectClose:false,
+                content:`<label class="beyond-rest-choice-label">Size<select name="tokenSize">${tokenSizeChoices}</select></label>`
+            });
+            if (!choice) return;
+            tokenSize = tokenSizeOptions.includes(choice.tokenSize) ? choice.tokenSize : tokenSizeOptions[0];
+        }
+
+        const result = await rollD10Pool({
+            basePool:10 - sequence,
+            difficulty:6,
+            label:"Mythical Creature Form Activation",
+            actor:this.actor,
+            maxPool:10,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:false,
+            baseLabel:"Sequence Points",
+            bonusLabel:"Sequence Modifier",
+            isSequenceRoll:true,
+            extraDialogContent:`<p class="mythical-form-activation-note">At least 1 success is needed. ${investment} Spirituality is spent whether the activation succeeds or fails.</p>`,
+            successDescription:"One success is required to enter Mythical Creature Form."
+        });
+        if (!result) return;
+
+        let stageLimit = null;
+        let pathwayItem = null;
+        let mythicDiceAllocation = {byAttribute:{}, overflowAttribute:null, total:0};
+        let signatureAbilities = [];
+        if (result.successes > 0) {
+            try {
+                stageLimit = getMythicalFormStageLimit(sequence);
+                pathwayItem = await getPathwayItemForActor(this.actor);
+                const pathwayMythicProfile = pathwayItem?.system?.mythicProfile?.toObject?.() ?? pathwayItem?.system?.mythicProfile ?? {};
+                mythicDiceAllocation = allocateMythicDice(pathwayMythicProfile, sequence, {
+                    partial:transformation === "partial"
+                });
+                signatureAbilities = [
+                    pathwayMythicProfile.signatureAbilities?.first,
+                    pathwayMythicProfile.signatureAbilities?.second
+                ].filter(Boolean);
+            } catch (error) {
+                console.error("Beyond | Could not load the Pathway Mythic Profile", error);
+                ui.notifications.error("Could not load the Pathway Mythic Profile; the form was not entered.");
+                return;
+            }
+        }
+
+        const latestValue = Math.min(
+            Math.max(0, maximum - getMythicalFormLockedSpirituality(this.actor)),
+            Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.value) || 0))
+        );
+        if (latestValue < investment) {
+            ui.notifications.warn("Spirituality changed during the roll; the entry cost could not be paid and the form was not entered.");
+            return;
+        }
+
+        try {
+            await this.actor.update({"system.pathway.spirituality.value":latestValue - investment});
+        } catch (error) {
+            console.error("Beyond | Could not spend Spirituality for Mythical Form activation", error);
+            ui.notifications.error("Could not spend the Mythical Form entry cost.");
+            return;
+        }
+
+        if (result.successes < 1) {
+            ui.notifications.warn(`The activation roll failed. ${investment} Spirituality was spent; the form was not entered.`);
+            return;
+        }
+
+        const safeRounds = sequence === 4 ? 3 + Math.max(0, result.successes - 1) : null;
+        const safeScenes = sequence === 4 || sequence === 3 ? 1 : sequence === 2 ? investment : null;
+        const combat = game.combat?.started ? game.combat : null;
+        let tokenSizeSnapshot = null;
+        const formState = {
+            active:true,
+            sequence,
+            transformation,
+            quality:String(pathwayItem?.system?.mythicalQuality ?? ""),
+            burden:String(pathwayItem?.system?.mythicalBurden ?? ""),
+            mythicProfile:{signatureAbilities},
+            mythicDiceAllocation,
+            tokenSize,
+            mythicIntegrity:{bashing:0, lethal:0, aggravated:0},
+            mythicBoxes:transformation === "partial" ? 0 : stageLimit?.mythicBoxes ?? 0,
+            activationSuccesses:result.successes,
+            spiritualitySpent:investment,
+            safeRounds,
+            safeScenes,
+            roundsElapsed:0,
+            scenesElapsed:0,
+            overstayRounds:0,
+            combatId:combat?.id ?? null,
+            lastCombatRound:combat ? Math.max(0, Math.trunc(Number(combat.round) || 0)) : null,
+            activatedAt:Number(game.time?.worldTime) || 0
+        };
+
+        try {
+            tokenSizeSnapshot = await applyMythicalFormTokenSize(this.actor, tokenSize);
+            formState.tokenSizeSnapshot = tokenSizeSnapshot;
+            await this.actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, formState);
+            const formName = getMythicalFormDisplayName(sequence);
+            ui.notifications.info(`${formName} entered. Roll successes: ${result.successes}.`);
+        } catch (error) {
+            try {
+                await this.actor.update({"system.pathway.spirituality.value":latestValue});
+            } catch (refundError) {
+                console.error("Beyond | Could not restore Spirituality after failed form entry", refundError);
+            }
+            if (tokenSizeSnapshot) {
+                try {
+                    await restoreMythicalFormTokenSize(this.actor, tokenSizeSnapshot);
+                } catch (restoreError) {
+                    console.error("Beyond | Could not restore token size after failed form entry", restoreError);
+                }
+            }
+            console.error("Beyond | Could not enter Mythical Creature Form", error);
+            ui.notifications.error("Could not enter Mythical Creature Form.");
+        }
+    }
+
+    async _leaveMythicalCreatureForm() {
+        if (this._mythicalFormExitPending) return;
+        this._mythicalFormExitPending = true;
+        try {
+            await this._confirmMythicalCreatureFormExit();
+        } finally {
+            this._mythicalFormExitPending = false;
+        }
+    }
+
+    async _confirmMythicalCreatureFormExit() {
+        const form = getMythicalCreatureForm(this.actor);
+        if (!form) return;
+        const answer = await foundry.applications.api.DialogV2.input({
+            classes:["beyond-progression-dialog"],
+            window:{title:"Leave Mythical Creature Form"},
+            rejectClose:false,
+            content:`
+                <p>Leaving the form causes 2 irreducible Bashing damage and −1 die on Physical rolls until this scene ends.</p>
+                <label class="mythical-form-forced-choice"><input type="checkbox" name="forcedExit"> This exit is forced (double the exit penalties and make a Loss of Control roll)</label>
+            `
+        });
+        if (!answer) return;
+        const forced = answer.forcedExit === true || answer.forcedExit === "true" || answer.forcedExit === "on";
+        const multiplier = forced ? 2 : 1;
+        const existingLock = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG)) || 0));
+        const maxSpirituality = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+        const spent = Math.max(0, Math.trunc(Number(form.spiritualitySpent) || 0));
+        const recovery = this.actor.getFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG) ?? {};
+        const previousPhysicalPenalty = Math.max(0, Math.trunc(Number(recovery.physicalPenalty) || 0));
+
+        try {
+            await restoreMythicalFormTokenSize(this.actor, form.tokenSizeSnapshot);
+            const exitDamage = await resolveIncomingDamage(this.actor, {
+                levels:2 * multiplier,
+                damageType:"bashing",
+                source:"Leaving Mythical Creature Form"
+            });
+            if (!exitDamage.cancelled && exitDamage.levels > 0) {
+                const currentDamage = Math.max(0, Math.trunc(Number(this.actor.system.health?.damage?.[exitDamage.damageType]) || 0));
+                await this.actor.update({[`system.health.damage.${exitDamage.damageType}`]:currentDamage + exitDamage.levels});
+            }
+            await this.actor.setFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG, Math.min(maxSpirituality, existingLock + spent));
+            await this.actor.setFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG, {
+                physicalPenalty:previousPhysicalPenalty + multiplier,
+                scenesRemaining:1
+            });
+            await this.actor.unsetFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG);
+            ui.notifications.info(`Form ended. ${2 * multiplier} irreducible Bashing damage applied; Spirituality spent in the form is locked until a Long Rest.`);
+        } catch (error) {
+            console.error("Beyond | Could not leave Mythical Creature Form", error);
+            ui.notifications.error("Could not finish leaving Mythical Creature Form.");
+            return;
+        }
+
+        if (forced) {
+            const result = await rollD10Pool({
+                basePool:getEffectiveDeterminationMax(this.actor),
+                difficulty:6,
+                label:"Forced Form Exit: Loss of Control",
+                actor:this.actor,
+                maxPool:10,
+                minDifficulty:3,
+                maxDifficulty:10,
+                allowDifficultyEdit:false,
+                allowWhenActionBlocked:true,
+                baseLabel:"Effective Determination",
+                bonusLabel:"Determination Modifier",
+                isLossOfControlRoll:true,
+                isDeterminationRoll:true,
+                successDescription:"One success prevents the forced Loss of Control increase."
+            });
+            if (result && result.successes < 1) {
+                const control = Math.min(4, Math.max(0, Math.trunc(Number(this.actor.system.determination?.control?.value) || 0)));
+                const nextControl = Math.min(4, control + 1);
+                if (nextControl > control) {
+                    await this.actor.update({"system.determination.control.value":nextControl});
+                    ui.notifications.warn("The failed Loss of Control roll advanced the Loss of Control track by one rung.");
+                } else {
+                    ui.notifications.warn("The Loss of Control track is already at its final rung.");
+                }
+            }
+        }
+    }
+
+    async _addMythicalFormTransgression() {
+        const determination = this.actor.system.determination ?? {};
+        const currentRaw = determination.transgressions?.value;
+        const current = currentRaw === null || currentRaw === undefined ? 0 : Math.max(0, Math.trunc(Number(currentRaw) || 0));
+        const overflow = Math.max(0, Math.trunc(Number(determination.transgressions?.overflow) || 0));
+        const next = Math.min(10, current + 1);
+        const update = {};
+
+        if (current >= 10) update["system.determination.transgressions.overflow"] = Math.min(999, overflow + 1);
+        else update["system.determination.transgressions.value"] = next;
+
+        const pathwaySequence = this.actor.system.pathway?.sequence ?? {};
+        const digestion = Math.max(0, Math.trunc(Number(pathwaySequence.digestion) || 0));
+        const digestionOverflow = Math.min(19, Math.max(0, Math.trunc(Number(pathwaySequence.digestionOverflow) || 0)));
+        const overflowTotal = digestionOverflow + Math.max(0, 10 - digestion);
+        const stabilityGain = Math.floor(overflowTotal / 20);
+        update["system.pathway.sequence.digestion"] = Math.max(0, digestion - 10);
+        update["system.pathway.sequence.digestionOverflow"] = overflowTotal % 20;
+
+        if (stabilityGain > 0) {
+            const stability = getStabilityValue(this.actor);
+            const nextStability = Math.min(7, stability + stabilityGain);
+            if (nextStability > stability) {
+                update["system.determination.stability.value"] = nextStability;
+                if (stability < 7) update["system.determination.stability.collapseApplied"] = false;
+            }
+        }
+        if (current < 2 && next >= 1 && next < 10) update["system.determination.transgressions.residuePending"] = true;
+
+        await this.actor.update(update);
+    }
+
+    async _onMythicalFormRound(event) {
+        event.preventDefault();
+        const trackedInCombat = game.combat?.started && Array.from(game.combat.combatants ?? [])
+            .some(combatant => combatant.actorId === this.actor.id);
+        if (!this.isEditable || trackedInCombat || !getMythicalCreatureForm(this.actor) || this._mythicalFormRoundPending) return;
+        this._saveScrollPosition();
+        this._mythicalFormRoundPending = true;
+        try {
+            await advanceMythicalFormRound(this.actor);
+        } catch (error) {
+            console.error("Beyond | Could not advance Mythical Form by one round", error);
+            ui.notifications.error("Could not update Mythical Creature Form duration.");
+        } finally {
+            this._mythicalFormRoundPending = false;
+        }
+    }
+
+    async _onMythicalFormSceneEnd(event) {
+        event.preventDefault();
+        if (!this.isEditable || this._mythicalFormScenePending) return false;
+        this._mythicalFormScenePending = true;
+        try {
+            this._saveScrollPosition();
+            const form = getMythicalCreatureForm(this.actor);
+            if (form) {
+                await this._addMythicalFormTransgression();
+                await this.actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
+                    ...form,
+                    scenesElapsed:Math.max(0, Math.trunc(Number(form.scenesElapsed) || 0)) + 1
+                });
+            }
+            if (this.actor.getFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG)) {
+                await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG);
+            }
+            return true;
+        } catch (error) {
+            console.error("Beyond | Could not record the Mythical Form scene end", error);
+            ui.notifications.error("Could not update Mythical Form scene progress.");
+            return false;
+        } finally {
+            this._mythicalFormScenePending = false;
+        }
+    }
+
+    async _onClearMythicalFormStrain(event) {
+        event.preventDefault();
+        if (!this.isEditable || !game.user.isGM) return;
+        this._saveScrollPosition();
+        await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG);
+        ui.notifications.info("Mythical Form Loss of Control difficulty penalty cleared for the new session.");
+    }
+
+    async _onSheetAction(event) {
+        event.preventDefault();
+        const action = event.currentTarget.dataset.sheetAction;
+        if (action === "scene") {
+            const formIsActive = Boolean(getMythicalCreatureForm(this.actor));
+            const recoveryIsActive = Boolean(this.actor.getFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG));
+            const maddened = this.actor.system.conditions?.mental?.maddened === true;
+            if (formIsActive || recoveryIsActive) {
+                const recorded = await this._onMythicalFormSceneEnd(event);
+                if (recorded && formIsActive) ui.notifications.info("Scene recorded. Mythical Form duration advanced and 1 Transgression added.");
+                else if (recorded) ui.notifications.info("Scene recorded. Mythical Form's physical recovery penalty has ended.");
+                if (recorded && maddened && this.isEditable) {
+                    await this._onStabilityRoll();
+                    await this.actor.update({"system.conditions.mental.maddened":false});
+                }
+                return;
+            }
+            if (maddened && this.isEditable) {
+                await this._onStabilityRoll();
+                await this.actor.update({"system.conditions.mental.maddened":false});
+                ui.notifications.info("Maddened ended with the scene.");
+                return;
+            }
+            ui.notifications.info("Scene actions will be added later.");
+            return;
+        }
+        if (!this.isEditable) return;
+        if (["short-rest", "long-rest"].includes(action) && getMythicalCreatureForm(this.actor)) {
+            ui.notifications.warn("Leave Mythical Creature Form before taking a rest.");
+            return;
+        }
+        this._saveScrollPosition();
+
+        if (action === "short-rest") {
+            const stamina = Math.max(0, Math.trunc(Number(this.actor.system.attributes?.physical?.stamina?.value) || 0));
+            const sick = this.actor.system.conditions?.lastingEffects?.sick === true;
+            const normalHealing = Math.ceil(stamina / 2);
+            const healing = sick ? Math.ceil(normalHealing / 2) : normalHealing;
+            const damage = this.actor.system.health?.damage ?? {};
+            const lethalHealed = Math.min(healing, Math.max(0, Number(damage.lethal) || 0));
+            const aggravatedHealed = Math.min(healing - lethalHealed, Math.max(0, Number(damage.aggravated) || 0));
+            await this.actor.update({
+                "system.health.damage.lethal":Math.max(0, (Number(damage.lethal) || 0) - lethalHealed),
+                "system.health.damage.aggravated":Math.max(0, (Number(damage.aggravated) || 0) - aggravatedHealed)
+            });
+            await this.actor.setFlag("Beyond", "shortRestDeterminationPending", true);
+            ui.notifications.info(`Short Rest: healed ${lethalHealed} lethal and ${aggravatedHealed} aggravated damage${sick ? " (Sick halved the recovery)" : ""}. Your next Determination roll has −1 difficulty.`);
+            return;
+        }
+
+        if (action === "long-rest") {
+            const stamina = Math.max(0, Math.trunc(Number(this.actor.system.attributes?.physical?.stamina?.value) || 0));
+            const sick = this.actor.system.conditions?.lastingEffects?.sick === true;
+            const lethalRecovery = sick ? Math.ceil(stamina / 2) : stamina;
+            const normalAggravatedRecovery = Math.ceil(stamina / 2);
+            const aggravatedRecovery = sick ? Math.ceil(normalAggravatedRecovery / 2) : normalAggravatedRecovery;
+            const damageChoice = await foundry.applications.api.DialogV2.input({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Long Rest"},
+                rejectClose:false,
+                content:`
+                    <label class="beyond-rest-choice-label">Choose additional damage to heal
+                        <select name="damageType">
+                            <option value="lethal">Lethal damage (${lethalRecovery})</option>
+                            <option value="aggravated">Aggravated damage (${aggravatedRecovery})</option>
+                        </select>
+                    </label>
+                    <p>Long Rest ${sick ? "heals half of Bashing damage" : "heals all Bashing damage"}, restores 1 Temporary Determination, and reduces Stability by 1.${sick ? " Sick halves the additional damage recovery as well." : ""}</p>
+                `
+            });
+            if (!damageChoice) return;
+
+            const damage = this.actor.system.health?.damage ?? {};
+            const currentStability = getStabilityValue(this.actor);
+            const nextStability = Math.max(0, currentStability - 1);
+            const update = {
+                "system.health.damage.bashing":sick
+                    ? Math.floor(Math.max(0, Number(damage.bashing) || 0) / 2)
+                    : 0,
+                "system.determination.stability.value":nextStability
+            };
+            if (nextStability < 7) update["system.determination.stability.collapseApplied"] = false;
+            if (damageChoice.damageType === "aggravated") {
+                const healed = Math.min(aggravatedRecovery, Math.max(0, Number(damage.aggravated) || 0));
+                update["system.health.damage.aggravated"] = Math.max(0, (Number(damage.aggravated) || 0) - healed);
+            } else {
+                const healed = Math.min(lethalRecovery, Math.max(0, Number(damage.lethal) || 0));
+                update["system.health.damage.lethal"] = Math.max(0, (Number(damage.lethal) || 0) - healed);
+            }
+            const collapseApplied = nextStability >= 7 && this.actor.system.determination?.stability?.collapseApplied === true;
+            const availableMaximum = collapseApplied
+                ? 0
+                : Math.max(0,
+                    Math.min(10, Math.trunc(Number(this.actor.system.determination?.determination?.max) || 0)) -
+                    nextStability
+                );
+            const currentTemporary = Math.max(0, Math.trunc(Number(this.actor.system.determination?.determination?.temp) || 0));
+            update["system.determination.determination.temp"] = Math.min(availableMaximum, currentTemporary + 1);
+            await this.actor.update(update);
+            await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG);
+            await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG);
+            ui.notifications.info(`Long Rest completed${sick ? " (Sick halved Integrity recovery)" : ""}.`);
+            return;
+        }
+
+        if (action === "repose") await this._onRepose();
+    }
+
+    async _onRepose() {
+        const abilityOptions = [];
+        for (const category of ["talents", "skills", "knowledges"]) {
+            for (const key of Object.keys(this.actor.system.abilities?.[category] ?? {})) {
+                if (key === "importance") continue;
+                const label = key.replaceAll(/([a-z])([A-Z])/g, "$1 $2");
+                abilityOptions.push({value:`${category}.${key}`, label:`${label} (${category})`});
+            }
+        }
+        const trainingOptions = abilityOptions.map(option => `<option value="${foundry.utils.escapeHTML(option.value)}">${foundry.utils.escapeHTML(option.label)}</option>`).join("");
+        const cookingOptions = [
+            {value:"knowledges.Academics", label:"Academics"},
+            {value:"skills.Survival", label:"Survival"}
+        ].map(option => `<option value="${option.value}">${option.label}</option>`).join("");
+        const response = await foundry.applications.api.DialogV2.input({
+            classes:["beyond-progression-dialog", "beyond-repose-dialog"],
+            window:{title:"Repose"},
+            position:{width:560},
+            rejectClose:false,
+            content:`
+                <div class="beyond-repose-form">
+                    <label>Repose activity
+                        <select name="reposeType" data-repose-type>
+                            <option value="eating">Eating</option>
+                            <option value="training">Training</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </label>
+                    <section data-repose-section="eating">
+                        <label>Meal
+                            <select name="mealMethod" data-meal-method>
+                                <option value="ready">Ready meal (must be purchased)</option>
+                                <option value="cook">Cook a meal (requires ingredients and utensils)</option>
+                            </select>
+                        </label>
+                        <p data-cooking-note>Cooking requires an Intelligence or Wisdom + Academics or Survival roll. One success prepares the meal.</p>
+                        <div class="beyond-repose-cooking-fields">
+                            <label>Attribute
+                                <select name="cookingAttribute">
+                                    <option value="intelligence">Intelligence</option>
+                                    <option value="wisdom">Wisdom</option>
+                                </select>
+                            </label>
+                            <label>Ability
+                                <select name="cookingAbility">${cookingOptions}</select>
+                            </label>
+                            <label>Difficulty
+                                <input type="number" name="cookingDifficulty" value="6" min="3" max="10" step="1">
+                            </label>
+                        </div>
+                        <p>Eating grants +1 die to one Skill or Knowledge roll outside combat.</p>
+                    </section>
+                    <section data-repose-section="training" hidden>
+                        <label>Ability to train
+                            <select name="trainingAbility">${trainingOptions}</select>
+                        </label>
+                        <p>Describe the study or practice to the DM. For one day, rolls with this Ability have −1 difficulty. This does not stack.</p>
+                    </section>
+                    <section data-repose-section="custom" hidden>
+                        <p>Describe your proposed ongoing task to the DM.</p>
+                    </section>
+                </div>
+            `,
+            render:(event, dialog) => {
+                const root = dialog.element;
+                const typeSelect = root.querySelector("[data-repose-type]");
+                const mealSelect = root.querySelector("[data-meal-method]");
+                const updateVisibleFields = () => {
+                    root.querySelectorAll("[data-repose-section]").forEach(section => {
+                        section.hidden = section.dataset.reposeSection !== typeSelect?.value;
+                    });
+                    const cooking = mealSelect?.value === "cook";
+                    root.querySelector(".beyond-repose-cooking-fields")?.toggleAttribute("hidden", !cooking);
+                    root.querySelector("[data-cooking-note]")?.toggleAttribute("hidden", !cooking);
+                };
+                typeSelect?.addEventListener("change", updateVisibleFields);
+                mealSelect?.addEventListener("change", updateVisibleFields);
+                updateVisibleFields();
+            }
+        });
+        if (!response) return;
+
+        if (response.reposeType === "eating") {
+            if (response.mealMethod === "ready") {
+                await this.actor.setFlag("Beyond", "reposeSkillBonusPending", true);
+                ui.notifications.info("Meal eaten. Your next Skill or Knowledge roll outside combat gets +1 die.");
+                return;
+            }
+            const abilityPath = String(response.cookingAbility ?? "knowledges.Academics").split(".");
+            const ability = this.actor.system.abilities?.[abilityPath[0]]?.[abilityPath[1]];
+            const attributeKey = String(response.cookingAttribute ?? "intelligence");
+            const attribute = this.actor.system.attributes?.mental?.[attributeKey];
+            const difficulty = Number(response.cookingDifficulty);
+            if (!ability || !attribute || !Number.isInteger(difficulty) || difficulty < 3 || difficulty > 10) {
+                ui.notifications.warn("Choose a valid cooking Attribute, Ability, and difficulty.");
+                return;
+            }
+            const abilityValue = Math.max(0, Math.trunc(Number(ability.value) || 0));
+            if (abilityValue === 0 && abilityPath[0] === "knowledges") {
+                ui.notifications.warn("Cooking with an untrained Knowledge automatically fails.");
+                return;
+            }
+            const untrainedPenalty = abilityValue === 0 && abilityPath[0] === "skills" ? -1 : 0;
+            const result = await rollD10Pool({
+                basePool:abilityValue,
+                abilityValue,
+                sheetBonus:(Number(ability.bonus) || 0) + untrainedPenalty,
+                difficulty,
+                label:"Meal Preparation",
+                actor:this.actor,
+                maxPool:100,
+                allowDifficultyEdit:true,
+                baseLabel:"Ability",
+                bonusLabel:"Ability Bonus",
+                attributeSelector:{
+                    selected:attributeKey,
+                    options:[{
+                        value:attributeKey,
+                        label:attributeKey === "intelligence" ? "Intelligence" : "Wisdom",
+                        attributeValue:Math.max(0, Math.trunc(Number(attribute.value) || 0)),
+                        sheetBonus:(Number(ability.bonus) || 0) + untrainedPenalty
+                    }]
+                }
+            });
+            if (result?.successes > 0) {
+                await this.actor.setFlag("Beyond", "reposeSkillBonusPending", true);
+                ui.notifications.info("Meal prepared. Your next Skill or Knowledge roll outside combat gets +1 die.");
+            } else if (result) {
+                ui.notifications.info("The meal was not prepared; the Eating benefit was not gained.");
+            }
+            return;
+        }
+
+        if (response.reposeType === "training") {
+            const abilityKey = String(response.trainingAbility ?? "");
+            if (!abilityOptions.some(option => option.value === abilityKey)) {
+                ui.notifications.warn("Choose an Ability to train.");
+                return;
+            }
+            const duration = 24 * 60 * 60;
+            await this.actor.setFlag("Beyond", "reposeTraining", {
+                abilityKey,
+                expiresAt:(Number(game.time?.worldTime) || 0) + duration
+            });
+            ui.notifications.info("Training set: rolls with that Ability have −1 difficulty for one day.");
+            return;
+        }
+
+        if (response.reposeType === "custom") {
+            ui.notifications.info("Describe your proposed ongoing task to the DM.");
+        }
+    }
+
+    _onRender(context, options) {
+        super._onRender(context, options);
+
+        // Restore currently selected page after rerender.
+        const activePage = this._activePage ??
+            this.element.querySelector(".field-tab.active")?.dataset.page ??
+            "attributes";
+
+        this._activePage = activePage;
+
+        this.element.querySelectorAll(".field-tab").forEach(tab => {
+            tab.classList.toggle("active", tab.dataset.page === activePage);
+        });
+
+        const sheetPages = [...this.element.querySelectorAll(".sheet-page")];
+        this._savedScrollPositions ??= {};
+        sheetPages.forEach(section => {
+            section.hidden = section.dataset.page !== activePage;
+            section.onscroll = () => {
+                if (section.dataset.page) {
+                    this._savedScrollPositions[section.dataset.page] = section.scrollTop;
+                }
+            };
+        });
+        const interludeCatFooter = this.element.querySelector("[data-interlude-cat-footer]");
+        if (interludeCatFooter) interludeCatFooter.hidden = activePage !== "interlude";
+
+        const activePageElement = sheetPages.find(section => section.dataset.page === activePage);
+        const savedScrollPosition = this._savedScrollPositions[activePage];
+        if (activePageElement && Number.isFinite(savedScrollPosition)) {
+            activePageElement.scrollTop = savedScrollPosition;
+        }
+        preserveSheetViewState(this);
+
+        this.element.querySelectorAll("[data-sheet-action]").forEach(button => {
+            button.addEventListener("click", event => void this._onSheetAction(event));
+        });
+
+        this.element.querySelectorAll("[data-wallet-action]").forEach(button => {
+            button.addEventListener("click", event => void this._onWalletAction(event));
+        });
+        this.element.querySelector("[data-open-wallet-ledger]")?.addEventListener("click", event => {
+            event.preventDefault();
+            void this._openWalletLedger();
+        });
+
+        this.element.querySelectorAll("[data-add-inventory-item]").forEach(button => {
+            button.addEventListener("click", event => void this._onAddInventoryItem(event));
+        });
+        this.element.querySelectorAll("[data-edit-inventory-item]").forEach(button => {
+            button.addEventListener("click", event => void this._onEditInventoryItem(event));
+        });
+        this.element.querySelectorAll("[data-toggle-inventory-carried]").forEach(button => {
+            button.addEventListener("click", event => void this._onToggleInventoryCarried(event));
+        });
+        this.element.querySelectorAll("[data-remove-inventory-item]").forEach(button => {
+            button.addEventListener("click", event => void this._onRemoveInventoryItem(event));
+        });
+        this.element.querySelectorAll("[data-toggle-inventory-equipped]").forEach(button => {
+            button.addEventListener("click", event => void this._onToggleInventoryEquipped(event));
+        });
+        this.element.querySelectorAll("[data-use-load-weapon]").forEach(button => {
+            button.addEventListener("click", event => void this._onUseLoadWeapon(event));
+        });
+        this.element.querySelectorAll("[data-reload-load-weapon]").forEach(button => {
+            button.addEventListener("click", event => void this._onReloadLoadWeapon(event));
+        });
+        this.element.querySelector("[data-inventory-social-suitability]")?.addEventListener("change", event => {
+            void this._onSocialSuitabilityChange(event);
+        });
+
+        this.element.querySelector("[data-advantageous-sequences-toggle]")?.addEventListener("change", event => {
+            void this._onAdvantageousSequenceSettingChange(event);
+        });
+        this.element.querySelector("[data-advantageous-sequences-average]")?.addEventListener("change", event => {
+            void this._onAdvantageousSequenceSettingChange(event);
+        });
+
+        this.element.querySelector("[data-mythical-form-toggle]")?.addEventListener("click", event => {
+            void this._onMythicalFormToggle(event);
+        });
+        this.element.querySelectorAll("[data-mythical-form-round]").forEach(button => {
+            button.addEventListener("click", event => void this._onMythicalFormRound(event));
+        });
+        this.element.querySelector("[data-clear-mythical-form-strain]")?.addEventListener("click", event => {
+            void this._onClearMythicalFormStrain(event);
+        });
+
+        this.element.querySelectorAll("[data-open-page]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                const page = event.currentTarget.dataset.openPage;
+                this._saveScrollPosition();
+                this._activePage = page;
+                this.element.querySelectorAll(".field-tab").forEach(tab => {
+                    tab.classList.toggle("active", tab.dataset.page === page);
+                });
+                this.element.querySelectorAll(".sheet-page").forEach(section => {
+                    section.hidden = section.dataset.page !== page;
+                });
+                const interludeCatFooter = this.element.querySelector("[data-interlude-cat-footer]");
+                if (interludeCatFooter) interludeCatFooter.hidden = page !== "interlude";
+                const selectedPage = [...this.element.querySelectorAll(".sheet-page")]
+                    .find(section => section.dataset.page === page);
+                const savedScrollPosition = this._savedScrollPositions?.[page];
+                if (selectedPage && Number.isFinite(savedScrollPosition)) selectedPage.scrollTop = savedScrollPosition;
+            });
+        });
+
+        const interludeCat = this.element.querySelector("[data-play-interlude-meow]");
+        const playInterludeMeow = event => {
+            event.preventDefault();
+            try {
+                this._interludeMeowAudio ??= new Audio("systems/Beyond/assets/Other/Meow.mp3");
+                this._interludeMeowAudio.currentTime = 0;
+                void this._interludeMeowAudio.play().catch(error => {
+                    console.warn("Beyond | Could not play the Interlude cat audio", error);
+                });
+            } catch (error) {
+                console.warn("Beyond | Could not play the Interlude cat audio", error);
+            }
+        };
+        interludeCat?.addEventListener("click", playInterludeMeow);
+        interludeCat?.addEventListener("keydown", event => {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                interludeCat.click();
+            }
+        });
+
+        this.element.querySelectorAll("[data-progression-field]").forEach(field => {
+            if (field.dataset.progressionField === "digestion") {
+                field.addEventListener("input", event => {
+                    const digestion = Math.min(100, Math.max(0, Math.trunc(Number(event.currentTarget.value) || 0)));
+                    const section = event.currentTarget.closest(".progression-digestion-field");
+                    const image = section?.querySelector("[data-digestion-image]");
+                    const value = section?.querySelector("[data-digestion-value]");
+                    if (image) {
+                        image.src = getDigestionImagePath(digestion);
+                        image.alt = `Digestion: ${digestion} out of 100`;
+                    }
+                    if (value) value.textContent = `${digestion} / 100`;
+                    event.currentTarget.style.setProperty("--digestion-fill", `${digestion}%`);
+                });
+            }
+            field.addEventListener("change", event => this._onProgressionFieldChange(event));
+        });
+
+        this.element.querySelectorAll("[data-progression-adjust]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                void this._onProgressionAdjust(event);
+            });
+        });
+
+        this.element.querySelector("[data-apply-rupture]")?.addEventListener("click", event => {
+            void this._onApplyRupture(event);
+        });
+
+        this.element.querySelector("[data-apply-collapse]")?.addEventListener("click", event => {
+            void this._onApplyCollapse(event);
+        });
+
+        this.element.querySelector("[data-advance-pathway]")?.addEventListener("click", event => {
+            void this._onAdvancePathway(event);
+        });
+
+        this.element.querySelector("[data-remove-pathway]")?.addEventListener("click", event => {
+            void this._onRemovePathway(event);
+        });
+
+        this.element.querySelector("[data-clear-digestion-overflow]")?.addEventListener("contextmenu", event => {
+            void this._onClearDigestionOverflow(event);
+        });
+
+        if (this._controlRungClickHandler) {
+            this.element.removeEventListener("click", this._controlRungClickHandler, true);
+        }
+        this._controlRungClickHandler = event => {
+            const button = event.target?.closest?.("[data-control-rung]");
+            if (!button || !this.element.contains(button)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            void this._onControlRungClick(event, button);
+        };
+        this.element.addEventListener("click", this._controlRungClickHandler, true);
+
+        this.element.querySelector("[data-stability-roll]")?.addEventListener("click", event => {
+            event.preventDefault();
+            void this._onStabilityRoll();
+        });
+
+        this.element.querySelector("[data-open-stability-history]")?.addEventListener("click", event => {
+            event.preventDefault();
+            void this._openStabilityHistory();
+        });
+
+
+        /* ============================================
+           ATTRIBUTE, ABILITY AND BACKGROUND DOTS
+        ============================================ */
+
+        this.element.querySelectorAll(
+            ".attribute-dot input, .ability-dot input, .background-dot input"
+        ).forEach(input => {
+            input.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const path = event.currentTarget.dataset.path;
+
+                if (path.startsWith("system.attributes.") && this.actor.system.attributes.locked) return;
+                if (path.startsWith("system.abilities.") && this.actor.system.abilities.locked) return;
+                if (path.startsWith("system.backgrounds.") && this.actor.system.backgrounds.locked) return;
+
+                this._saveScrollPosition();
+
+                await this.actor.update({
+                    [path]: Number(event.currentTarget.value)
+                });
+            });
+        });
+
+
+        /* ============================================
+           RIGHT-CLICK ABILITY DOT TO RESET
+        ============================================ */
+
+        this.element.querySelectorAll(".ability-dot").forEach(dot => {
+            dot.addEventListener("contextmenu", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                if (this.actor.system.abilities.locked) return;
+
+                this._saveScrollPosition();
+
+                const input = dot.querySelector("input");
+
+                await this.actor.update({
+                    [input.dataset.path]: 0
+                });
+            });
+        });
+
+
+        /* ============================================
+           RIGHT-CLICK BACKGROUND DOT TO RESET
+        ============================================ */
+
+        this.element.querySelectorAll(".background-dot").forEach(dot => {
+            dot.addEventListener("contextmenu", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                if (this.actor.system.backgrounds.locked) return;
+
+                this._saveScrollPosition();
+
+                const input = dot.querySelector("input");
+
+                await this.actor.update({
+                    [input.dataset.path]: 0
+                });
+            });
+        });
+
+
+        /* ============================================
+           ATTRIBUTE AND ABILITY BONUS BUTTONS
+        ============================================ */
+
+        this.element.querySelectorAll(
+            ".attribute-bonus-button, .ability-bonus-button"
+        ).forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                this._saveScrollPosition();
+
+                const control = event.currentTarget.closest(
+                    ".attribute-bonus-control, .ability-bonus-control"
+                );
+
+                const input = control.querySelector("input");
+                const path = input.name;
+
+                const currentValue = Number(
+                    foundry.utils.getProperty(
+                        this.actor.system,
+                        path.replace(/^system\./, "")
+                    )
+                ) || 0;
+
+                const change = Number(event.currentTarget.dataset.delta);
+
+                await this.actor.update({
+                    [path]: currentValue + change
+                });
+            });
+        });
+
+
+        /* ============================================
+           IMPORTANCE SELECTIONS
+        ============================================ */
+
+        this.element.querySelectorAll(".category-importance input").forEach(input => {
+            input.addEventListener("change", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const path = event.currentTarget.name;
+
+                if (path.startsWith("system.attributes.") && this.actor.system.attributes.locked) return;
+                if (path.startsWith("system.abilities.") && this.actor.system.abilities.locked) return;
+
+                this._saveScrollPosition();
+
+                await this.actor.update({
+                    [path]: event.currentTarget.value
+                });
+            });
+        });
+
+
+        /* ============================================
+           SECTION LOCKS
+        ============================================ */
+
+        this.element.querySelectorAll("[data-lock]").forEach(input => {
+            input.addEventListener("change", async event => {
+                const section = event.currentTarget.dataset.lock;
+                const locked = event.currentTarget.checked;
+
+                this._saveScrollPosition();
+
+                await this.actor.update({
+                    [`system.${section}.locked`]: locked
+                });
+            });
+        });
+
+
+        /* ============================================
+           RESET ALL BONUSES IN A SECTION
+        ============================================ */
+
+        this.element.querySelectorAll("[data-reset-bonuses]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const section = event.currentTarget.dataset.resetBonuses;
+                const update = {};
+
+                for (const [category, entries] of Object.entries(this.actor.system[section])) {
+                    if (category === "locked") continue;
+
+                    for (const [name, entry] of Object.entries(entries)) {
+                        if (name === "importance" || !entry || typeof entry !== "object") continue;
+                        if (!("bonus" in entry)) continue;
+
+                        update[`system.${section}.${category}.${name}.bonus`] = 0;
+                    }
+                }
+
+                await this.actor.update(update);
+            });
+        });
+
+
+        /* ============================================
+           NAVIGATION TABS
+        ============================================ */
+
+        this.element.querySelectorAll(".field-tab").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+
+                const page = event.currentTarget.dataset.page;
+                this._saveScrollPosition();
+                this._activePage = page;
+
+                this.element.querySelectorAll(".field-tab").forEach(tab => {
+                    tab.classList.toggle("active", tab.dataset.page === page);
+                });
+
+                this.element.querySelectorAll(".sheet-page").forEach(section => {
+                    section.hidden = section.dataset.page !== page;
+                });
+                const interludeCatFooter = this.element.querySelector("[data-interlude-cat-footer]");
+                if (interludeCatFooter) interludeCatFooter.hidden = page !== "interlude";
+
+                const selectedPage = [...this.element.querySelectorAll(".sheet-page")]
+                    .find(section => section.dataset.page === page);
+                const savedScrollPosition = this._savedScrollPositions?.[page];
+                if (selectedPage && Number.isFinite(savedScrollPosition)) {
+                    selectedPage.scrollTop = savedScrollPosition;
+                }
+            });
+        });
+
+
+        /* ============================================
+           CHANGE ACTOR PORTRAIT
+        ============================================ */
+
+        const portrait = this.element.querySelector('[data-action="edit-portrait"]');
+
+        portrait?.addEventListener("click", event => {
+            event.preventDefault();
+
+            new FilePicker({
+                type: "image",
+                current: this.actor.img,
+                callback: async path => {
+                    await this.actor.update({img: path});
+                }
+            }).render(true);
+        });
+
+
+        /* ============================================
+           INTEGRITY DAMAGE CONTROLS
+        ============================================ */
+
+        const changeIntegrityDamage = (direction, targetIndex, targetIsMythic = false) => withIntegrityUpdateLock(this.actor, async () => {
+            const integrity = this.actor.system.health.integrity;
+            const damage = this.actor.system.health.damage;
+            const form = getMythicalCreatureForm(this.actor);
+            const mythicMaximum = form ? getMythicalFormIntegrity(this.actor)?.maximum ?? 0 : 0;
+            const mythicDamage = form?.mythicIntegrity ?? {};
+            const mythicBashing = Math.max(0, Math.trunc(Number(mythicDamage.bashing) || 0));
+            const mythicLethal = Math.max(0, Math.trunc(Number(mythicDamage.lethal) || 0));
+            const mythicAggravated = Math.max(0, Math.trunc(Number(mythicDamage.aggravated) || 0));
+            const normalBashing = Math.max(0, Math.trunc(Number(damage.bashing) || 0));
+            const normalLethal = Math.max(0, Math.trunc(Number(damage.lethal) || 0));
+            const normalAggravated = Math.max(0, Math.trunc(Number(damage.aggravated) || 0));
+            const buildTrack = (maximum, bashing, lethal, aggravated) => Array.from({length:maximum}, (_, i) =>
+                i < aggravated ? "aggravated" :
+                i < aggravated + lethal ? "lethal" :
+                i < aggravated + lethal + bashing ? "bashing" : "empty"
+            );
+            const boxes = [
+                ...buildTrack(mythicMaximum, mythicBashing, mythicLethal, mythicAggravated),
+                ...buildTrack(integrity.max, normalBashing, normalLethal, normalAggravated)
+            ];
+            const absoluteTargetIndex = targetIndex + (targetIsMythic ? 0 : mythicMaximum);
+            if (!Number.isInteger(absoluteTargetIndex) || absoluteTargetIndex < 0 || absoluteTargetIndex >= boxes.length) return;
+
+            let changedIndex = -1;
+
+            if (direction > 0) {
+                const prefix = boxes.slice(0, absoluteTargetIndex + 1);
+
+                changedIndex = prefix.findIndex(type => type === "empty");
+                if (changedIndex === -1) changedIndex = prefix.findIndex(type => type === "bashing");
+                if (changedIndex === -1) changedIndex = prefix.findIndex(type => type === "lethal");
+
+                if (changedIndex !== -1) {
+                    boxes[changedIndex] = {
+                        empty: "bashing",
+                        bashing: "lethal",
+                        lethal: "aggravated"
+                    }[boxes[changedIndex]];
+                }
+            } else {
+                for (let i = absoluteTargetIndex; i >= 0; i--) {
+                    if (boxes[i] !== "empty") {
+                        changedIndex = i;
+                        break;
+                    }
+                }
+
+                if (changedIndex !== -1) {
+                    boxes[changedIndex] = {
+                        aggravated: "lethal",
+                        lethal: "bashing",
+                        bashing: "empty"
+                    }[boxes[changedIndex]];
+                }
+            }
+
+            if (changedIndex === -1) return;
+
+            const mythicBoxes = boxes.slice(0, mythicMaximum);
+            const normalBoxes = boxes.slice(mythicMaximum);
+            const countsFor = track => ({
+                bashing:track.filter(type => type === "bashing").length,
+                lethal:track.filter(type => type === "lethal").length,
+                aggravated:track.filter(type => type === "aggravated").length
+            });
+            const mythicCounts = countsFor(mythicBoxes);
+            const normalCounts = countsFor(normalBoxes);
+
+            this._saveScrollPosition();
+            if (form) {
+                await this.actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
+                    ...form,
+                    mythicIntegrity:mythicCounts
+                });
+                const savedForm = getMythicalCreatureForm(this.actor);
+                const savedMythic = savedForm?.mythicIntegrity ?? {};
+                if (["bashing", "lethal", "aggravated"].some(type => Number(savedMythic[type] ?? 0) !== mythicCounts[type])) {
+                    throw new Error("Mythic Integrity did not save after the box change.");
+                }
+            }
+            const normalUpdate = {
+                "system.health.damage.bashing":normalCounts.bashing,
+                "system.health.damage.lethal":normalCounts.lethal,
+                "system.health.damage.aggravated":normalCounts.aggravated
+            };
+            await this.actor.update(normalUpdate);
+            const savedDamage = this.actor.system.health.damage;
+            const normalIntegritySaved = ["bashing", "lethal", "aggravated"]
+                .every(type => Number(savedDamage[type] ?? 0) === normalCounts[type]);
+            if (!normalIntegritySaved) {
+                await this.actor.update(normalUpdate);
+                const retryDamage = this.actor.system.health.damage;
+                if (["bashing", "lethal", "aggravated"].some(type => Number(retryDamage[type] ?? 0) !== normalCounts[type])) {
+                    throw new Error("Integrity damage did not save after the box change.");
+                }
+            }
+        }).catch(error => {
+            console.error("Beyond | Could not save Integrity box change", error);
+            ui.notifications.error("Could not save the Integrity change. Please try again.");
+        });
+
+        this.element.querySelectorAll(".mythical-integrity-boxes > .mythical-integrity-box").forEach(box => {
+            box.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const index = Number(event.currentTarget.dataset.mythicIntegrityIndex);
+                if (Number.isInteger(index)) await changeIntegrityDamage(1, index, true);
+            });
+            box.addEventListener("contextmenu", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const index = Number(event.currentTarget.dataset.mythicIntegrityIndex);
+                if (Number.isInteger(index)) await changeIntegrityDamage(-1, index, true);
+            });
+        });
+
+        this.element.querySelectorAll(".integrity-boxes > .integrity-box").forEach(box => {
+            box.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const index = Number(event.currentTarget.dataset.index);
+                if (Number.isInteger(index)) await changeIntegrityDamage(1, index);
+            });
+
+            box.addEventListener("contextmenu", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const index = Number(event.currentTarget.dataset.index);
+                if (Number.isInteger(index)) await changeIntegrityDamage(-1, index);
+            });
+        });
+
+        this.element.querySelectorAll("[data-integrity-adjust]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                if (!this.isEditable) return;
+                const controlType = event.currentTarget.dataset.integrityAdjust;
+                const delta = Number(event.currentTarget.dataset.integrityDelta);
+                if (!Object.hasOwn(this._integrityAdjustmentAmounts ?? {}, controlType) || ![-1, 1].includes(delta)) return;
+
+                const amounts = this._integrityAdjustmentAmounts;
+                amounts[controlType] = Math.max(-100, Math.min(100, amounts[controlType] + delta));
+                const control = event.currentTarget.closest(".integrity-adjustment-control");
+                const amountOutput = control?.querySelector("[data-integrity-adjustment-amount]");
+                const applyButton = control?.querySelector("[data-integrity-adjustment-apply]");
+                const amount = amounts[controlType];
+                if (amountOutput) amountOutput.textContent = String(amount);
+                if (applyButton) {
+                    applyButton.textContent = amount > 0 ? "Deal" : amount < 0 ? "Heal" : "Set Amount";
+                    applyButton.disabled = amount === 0;
+                }
+            });
+        });
+
+        this.element.querySelectorAll("[data-integrity-adjustment-apply]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                if (!this.isEditable) return;
+                const damageType = event.currentTarget.dataset.integrityAdjustmentApply;
+                const amount = Math.trunc(Number(this._integrityAdjustmentAmounts?.[damageType]) || 0);
+                const typeLabels = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated"};
+                if (!Object.hasOwn(typeLabels, damageType) || amount === 0) return;
+
+                try {
+                    this._saveScrollPosition();
+                    let summary;
+                    let actionLabel;
+                    if (amount > 0) {
+                        actionLabel = "Deal";
+                        summary = await applyDamage(this.actor, amount, damageType, "Integrity adjustment");
+                        if (summary === null) return;
+                    } else {
+                        actionLabel = "Heal";
+                        const healing = await applyIntegrityHealing(this.actor, {
+                            bashing:damageType === "bashing" ? -amount : 0,
+                            lethal:damageType === "lethal" ? -amount : 0,
+                            aggravated:damageType === "aggravated" ? -amount : 0
+                        });
+                        if (healing.error) throw healing.error;
+                        const healed = healing.healedByType?.[damageType] ?? 0;
+                        summary = healed > 0
+                            ? `Healed ${healed} ${typeLabels[damageType]} Integrity${healing.mythicHealed ? ` (${healing.mythicHealed} Mythic Integrity first)` : ""}.`
+                            : `There was no ${typeLabels[damageType]} Integrity damage to heal.`;
+                    }
+
+                    await ChatMessage.create({
+                        speaker:ChatMessage.getSpeaker({actor:this.actor}),
+                        content:`<div class="inventory-combat-summary"><h3>${actionLabel} ${typeLabels[damageType]} Integrity</h3><ul><li>${foundry.utils.escapeHTML(summary)}</li></ul></div>`
+                    });
+                } catch (error) {
+                    console.error("Beyond | Could not apply Integrity adjustment", error);
+                    ui.notifications.error("Could not apply the Integrity adjustment.");
+                }
+            });
+        });
+
+        this.element.querySelectorAll("[data-condition-field]").forEach(input => {
+            input.addEventListener("change", async event => {
+                if (!this.isEditable) return;
+                const path = event.currentTarget.dataset.conditionField;
+                const update = {[path]:event.currentTarget.checked};
+                if (!event.currentTarget.checked && path === "system.conditions.lastingEffects.burning") {
+                    update["system.conditions.lastingEffects.burningMystical"] = false;
+                }
+                if (!event.currentTarget.checked && path === "system.conditions.lastingEffects.sick") {
+                    update["system.conditions.lastingEffects.sickMystical"] = false;
+                }
+                this._saveScrollPosition();
+                await this.actor.update(update);
+            });
+        });
+
+        this.element.querySelector("[data-exhaustion-toggle]")?.addEventListener("change", async event => {
+            if (!this.isEditable) return;
+            const currentLevel = Math.max(0, Math.min(3, Math.trunc(Number(this.actor.system.conditions?.physical?.exhausted) || 0)));
+            const nextLevel = event.currentTarget.checked ? Math.max(1, currentLevel) : 0;
+            this._saveScrollPosition();
+            await this.actor.update({"system.conditions.physical.exhausted":nextLevel});
+        });
+
+        this.element.querySelectorAll("[data-exhaustion-level]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!this.isEditable) return;
+                const selectedLevel = Math.max(1, Math.min(3, Math.trunc(Number(event.currentTarget.dataset.exhaustionLevel) || 1)));
+                const currentLevel = Math.max(0, Math.min(3, Math.trunc(Number(this.actor.system.conditions?.physical?.exhausted) || 0)));
+                const nextLevel = selectedLevel === currentLevel ? selectedLevel - 1 : selectedLevel;
+                this._saveScrollPosition();
+                await this.actor.update({"system.conditions.physical.exhausted":nextLevel});
+            });
+        });
+
+        this.element.querySelector("[data-bleeding-toggle]")?.addEventListener("change", async event => {
+            if (!this.isEditable) return;
+            const currentLevel = Math.max(0, Math.min(4, Math.trunc(Number(this.actor.system.conditions?.lastingEffects?.bleedingLevel) || 0)));
+            const nextLevel = event.currentTarget.checked ? Math.max(1, currentLevel) : 0;
+            this._saveScrollPosition();
+            await this.actor.update({"system.conditions.lastingEffects.bleedingLevel":nextLevel});
+        });
+
+        this.element.querySelectorAll("[data-bleeding-level]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (!this.isEditable) return;
+                const selectedLevel = Math.max(1, Math.min(4, Math.trunc(Number(event.currentTarget.dataset.bleedingLevel) || 1)));
+                const currentLevel = Math.max(0, Math.min(4, Math.trunc(Number(this.actor.system.conditions?.lastingEffects?.bleedingLevel) || 0)));
+                const nextLevel = selectedLevel === currentLevel ? selectedLevel - 1 : selectedLevel;
+                this._saveScrollPosition();
+                await this.actor.update({"system.conditions.lastingEffects.bleedingLevel":nextLevel});
+            });
+        });
+
+
+        /* ============================================
+           SPIRITUALITY CONTROLS
+        ============================================ */
+
+        this.element.querySelectorAll(".spirituality-box").forEach(box => {
+            box.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                if (!this.isEditable) return;
+
+                const clickedValue = Number(event.currentTarget.dataset.value);
+                const spirituality = this.actor.system.pathway?.spirituality;
+
+                const max = Math.min(
+                    20,
+                    Math.max(0, Math.trunc(Number(spirituality?.max) || 0))
+                );
+                const locked = getMythicalFormLockedSpirituality(this.actor);
+                const availableMax = Math.max(0, max - locked);
+
+                const currentValue = Math.min(
+                    availableMax,
+                    Math.max(0, Math.trunc(Number(spirituality?.value) || 0))
+                );
+
+                if (
+                    availableMax === 0 ||
+                    !Number.isInteger(clickedValue) ||
+                    clickedValue < 1 ||
+                    clickedValue > availableMax
+                ) return;
+
+                const newValue = clickedValue;
+                if (newValue === currentValue) return;
+
+                this._saveScrollPosition();
+
+                await this.actor.update({
+                    "system.pathway.spirituality.value": newValue
+                });
+            });
+        });
+
+
+        /* ============================================
+           DETERMINATION CONTROLS
+        ============================================ */
+
+        this.element.querySelectorAll(".determination-box").forEach(box => {
+            box.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                if (!this.isEditable) return;
+
+                const track = event.currentTarget.dataset.track;
+                const clickedValue = Number(event.currentTarget.dataset.value);
+                const determination = this.actor.system.determination?.determination;
+                const locked = this.actor.system.determination?.locked ?? true;
+
+                const max = Math.min(
+                    10,
+                    Math.max(0, Math.trunc(Number(determination?.max) || 0))
+                );
+
+                const temp = Math.min(
+                    getAvailableDeterminationMaximum(this.actor, max),
+                    Math.max(0, Math.trunc(Number(determination?.temp) || 0))
+                );
+
+                if (
+                    !Number.isInteger(clickedValue) ||
+                    clickedValue < 1 ||
+                    clickedValue > 10
+                ) return;
+
+                this._saveScrollPosition();
+
+                if (track === "max") {
+                    // Maximum can only be changed while its section is unlocked.
+                    if (locked) return;
+
+                    const newMax = clickedValue;
+                    const newTemp = Math.min(
+                        Math.max(0, Math.trunc(Number(determination?.temp) || 0)),
+                        newMax
+                    );
+
+                    await this.actor.update({
+                        "system.determination.determination.max": newMax,
+                        "system.determination.determination.temp": newTemp
+                    });
+
+                } else if (track === "temp") {
+                    // Temporary cannot exceed the stability-adjusted maximum.
+                    if (clickedValue > getAvailableDeterminationMaximum(this.actor, max)) return;
+
+                    await this.actor.update({
+                        "system.determination.determination.temp": clickedValue
+                    });
+                }
+            });
+
+            // Right-click resets the selected track.
+            box.addEventListener("contextmenu", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                if (!this.isEditable) return;
+
+                const track = event.currentTarget.dataset.track;
+                const locked = this.actor.system.determination?.locked ?? true;
+
+                this._saveScrollPosition();
+
+                if (track === "max") {
+                    if (locked) return;
+
+                    await this.actor.update({
+                        "system.determination.determination.max": 0,
+                        "system.determination.determination.temp": 0
+                    });
+
+                } else if (track === "temp") {
+                    await this.actor.update({
+                        "system.determination.determination.temp": 0
+                    });
+                }
+            });
+        });
+
+
+        /* ============================================
+           OPEN OWNED BEYONDER POWERS
+        ============================================ */
+
+        this.element.querySelectorAll("[data-open-beyonder-power]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const power = this.actor.items.get(event.currentTarget.dataset.openBeyonderPower);
+                power?.sheet?.render(true);
+            });
+        });
+
+        this.element.querySelectorAll("[data-roll-premade-power]").forEach(button => {
+            button.addEventListener("click", event => {
+                void this._onRollPremadePower(event);
+            });
+        });
+
+        this.element.querySelectorAll("[data-effect-maker-field]").forEach(field => {
+            field.addEventListener("input", event => this._onEffectMakerFieldChange(event));
+            field.addEventListener("change", event => this._onEffectMakerFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-effect-maker-adjust]").forEach(button => {
+            button.addEventListener("click", event => this._onEffectMakerAdjust(event));
+        });
+        this.element.querySelector("[data-effect-maker-roll]")?.addEventListener("click", event => {
+            void this._onEffectMakerSequenceRoll(event);
+        });
+        this.element.querySelector("[data-effect-maker-cast]")?.addEventListener("click", event => {
+            void this._onEffectMakerCast(event);
+        });
+        this.element.querySelector("[data-effect-maker-load-preset]")?.addEventListener("click", event => {
+            void this._onEffectMakerLoadPreset(event);
+        });
+        this.element.querySelectorAll("[data-effect-maker-end]").forEach(button => {
+            button.addEventListener("click", event => void this._onEffectMakerEnd(event));
+        });
+
+        this.element.querySelectorAll("[data-use-beyonder-power]").forEach(button => {
+            button.addEventListener("click", event => {
+                void this._onUseBeyonderPower(event);
+            });
+        });
+
+        this.element.querySelectorAll("[data-remove-beyonder-power]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const powerId = event.currentTarget.dataset.removeBeyonderPower;
+                const power = this.actor.items.get(powerId);
+                if (!power) return;
+
+                try {
+                    const grantSourceUuid = power.flags?.Beyond?.pathwayPowerGrant?.sourceUuid;
+                    const removedSourceUuids = new Set(
+                        await this.actor.getFlag("Beyond", "removedBeyonderPowerSources") ?? []
+                    );
+                    const removedPowerKeys = new Set(
+                        await this.actor.getFlag("Beyond", "removedBeyonderPowerKeys") ?? []
+                    );
+
+                    if (grantSourceUuid) removedSourceUuids.add(grantSourceUuid);
+                    else removedPowerKeys.add([
+                        String(power.system.pathwayName ?? "").trim().toLocaleLowerCase(),
+                        Number(power.system.sequence),
+                        String(power.name ?? "").trim().toLocaleLowerCase()
+                    ].join("|"));
+
+                    await this.actor.setFlag("Beyond", "removedBeyonderPowerSources", [...removedSourceUuids]);
+                    await this.actor.setFlag("Beyond", "removedBeyonderPowerKeys", [...removedPowerKeys]);
+                    await this.actor.deleteEmbeddedDocuments("Item", [power.id]);
+                    ui.notifications.info(`${power.name} removed from ${this.actor.name}.`);
+                } catch (error) {
+                    console.error("Beyond | Could not remove Beyonder Power", error);
+                    ui.notifications.error("Could not remove this Beyonder Power.");
+                }
+            });
+        });
+
+        this.element.querySelectorAll("[data-open-advantage]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                this.actor.items.get(event.currentTarget.dataset.openAdvantage)?.sheet?.render(true);
+            });
+        });
+
+        this.element.querySelectorAll("[data-remove-advantage]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const item = this.actor.items.get(event.currentTarget.dataset.removeAdvantage);
+                if (!item || item.type !== "Advantage" || !this.isEditable) return;
+
+                this._saveScrollPosition();
+                try {
+                    await this.actor.deleteEmbeddedDocuments("Item", [item.id]);
+                    ui.notifications.info(`${item.name} removed from ${this.actor.name}.`);
+                } catch (error) {
+                    console.error("Beyond | Could not remove Advantage / Disadvantage", error);
+                    ui.notifications.error("Could not remove this item from the character.");
+                }
+            });
+        });
+
+
+        /* ============================================
+           ATTRIBUTE AND ABILITY ROLLS
+        ============================================ */
+
+        this.element.querySelectorAll(
+            ".attribute-name[data-roll-type], .ability-name[data-roll-type]"
+        ).forEach(element => {
+            element.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+
+                const type = event.currentTarget.dataset.rollType;
+                const category = event.currentTarget.dataset.category;
+                const name = event.currentTarget.dataset.name;
+
+                const record = type === "attribute"
+                    ? this.actor.system.attributes?.[category]?.[name]
+                    : this.actor.system.abilities?.[category]?.[name];
+
+                if (!record) {
+                    console.warn(`Beyond | Could not find ${type}: ${category}.${name}`);
+                    return;
+                }
+
+                let basePool = 0;
+                let sheetBonus = 0;
+                let attributeSelector = null;
+                let attributeKey = null;
+                let abilityValue = null;
+                let relevantPowers = [];
+                let untrained = false;
+                let baseLabel = "Base Pool";
+                let bonusLabel = "Sheet Bonus";
+                let label = "";
+
+                if (type === "attribute") {
+                    const conditionPenalty = category === "physical"
+                        ? Number(this._conditionPenalty) || 0
+                        : 0;
+
+                    attributeKey = name;
+                    basePool = Number(record.value) || 0;
+                    sheetBonus = (Number(record.bonus) || 0) + conditionPenalty;
+                    baseLabel = "Attribute";
+                    bonusLabel = "Attribute Bonus";
+                    label = `${name.charAt(0).toUpperCase() + name.slice(1)} Roll`;
+
+                    const currentSequence = this.actor.system.pathway?.sequence?.number;
+                    relevantPowers = this.actor.items
+                        .filter(power => power.type === "BeyonderPower")
+                        .map(power => ({
+                            id:power.id,
+                            name:power.name,
+                            sourceCategory:"power",
+                            abilityModifier:0,
+                            attributeModifiers:getBeyonderPowerAttributeModifiers(power.system, currentSequence),
+                            integrityRecovery:getEffectiveBeyonderPowerVersion(power.system, currentSequence).integrityRecovery,
+                            versionSequence:getEffectivePowerSequence(power.system, currentSequence)
+                        }))
+                        .filter(power => power.attributeModifiers.some(attribute => attribute.key === attributeKey && (attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice)));
+                    relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {attributeKey}));
+
+                } else {
+                    abilityValue = Number(record.value) || 0;
+                    const abilityBonus = Number(record.bonus) || 0;
+                    const abilityLabel = name.charAt(0).toUpperCase() + name.slice(1);
+                    untrained = abilityValue === 0;
+
+                    const abilityKey = `${category}.${name}`;
+                    const currentSequence = this.actor.system.pathway?.sequence?.number;
+                    relevantPowers = this.actor.items
+                        .filter(power => power.type === "BeyonderPower")
+                        .map(power => {
+                            const abilitySetting = getBeyonderPowerAbilityModifiers(power.system, currentSequence)
+                                .find(ability => ability.key === abilityKey);
+                            const attributeModifiers = getBeyonderPowerAttributeModifiers(power.system, currentSequence);
+                            return {
+                                id:power.id,
+                                name:power.name,
+                                sourceCategory:"power",
+                                abilityModifier:abilitySetting?.modifier ?? 0,
+                                abilityDifficultyReduction:abilitySetting?.difficultyReduction ?? 0,
+                                abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
+                                abilityActiveByDefault:abilitySetting?.activeByDefault === true,
+                                abilityDescription:abilitySetting?.description ?? "",
+                                attributeModifiers,
+                                integrityRecovery:getEffectiveBeyonderPowerVersion(power.system, currentSequence).integrityRecovery,
+                                versionSequence:getEffectivePowerSequence(power.system, currentSequence)
+                            };
+                        })
+                        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction > 0 || power.abilityAutomaticSuccesses > 0 || power.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
+                    relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {abilityKey}));
+
+                    // Untrained Knowledges automatically fail.
+                    if (category === "knowledges" && untrained) {
+                        this._saveScrollPosition();
+
+                        await ChatMessage.create({
+                            speaker: ChatMessage.getSpeaker({actor: this.actor}),
+                            content: `
+                                <div class="beyond-roll-card beyond-auto-failure">
+                                    <div class="beyond-roll-header">
+                                        <h2>${foundry.utils.escapeHTML(abilityLabel)} Roll</h2>
+                                    </div>
+                                    <div class="beyond-roll-successes automatic-failure">
+                                        <span>RESULT</span>
+                                        <strong>Automatic Failure</strong>
+                                        <span>No points in this Knowledge</span>
+                                    </div>
+                                </div>
+                            `
+                        });
+
+                        if (!game.combat?.started && this.actor.getFlag("Beyond", "reposeSkillBonusPending") === true) {
+                            await this.actor.unsetFlag("Beyond", "reposeSkillBonusPending");
+                        }
+
+                        return;
+                    }
+
+                    // Attribute score is a separate pool component.
+                    // Attribute bonus is deliberately NOT included.
+                    attributeSelector = {
+                        selected: "strength",
+                        options: ABILITY_ATTRIBUTE_OPTIONS.map(attribute => {
+                            const attributeRecord = this.actor.system.attributes?.[
+                                attribute.category
+                            ]?.[attribute.key];
+
+                            const attributeValue = Number(attributeRecord?.value) || 0;
+
+                            const conditionPenalty = attribute.category === "physical"
+                                ? Number(this._conditionPenalty) || 0
+                                : 0;
+
+                            // Untrained Skills receive -1. Talents receive no penalty.
+                            const untrainedPenalty = category === "skills" && untrained ? -1 : 0;
+
+                            return {
+                                value: attribute.key,
+                                label: attribute.label,
+                                attributeValue,
+                                sheetBonus: abilityBonus + conditionPenalty + untrainedPenalty
+                            };
+                        })
+                    };
+
+                    const initialAttribute = attributeSelector.options.find(
+                        option => option.value === attributeSelector.selected
+                    );
+
+                    basePool = abilityValue;
+                    sheetBonus = initialAttribute.sheetBonus;
+                    baseLabel = "Base Pool";
+                    bonusLabel = "Ability Bonus";
+                    label = `${abilityLabel} Roll`;
+                }
+
+                this._saveScrollPosition();
+
+                await rollD10Pool({
+                    basePool,
+                    sheetBonus,
+                    situational: 0,
+                    difficulty: 6,
+                    label,
+                    actor: this.actor,
+                    maxPool: 100,
+                    allowDifficultyEdit: true,
+                    baseLabel,
+                    bonusLabel,
+                    attributeSelector,
+                    attributeKey,
+                    abilityValue,
+                    abilityKey:type === "ability" ? `${category}.${name}` : null,
+                    untrained,
+                    relevantPowers
+                });
+            });
+        });
+
+        this.element.querySelectorAll("[data-favorite-beyonder-power]").forEach(button => {
+        button.addEventListener("click", async event => {
+            event.preventDefault();
+            event.stopPropagation();
+
+            const powerId = event.currentTarget.dataset.favoriteBeyonderPower;
+            if (!powerId || !this.isEditable) return;
+
+            const favorites = new Set(
+                this.actor.getFlag("Beyond", "favoriteBeyonderPowers") ?? []
+            );
+
+            if (favorites.has(powerId)) favorites.delete(powerId);
+            else favorites.add(powerId);
+
+            try {
+                this._saveScrollPosition();
+                await this.actor.setFlag(
+                    "Beyond",
+                    "favoriteBeyonderPowers",
+                    [...favorites]
+                );
+            } catch (error) {
+                console.error("Beyond | Could not update Beyonder Power favorite", error);
+                ui.notifications.error("Could not update this power's favorite status.");
+            }
+        });
+        });
+    }
+}

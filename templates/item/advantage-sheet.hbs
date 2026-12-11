@@ -1,0 +1,249 @@
+<form class="beyonder-power-editor advantage-item-editor" autocomplete="off">
+    <header class="beyonder-power-header">
+        <label>
+            Item Name
+            <input type="text" maxlength="100" value="{{item.name}}" data-advantage-field="name" {{#unless editable}}disabled{{/unless}}>
+        </label>
+
+        <div class="advantage-item-type-row">
+            <img class="advantage-type-icon" src="{{item.img}}" alt="{{system.polarity}} icon">
+            <div class="advantage-item-fields">
+                <label>
+                    Type
+                    <select data-advantage-field="polarity" {{#unless editable}}disabled{{/unless}}>
+                        {{#each polarityOptions as |option|}}
+                            <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                        {{/each}}
+                    </select>
+                </label>
+                <label>
+                    Points
+                    <input type="number" step="1" value="{{system.points}}" data-advantage-field="points" {{#unless editable}}disabled{{/unless}}>
+                </label>
+            </div>
+        </div>
+        <small class="advantage-points-note">Disadvantages have a negative point cost.</small>
+    </header>
+
+    <label class="beyonder-power-description">
+        Description
+        <textarea rows="4" maxlength="2000" data-advantage-field="description" {{#unless editable}}disabled{{/unless}}>{{system.description}}</textarea>
+    </label>
+
+    <label class="advantage-roll-toggle">
+        <input type="checkbox" data-advantage-field="applicableDuringRoll" {{#if system.applicableDuringRoll}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+        <span>Applicable during rolls</span>
+    </label>
+    <p class="advantage-roll-help">When enabled, configured modifiers appear as optional choices on matching rolls.</p>
+
+    <section class="beyonder-power-version">
+        <header class="beyonder-power-version-header">
+            <div>
+                <h3>Roll Modifiers</h3>
+                <p>Add the modifiers this item can use on matching rolls.</p>
+            </div>
+        </header>
+
+        <div class="modifier-builder-shell">
+        <details class="beyonder-power-modifiers" data-view-state-key="advantage-modifiers">
+            <summary>Modifiers</summary>
+            <div class="beyonder-power-modifier-sections">
+                {{#if modifierSections.abilities}}
+                <details class="beyonder-power-modifier-subsection" data-view-state-key="advantage-abilities">
+                    <summary>Abilities <button type="button" class="modifier-section-remove" title="Remove Abilities modifier" data-advantage-modifier-section-action="remove" data-advantage-modifier-type="abilities" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    {{#if availableAbilities.length}}
+                        <label class="modifier-target-add">Add Ability
+                            <select data-advantage-add-modifier-target="ability" {{#unless editable}}disabled{{/unless}}>
+                                <option value="">Choose an Ability</option>
+                                {{#each availableAbilities as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                    {{/if}}
+                    {{#each abilityGroups as |group|}}
+                        <div class="beyonder-power-ability-group">
+                            <h4>{{group.label}}</h4>
+                            <div class="beyonder-power-ability-grid">
+                                {{#each group.options as |option|}}
+                                    <div class="beyonder-power-ability-row {{#if option.selected}}selected{{/if}}">
+                                        <label class="beyonder-power-ability-check">
+                                            <input type="checkbox" data-advantage-modifier="abilityEnabled" data-advantage-key="{{option.fieldKey}}" {{#if option.selected}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                            <span class="beyonder-power-ability-checkbox"></span>
+                                            <span class="beyonder-power-ability-name">{{option.label}}</span>
+                                        </label>
+                                        {{#if option.selected}}
+                                            <div class="beyonder-power-modifier-controls">
+                                                <label class="beyonder-power-ability-modifier">
+                                                    <span>Extra Dice</span>
+                                                    <input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-advantage-modifier="abilityModifier" data-advantage-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                </label>
+                                                <label class="beyonder-power-ability-difficulty">
+                                                    <span>Reduce Difficulty</span>
+                                                    <input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-advantage-modifier="abilityDifficultyReduction" data-advantage-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                </label>
+                                                <label class="beyonder-power-ability-successes">
+                                                    <span>Automatic Successes</span>
+                                                    <input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-advantage-modifier="abilityAutomaticSuccesses" data-advantage-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                </label>
+                                                <label class="beyonder-power-ability-default">
+                                                    <input type="checkbox" data-advantage-modifier="abilityActiveByDefault" data-advantage-key="{{option.fieldKey}}" {{#if option.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                    <span>Active by default</span>
+                                                </label>
+                                            </div>
+                                            <label class="beyonder-power-modifier-description">
+                                                <span>Applies when</span>
+                                                <input type="text" maxlength="200" value="{{option.description}}" data-advantage-modifier="abilityDescription" data-advantage-key="{{option.fieldKey}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                            </label>
+                                        {{/if}}
+                                    </div>
+                                {{/each}}
+                            </div>
+                        </div>
+                    {{/each}}
+                </details>
+                {{/if}}
+
+                {{#if modifierSections.attributes}}
+                <details class="beyonder-power-modifier-subsection" data-view-state-key="advantage-attributes">
+                    <summary>Attributes <button type="button" class="modifier-section-remove" title="Remove Attributes modifier" data-advantage-modifier-section-action="remove" data-advantage-modifier-type="attributes" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Selected Attributes apply to their own rolls and Ability rolls using that Attribute.</p>
+                    {{#if availableAttributes.length}}
+                        <label class="modifier-target-add">Add Attribute
+                            <select data-advantage-add-modifier-target="attribute" {{#unless editable}}disabled{{/unless}}>
+                                <option value="">Choose an Attribute</option>
+                                {{#each availableAttributes as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                    {{/if}}
+                    <div class="beyonder-power-attribute-categories">
+                        {{#each attributeGroups as |group|}}
+                            <div class="beyonder-power-ability-group">
+                                <h4>{{group.label}}</h4>
+                                <div class="beyonder-power-ability-grid">
+                                    {{#each group.options as |option|}}
+                                        <div class="beyonder-power-ability-row {{#if option.selected}}selected{{/if}}">
+                                            <label class="beyonder-power-ability-check">
+                                                <input type="checkbox" data-advantage-modifier="attributeEnabled" data-advantage-key="{{option.fieldKey}}" {{#if option.selected}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                <span class="beyonder-power-ability-checkbox"></span>
+                                                <span class="beyonder-power-ability-name">{{option.label}}</span>
+                                            </label>
+                                            {{#if option.selected}}
+                                                <div class="beyonder-power-modifier-controls">
+                                                    <label class="beyonder-power-ability-modifier">
+                                                        <span>Extra Dice</span>
+                                                        <input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-advantage-modifier="attributeModifier" data-advantage-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    </label>
+                                                    <label class="beyonder-power-ability-difficulty">
+                                                        <span>Reduce Difficulty</span>
+                                                        <input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-advantage-modifier="attributeDifficultyReduction" data-advantage-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    </label>
+                                                    <label class="beyonder-power-ability-successes">
+                                                        <span>Automatic Successes</span>
+                                                        <input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-advantage-modifier="attributeAutomaticSuccesses" data-advantage-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    </label>
+                                                    <label class="beyonder-power-ability-double-dice">
+                                                        <input type="checkbox" data-advantage-modifier="attributeDoubleDice" data-advantage-key="{{option.fieldKey}}" {{#if option.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                        <span>Double the Dice</span>
+                                                    </label>
+                                                    <label class="beyonder-power-ability-default">
+                                                        <input type="checkbox" data-advantage-modifier="attributeActiveByDefault" data-advantage-key="{{option.fieldKey}}" {{#if option.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                        <span>Active by default</span>
+                                                    </label>
+                                                </div>
+                                                <label class="beyonder-power-modifier-description">
+                                                    <span>Applies when</span>
+                                                    <input type="text" maxlength="200" value="{{option.description}}" data-advantage-modifier="attributeDescription" data-advantage-key="{{option.fieldKey}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                                </label>
+                                            {{/if}}
+                                        </div>
+                                    {{/each}}
+                                </div>
+                            </div>
+                        {{/each}}
+                    </div>
+                </details>
+                {{/if}}
+
+                {{#if modifierSections.damageImmunities}}
+                <details class="beyonder-power-modifier-subsection damage-immunity-settings" data-view-state-key="advantage-damage-immunities">
+                    <summary>Damage Immunities <button type="button" class="modifier-section-remove" title="Remove Damage Immunities modifier" data-advantage-modifier-section-action="remove" data-advantage-modifier-type="damageImmunities" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Add one or more rules for each incoming damage type. The target chooses which rules apply when damage is received.</p>
+                    <div class="damage-immunity-types">
+                        {{#each damageImmunities as |immunity|}}
+                            <section class="damage-immunity-type">
+                                <header>
+                                    <h4>{{immunity.label}}</h4>
+                                    <button type="button" data-advantage-damage-immunity-action="add" data-advantage-damage-type="{{immunity.value}}" {{#unless @root.editable}}disabled{{/unless}}>+</button>
+                                </header>
+                                {{#if immunity.rules.length}}
+                                    <div class="damage-immunity-rule-list">
+                                        {{#each immunity.rules as |rule|}}
+                                            <div class="damage-immunity-rule">
+                                                <div class="damage-immunity-fields">
+                                                    <label>Effect
+                                                        <select data-advantage-immunity="effect" data-advantage-damage-type="{{immunity.value}}" data-advantage-damage-rule-index="{{rule.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                            {{#each rule.effectOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                                        </select>
+                                                    </label>
+                                                    {{#if rule.isReduce}}
+                                                        <label>Levels reduced
+                                                            <input type="number" min="1" max="100" step="1" value="{{rule.amount}}" data-advantage-immunity="amount" data-advantage-damage-type="{{immunity.value}}" data-advantage-damage-rule-index="{{rule.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                        </label>
+                                                    {{/if}}
+                                                    {{#if rule.isChange}}
+                                                        <label>Change to
+                                                            <select data-advantage-immunity="changeTo" data-advantage-damage-type="{{immunity.value}}" data-advantage-damage-rule-index="{{rule.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                                {{#each rule.damageTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                                            </select>
+                                                        </label>
+                                                    {{/if}}
+                                                    <label class="beyonder-power-modifier-description">Applies when
+                                                        <input type="text" maxlength="200" value="{{rule.description}}" data-advantage-immunity="description" data-advantage-damage-type="{{immunity.value}}" data-advantage-damage-rule-index="{{rule.index}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    </label>
+                                                </div>
+                                                <button type="button" class="damage-immunity-remove" data-advantage-damage-immunity-action="remove" data-advantage-damage-type="{{immunity.value}}" data-advantage-damage-rule-index="{{rule.index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                            </div>
+                                        {{/each}}
+                                    </div>
+                                {{else}}
+                                    <p class="damage-immunity-empty">No rules configured.</p>
+                                {{/if}}
+                            </section>
+                        {{/each}}
+                    </div>
+                </details>
+                {{/if}}
+                {{#if modifierSections.integrityRecovery}}
+                <div class="beyonder-power-integrity-recovery">
+                    <header><strong>Integrity Recovery</strong><button type="button" class="modifier-section-remove" title="Remove Integrity Recovery modifier" data-advantage-modifier-section-action="remove" data-advantage-modifier-type="integrityRecovery" {{#unless editable}}disabled{{/unless}}>×</button></header>
+                    <label class="integrity-recovery-enabled">
+                        <input type="checkbox" data-advantage-field="integrityRecoveryEnabled" {{#if system.integrityRecovery.enabled}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                        <span>Integrity Recovery</span>
+                    </label>
+                    <div class="integrity-recovery-levels">
+                        <label>Bashing<input type="number" min="0" max="100" step="1" value="{{integrityRecovery.bashing}}" placeholder="Choose when used" aria-label="Bashing Integrity recovered" data-advantage-field="integrityRecoveryBashing" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Lethal<input type="number" min="0" max="100" step="1" value="{{integrityRecovery.lethal}}" placeholder="Choose when used" aria-label="Lethal Integrity recovered" data-advantage-field="integrityRecoveryLethal" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Aggravated<input type="number" min="0" max="100" step="1" value="{{integrityRecovery.aggravated}}" placeholder="Choose when used" aria-label="Aggravated Integrity recovered" data-advantage-field="integrityRecoveryAggravated" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                </div>
+                {{/if}}
+                {{#if modifierSections.endOfRoundCard}}
+                <section class="beyonder-power-end-of-round-card">
+                    <header><strong>End of Round Card</strong><button type="button" class="modifier-section-remove" title="Remove End of Round Card modifier" data-advantage-modifier-section-action="remove" data-advantage-modifier-type="endOfRoundCard" {{#unless editable}}disabled{{/unless}}>×</button></header>
+                    <label>Reminder content
+                        <textarea rows="3" maxlength="2000" data-advantage-field="endOfRoundCard" placeholder="Text to post at the end of each combat round." {{#unless editable}}disabled{{/unless}}>{{system.endOfRoundCard}}</textarea>
+                    </label>
+                </section>
+                {{/if}}
+            </div>
+        </details>
+        {{#if availableModifierTypes.length}}
+        <details class="modifier-add-menu">
+            <summary aria-label="Add modifier type" title="Add modifier type">+</summary>
+            <div class="modifier-add-menu-options">
+                {{#each availableModifierTypes as |type|}}<button type="button" data-advantage-modifier-section-action="add" data-advantage-modifier-type="{{type.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{type.label}}</button>{{/each}}
+            </div>
+        </details>
+        {{/if}}
+        </div>
+    </section>
+</form>

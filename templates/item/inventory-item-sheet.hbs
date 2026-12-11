@@ -1,0 +1,284 @@
+<form class="inventory-item-editor" autocomplete="off">
+    <header class="inventory-item-editor-header">
+        <label>Item Name
+            <input type="text" maxlength="100" value="{{item.name}}" data-inventory-field="name" {{#unless editable}}disabled{{/unless}}>
+        </label>
+        <div class="inventory-item-common-fields">
+            <label>{{#if isContainer}}Slots Provided{{else}}Slots{{/if}}
+                <input type="number" min="0" max="100" step="1" value="{{system.slots}}" data-inventory-field="slots" {{#unless editable}}disabled{{/unless}}>
+            </label>
+            <label class="inventory-item-carried-toggle">
+                <input type="checkbox" data-inventory-field="carried" {{#if system.carried}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Carried</span>
+            </label>
+        </div>
+    </header>
+
+    {{#if isWeapon}}
+        <section class="inventory-item-editor-section">
+            <h2>Weapon</h2>
+            <div class="inventory-item-fields-grid">
+                <label>Type
+                    <select data-inventory-field="weaponType" {{#unless editable}}disabled{{/unless}}>
+                        {{#each weaponTypes as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                    </select>
+                </label>
+                {{#if isMelee}}
+                    <label>Melee Attack Attribute
+                        <select data-inventory-field="meleeAttribute" {{#unless editable}}disabled{{/unless}}>
+                            {{#each meleeAttributes as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                        </select>
+                    </label>
+                {{/if}}
+                <label>Damage Modifier
+                    <input type="number" min="-100" max="100" step="1" value="{{system.damageModifier}}" data-inventory-field="damageModifier" {{#unless editable}}disabled{{/unless}}>
+                </label>
+                <label>Damage Type
+                    <select data-inventory-field="damageType" {{#unless editable}}disabled{{/unless}}>
+                        {{#each damageTypes as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                    </select>
+                </label>
+                {{#if isRanged}}
+                    <label>Range
+                        <input type="text" maxlength="100" value="{{system.range}}" data-inventory-field="range" placeholder="e.g. 30 m" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                {{/if}}
+            </div>
+
+            {{#if isRanged}}
+                <fieldset class="inventory-item-reload">
+                    <legend>Reload</legend>
+                    <div class="inventory-item-fields-grid">
+                        <label>Turns
+                            <input type="number" min="1" max="100" step="1" value="{{system.reloadTurns}}" data-inventory-field="reloadTurns" {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                        <label>Action Type
+                            <select data-inventory-field="reloadActionType" {{#unless editable}}disabled{{/unless}}>
+                                {{#each reloadActionTypes as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                        <label>Actions
+                            <input type="number" min="1" max="100" step="1" value="{{system.reloadActions}}" data-inventory-field="reloadActions" {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                        <label>People (optional)
+                            <input type="number" min="1" max="100" step="1" value="{{system.reloadPeople}}" data-nullable="true" data-inventory-field="reloadPeople" placeholder="—" {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                        <label>Shots
+                            <input type="number" min="1" max="100" step="1" value="{{system.shots}}" data-inventory-field="shots" {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                        <label class="inventory-item-check-row">
+                            <input type="checkbox" data-inventory-field="reloadSingleUse" {{#if system.reloadSingleUse}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                            <span>Single use</span>
+                        </label>
+                    </div>
+                </fieldset>
+            {{/if}}
+
+            {{#if isMelee}}
+                <fieldset class="inventory-item-properties">
+                    <legend>Melee Properties</legend>
+                    <div class="inventory-item-property-grid">
+                        {{#each weaponProperties as |property|}}
+                            <label class="inventory-item-check-row" title="{{property.description}}">
+                                <input type="checkbox" data-inventory-field="properties.{{property.key}}" {{#if property.selected}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                <span>{{property.label}}</span>
+                            </label>
+                        {{/each}}
+                    </div>
+                </fieldset>
+            {{/if}}
+        </section>
+        <label class="inventory-item-description">Description (optional)
+            <textarea rows="4" maxlength="2000" data-inventory-field="description" {{#unless editable}}disabled{{/unless}}>{{system.description}}</textarea>
+        </label>
+    {{/if}}
+
+    {{#if isArmor}}
+        <section class="inventory-item-editor-section">
+            <h2>Armor</h2>
+            <label>Type
+                <select data-inventory-field="armorType" {{#unless editable}}disabled{{/unless}}>
+                    {{#each armorTypes as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+
+            {{#if isArmorType}}
+                {{#each modifierBlocks as |block|}}
+                    <section class="inventory-item-modifier-section">
+                        <h3>{{block.label}}</h3>
+                        <label class="inventory-item-description">Notes
+                            <input type="text" maxlength="200" value="{{block.description}}" data-inventory-field="{{block.key}}.description" placeholder="Short applicability note" {{#unless @root.editable}}disabled{{/unless}}>
+                        </label>
+                        <details class="inventory-item-modifier-list" data-view-state-key="gear-{{block.key}}-abilities">
+                            <summary>Ability Modifiers</summary>
+                            {{#if block.availableAbilities.length}}
+                                <label class="inventory-item-add-modifier">Add Ability
+                                    <select data-inventory-add-modifier data-inventory-modifier-section="{{block.key}}" data-inventory-modifier-kind="ability" {{#unless @root.editable}}disabled{{/unless}}>
+                                        <option value="">Choose an Ability</option>
+                                        {{#each block.availableAbilities as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                                    </select>
+                                </label>
+                            {{/if}}
+                            {{#each block.abilityGroups as |group|}}
+                                <div class="inventory-item-modifier-group">
+                                    <h4>{{group.label}}</h4>
+                                    {{#each group.options as |option|}}
+                                        <div class="inventory-item-modifier-option">
+                                            <label class="inventory-item-check-row">
+                                                <input type="checkbox" data-inventory-modifier-field="enabled" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" checked {{#unless @root.editable}}disabled{{/unless}}>
+                                                <span>{{option.label}}</span>
+                                            </label>
+                                            <div class="inventory-item-modifier-controls">
+                                                <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-inventory-modifier-field="modifier" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-inventory-modifier-field="difficultyReduction" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-inventory-modifier-field="automaticSuccesses" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            </div>
+                                            <label class="inventory-item-description">Applies when<input type="text" maxlength="200" value="{{option.description}}" data-inventory-modifier-field="description" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    {{/each}}
+                                </div>
+                            {{/each}}
+                        </details>
+
+                        <details class="inventory-item-modifier-list" data-view-state-key="gear-{{block.key}}-attributes">
+                            <summary>Attribute Modifiers</summary>
+                            {{#if block.availableAttributes.length}}
+                                <label class="inventory-item-add-modifier">Add Attribute
+                                    <select data-inventory-add-modifier data-inventory-modifier-section="{{block.key}}" data-inventory-modifier-kind="attribute" {{#unless @root.editable}}disabled{{/unless}}>
+                                        <option value="">Choose an Attribute</option>
+                                        {{#each block.availableAttributes as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                                    </select>
+                                </label>
+                            {{/if}}
+                            {{#each block.attributeGroups as |group|}}
+                                <div class="inventory-item-modifier-group">
+                                    <h4>{{group.label}}</h4>
+                                    {{#each group.options as |option|}}
+                                        <div class="inventory-item-modifier-option">
+                                            <label class="inventory-item-check-row">
+                                                <input type="checkbox" data-inventory-modifier-field="enabled" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" checked {{#unless @root.editable}}disabled{{/unless}}>
+                                                <span>{{option.label}}</span>
+                                            </label>
+                                            <div class="inventory-item-modifier-controls">
+                                                <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-inventory-modifier-field="modifier" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-inventory-modifier-field="difficultyReduction" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-inventory-modifier-field="automaticSuccesses" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            </div>
+                                            <label class="inventory-item-check-row"><input type="checkbox" data-inventory-modifier-field="doubleDice" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#if option.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Double the Dice</span></label>
+                                            <label class="inventory-item-description">Applies when<input type="text" maxlength="200" value="{{option.description}}" data-inventory-modifier-field="description" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    {{/each}}
+                                </div>
+                            {{/each}}
+                        </details>
+                    </section>
+                {{/each}}
+                <fieldset class="inventory-item-protection">
+                    <legend>Protection</legend>
+                    <div class="inventory-item-fields-grid">
+                        <label>Bashing<input type="number" min="0" max="100" step="1" value="{{system.protection.bashing}}" data-inventory-field="protection.bashing" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Lethal<input type="number" min="0" max="100" step="1" value="{{system.protection.lethal}}" data-inventory-field="protection.lethal" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Aggravated<input type="number" min="0" max="100" step="1" value="{{system.protection.aggravated}}" data-inventory-field="protection.aggravated" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                </fieldset>
+            {{/if}}
+
+            {{#if isShield}}
+                <div class="inventory-item-fields-grid">
+                    <label>Defense Dice
+                        <input type="number" min="0" max="100" step="1" value="{{system.defenseDice}}" data-inventory-field="defenseDice" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <label>Minimum Strength
+                        <input type="number" min="0" max="10" step="1" value="{{system.minimumStrength}}" data-inventory-field="minimumStrength" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                </div>
+            {{/if}}
+        </section>
+        <label class="inventory-item-description">Description (optional)
+            <textarea rows="4" maxlength="2000" data-inventory-field="description" {{#unless editable}}disabled{{/unless}}>{{system.description}}</textarea>
+        </label>
+    {{/if}}
+
+    {{#if isContainer}}
+        <section class="inventory-item-editor-section">
+            <h2>Container</h2>
+            <div class="inventory-item-fields-grid">
+                <label>Minimum Strength
+                    <input type="number" min="0" max="10" step="1" value="{{system.minimumStrength}}" data-inventory-field="minimumStrength" {{#unless editable}}disabled{{/unless}}>
+                </label>
+            </div>
+            {{#each modifierBlocks as |block|}}
+                <section class="inventory-item-modifier-section">
+                    <h3>{{block.label}}</h3>
+                    <label class="inventory-item-description">Penalty note
+                        <input type="text" maxlength="200" value="{{block.description}}" data-inventory-field="{{block.key}}.description" placeholder=" " {{#unless @root.editable}}disabled{{/unless}}>
+                    </label>
+                    <details class="inventory-item-modifier-list" data-view-state-key="container-penalty-abilities">
+                        <summary>Ability Penalties</summary>
+                        {{#if block.availableAbilities.length}}
+                            <label class="inventory-item-add-modifier">Add Ability
+                                <select data-inventory-add-modifier data-inventory-modifier-section="{{block.key}}" data-inventory-modifier-kind="ability" {{#unless @root.editable}}disabled{{/unless}}>
+                                    <option value="">Choose an Ability</option>
+                                    {{#each block.availableAbilities as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                                </select>
+                            </label>
+                        {{/if}}
+                        {{#each block.abilityGroups as |group|}}
+                            <div class="inventory-item-modifier-group">
+                                <h4>{{group.label}}</h4>
+                                {{#each group.options as |option|}}
+                                    <div class="inventory-item-modifier-option">
+                                        <label class="inventory-item-check-row"><input type="checkbox" data-inventory-modifier-field="enabled" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" checked {{#unless @root.editable}}disabled{{/unless}}><span>{{option.label}}</span></label>
+                                        <div class="inventory-item-modifier-controls">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-inventory-modifier-field="modifier" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-inventory-modifier-field="difficultyReduction" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-inventory-modifier-field="automaticSuccesses" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                        <label class="inventory-item-description">Applies when<input type="text" maxlength="200" value="{{option.description}}" data-inventory-modifier-field="description" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="ability" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    </div>
+                                {{/each}}
+                            </div>
+                        {{/each}}
+                    </details>
+                    <details class="inventory-item-modifier-list" data-view-state-key="container-penalty-attributes">
+                        <summary>Attribute Penalties</summary>
+                        {{#if block.availableAttributes.length}}
+                            <label class="inventory-item-add-modifier">Add Attribute
+                                <select data-inventory-add-modifier data-inventory-modifier-section="{{block.key}}" data-inventory-modifier-kind="attribute" {{#unless @root.editable}}disabled{{/unless}}>
+                                    <option value="">Choose an Attribute</option>
+                                    {{#each block.availableAttributes as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                                </select>
+                            </label>
+                        {{/if}}
+                        {{#each block.attributeGroups as |group|}}
+                            <div class="inventory-item-modifier-group">
+                                <h4>{{group.label}}</h4>
+                                {{#each group.options as |option|}}
+                                    <div class="inventory-item-modifier-option">
+                                        <label class="inventory-item-check-row"><input type="checkbox" data-inventory-modifier-field="enabled" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" checked {{#unless @root.editable}}disabled{{/unless}}><span>{{option.label}}</span></label>
+                                        <div class="inventory-item-modifier-controls">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-inventory-modifier-field="modifier" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-inventory-modifier-field="difficultyReduction" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-inventory-modifier-field="automaticSuccesses" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                        <label class="inventory-item-check-row"><input type="checkbox" data-inventory-modifier-field="doubleDice" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#if option.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Double the Dice</span></label>
+                                        <label class="inventory-item-description">Applies when<input type="text" maxlength="200" value="{{option.description}}" data-inventory-modifier-field="description" data-inventory-modifier-section="{{option.modifierSection}}" data-inventory-modifier-kind="attribute" data-inventory-modifier-key="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    </div>
+                                {{/each}}
+                            </div>
+                        {{/each}}
+                    </details>
+                </section>
+            {{/each}}
+        </section>
+    {{/if}}
+
+    {{#if isOther}}
+        <section class="inventory-item-editor-section">
+            <h2>Other Item</h2>
+        </section>
+        <label class="inventory-item-description">Description (optional)
+            <textarea rows="4" maxlength="2000" data-inventory-field="description" {{#unless editable}}disabled{{/unless}}>{{system.description}}</textarea>
+        </label>
+    {{/if}}
+</form>

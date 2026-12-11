@@ -1,0 +1,2250 @@
+
+/* ============================================
+   BEYONDERS & MYSTERIES
+   GENERAL D10 ROLLING SYSTEM
+============================================ */
+
+import {
+    getAvailableDeterminationMaximum,
+    getConditionActionBlockReason,
+    getConditionRollModifiers,
+    getEffectiveDeterminationMax,
+    getIntegrityPenalty,
+    getLossOfControlDifficultyPenalty,
+    getMythicalFormPhysicalPenalty,
+    getSequenceDifficultyPenalty,
+    getSequenceStabilityPoolPenalty,
+    getStabilityPoolPenalty,
+    getStabilityValue,
+    getUsableSpirituality
+} from "../actor/progressionRules.js";
+import {recordMythicalFormSpiritualitySpend} from "../actor/mythicalCreatureForm.js";
+import {
+    getMythicDiceForAttribute,
+    getMythicProficiencyDifficultyReduction,
+    getMythicSequenceDice,
+    getMythicalCreatureForm
+} from "../actor/mythicalCreatureForm.js";
+import {applyConfiguredIntegrityRecovery} from "../actor/integrityRecovery.js";
+import {getInventoryRollModifiers} from "../models/inventoryItems.js";
+import {normalizeIntegrityRecovery} from "../models/beyonderPower.js";
+
+const MINIMUM_ROLL_DIFFICULTY = 3;
+const MAXIMUM_TOTAL_DIFFICULTY_REDUCTION = 3;
+
+function formatIntegrityRecoverySummary(value, compact = false) {
+    const recovery = normalizeIntegrityRecovery(value);
+    const amount = entry => entry === null ? (compact ? "choose" : "choose when used") : String(entry);
+    return compact
+        ? `B ${amount(recovery.bashing)} / L ${amount(recovery.lethal)} / A ${amount(recovery.aggravated)}`
+        : `Bashing ${amount(recovery.bashing)}, Lethal ${amount(recovery.lethal)}, Aggravated ${amount(recovery.aggravated)}`;
+}
+
+export function getAdvantageousSequenceSuccesses(actor, {isStabilityRoll = false} = {}) {
+    if (isStabilityRoll) return 0;
+    const combatRules = actor?.system?.combatRules;
+    if (combatRules?.advantageousSequences !== true) return 0;
+
+    const currentSequenceValue = actor?.system?.pathway?.sequence?.number;
+    const averageEnemySequenceValue = combatRules.averageEnemySequence;
+    if (currentSequenceValue === null || currentSequenceValue === undefined || currentSequenceValue === "" ||
+        averageEnemySequenceValue === null || averageEnemySequenceValue === undefined || averageEnemySequenceValue === "") return 0;
+
+    const currentSequence = Number(currentSequenceValue);
+    const averageEnemySequence = Number(averageEnemySequenceValue);
+    if (!Number.isInteger(currentSequence) || currentSequence < 0 || currentSequence > 9 ||
+        !Number.isInteger(averageEnemySequence) || averageEnemySequence < 0 || averageEnemySequence > 9) return 0;
+
+    // Sequence Points are 10 minus the displayed Sequence number.
+    return Math.max(0, averageEnemySequence - currentSequence);
+}
+
+async function clearUsedEffectMakerBonuses(actor, pendingBonus) {
+    const sources = Array.from(pendingBonus?.sources ?? []);
+    const removableIds = sources.filter(source => source.persistent !== true).map(source => source.id).filter(Boolean);
+    if (removableIds.length) {
+        const activeEffects = actor?.getFlag?.("Beyond", "effectMakerActiveEffects") ?? [];
+        const remaining = activeEffects.filter(effect => !removableIds.includes(effect.id));
+        if (remaining.length) await actor.setFlag("Beyond", "effectMakerActiveEffects", remaining);
+        else if (activeEffects.length) await actor.unsetFlag("Beyond", "effectMakerActiveEffects");
+    }
+    if (actor) await actor.unsetFlag("Beyond", "effectMakerPendingBonus");
+}
+
+
+/* ============================================
+   1. SUCCESS CALCULATION
+============================================ */
+
+/**
+ * Calculate successes using Beyonders & Mysteries rules.
+ *
+ * - Results meeting difficulty: 1 success.
+ * - Results of 10: 2 successes.
+ * - Results of 1: cancel 1 success.
+ * - Successes cannot fall below 0.
+ */
+export function evaluateSuccesses(roll, difficulty, {mythicExplodingTermIndex = null} = {}) {
+    const diceTerms = roll.dice ?? [];
+    const getResults = term => (term?.results ?? [])
+        .filter(result => result.active !== false && !result.discarded)
+        .map(result => result.result);
+    const mythicResults = Number.isInteger(mythicExplodingTermIndex)
+        ? getResults(diceTerms[mythicExplodingTermIndex])
+        : [];
+    const regularResults = diceTerms.flatMap((term, index) =>
+        index === mythicExplodingTermIndex ? [] : getResults(term)
+    );
+    const results = [...regularResults, ...mythicResults];
+
+    const ones = results.filter(result => result === 1).length;
+    const tens = regularResults.filter(result => result === 10).length;
+    const mythicTens = mythicResults.filter(result => result === 10).length;
+
+    const regularSuccesses = results.filter(result =>
+        result >= difficulty && result !== 1 && result !== 10
+    ).length;
+
+    const successesBeforeCancellation = regularSuccesses + (tens * 2) + mythicTens;
+    const cancelledSuccesses = Math.min(ones, successesBeforeCancellation);
+    const successes = Math.max(0, successesBeforeCancellation - ones);
+
+    return {
+        successes,
+        regularSuccesses,
+        tens,
+        mythicTens,
+        ones,
+        cancelledSuccesses,
+        results
+    };
+}
+
+
+/**
+ * Simple success counter for other system modules.
+ */
+export function countSuccesses(roll, difficulty) {
+    return evaluateSuccesses(roll, difficulty).successes;
+}
+
+
+/* ============================================
+   2. GENERAL D10 ROLLER
+============================================ */
+
+export async function rollD10Pool({
+    basePool = null,
+    pool = 1,
+    sheetBonus = 0,
+    situational = 0,
+    situationalDifficulty = 0,
+    difficulty = 6,
+    successDescription = "",
+    powerDescription = "",
+    integrityRecoverySource = null,
+    baseLabel = "Base Pool",
+    bonusLabel = "Sheet Bonus",
+    attributeSelector = null,
+    attributeKey = null,
+    abilityValue = null,
+    untrained = false,
+    relevantPowers = [],
+    label = "Dice Roll",
+    actor = null,
+    maxPool = 100,
+    minDifficulty = MINIMUM_ROLL_DIFFICULTY,
+    maxDifficulty = 10,
+    allowDifficultyEdit = true,
+    allowWhenActionBlocked = false,
+    allowSpiritualitySpending = false,
+    fixedSpiritualityCost = 0,
+    allowFixedSpiritualityCostToggle = false,
+    silentRoll = false,
+    silentDeterminationSpend = 0,
+    silentMythicRollScope = "none",
+    isSequenceRoll = false,
+    isLossOfControlRoll = false,
+    isStabilityRoll = false,
+    isDeterminationRoll = false,
+    abilityKey = null,
+    rollContext = null,
+    targetActor = null,
+    targetAdjacent = false,
+    extraDialogContent = "",
+    hideDifficultyControl = false,
+    difficultyResolver = null,
+    difficultyPenaltyResolver = null,
+    difficultyReductionResolver = null,
+    onDialogRender = null,
+    onRollResolved = null,
+    dialogClasses = []
+} = {}) {
+
+    if (actor && !allowWhenActionBlocked) {
+        const actionBlock = getConditionActionBlockReason(actor, "action");
+        if (actionBlock) {
+            ui.notifications.warn(`${actor.name} cannot make this roll: ${actionBlock}`);
+            return null;
+        }
+    }
+
+    const advantageousSequenceSuccesses = getAdvantageousSequenceSuccesses(actor, {
+        isStabilityRoll
+    });
+
+    const difficultyFloor = Math.max(
+        MINIMUM_ROLL_DIFFICULTY,
+        Math.trunc(Number(minDifficulty) || MINIMUM_ROLL_DIFFICULTY)
+    );
+    const difficultyCeiling = Math.max(
+        difficultyFloor,
+        Math.trunc(Number(maxDifficulty) || 10)
+    );
+
+
+    /* ============================================
+       3. INITIAL DICE POOL VALUES
+    ============================================ */
+
+    const isAbilityRoll = abilityValue !== null && abilityValue !== undefined;
+    const activeMythicForm = getMythicalCreatureForm(actor);
+    const activeMythicSequence = activeMythicForm ? Math.trunc(Number(activeMythicForm.sequence)) : null;
+    const mythicAuthorityCheckAvailable = activeMythicSequence !== null && activeMythicSequence <= 1;
+    const mythicProficiencyReduction = isAbilityRoll
+        ? getMythicProficiencyDifficultyReduction(actor, abilityKey)
+        : 0;
+
+    const initialAbilityValue = isAbilityRoll
+        ? Math.max(0, Math.trunc(Number(abilityValue) || 0))
+        : null;
+
+    const showUntrained = isAbilityRoll &&
+        (untrained || initialAbilityValue === 0);
+
+    // Attribute choices contain the Attribute's actual score,
+    // plus the Ability bonus and applicable penalties.
+    const attributeOptions = Array.isArray(attributeSelector?.options)
+        ? attributeSelector.options.map(option => ({
+            value: String(option.value),
+            label: String(option.label),
+            attributeValue: Math.max(0, Math.trunc(Number(option.attributeValue) || 0)),
+            sheetBonus: Math.trunc(Number(option.sheetBonus) || 0)
+        }))
+        : [];
+
+    const hasAttributeSelector = isAbilityRoll && attributeOptions.length > 0;
+    const abilityKeyText = String(abilityKey ?? "");
+    const isSkillOrKnowledgeRoll = abilityKeyText.startsWith("skills.") || abilityKeyText.startsWith("knowledges.");
+    const isOutsideCombat = !game.combat?.started;
+    const eatingBonusPending = actor?.getFlag?.("Beyond", "reposeSkillBonusPending") === true;
+    const reposeSkillBonusActive = Boolean(eatingBonusPending && isSkillOrKnowledgeRoll && isOutsideCombat);
+    const determinationDifficultyPending = actor?.getFlag?.("Beyond", "shortRestDeterminationPending") === true;
+    const reposeDeterminationBonusActive = Boolean(isDeterminationRoll && determinationDifficultyPending);
+    const reposeTraining = actor?.getFlag?.("Beyond", "reposeTraining");
+    const trainingExpiresAt = Number(reposeTraining?.expiresAt) || 0;
+    const trainingIsActive = Boolean(
+        reposeTraining?.abilityKey === abilityKeyText &&
+        abilityKeyText &&
+        trainingExpiresAt > (Number(game.time?.worldTime) || 0)
+    );
+
+    const requestedAttribute = String(attributeSelector?.selected ?? "");
+
+    let selectedAttributeOption = attributeOptions.find(
+        option => option.value === requestedAttribute
+    ) ?? attributeOptions[0] ?? null;
+
+    if (isAbilityRoll && !selectedAttributeOption) {
+        console.error("Beyond | Ability roll requires at least one Attribute option.");
+        ui.notifications.error("Could not prepare the Ability roll: no Attributes were provided.");
+        return null;
+    }
+
+    // A power may apply through the selected Ability, the selected Attribute, or both.
+    // When both are configured, their modifiers add together for that single power.
+    const getPowerOptionsForAttribute = selectedKey => {
+        const rollModifierSources = [
+            ...(Array.isArray(relevantPowers) ? relevantPowers : []),
+            ...getInventoryRollModifiers(actor, {
+                abilityKey:isAbilityRoll ? abilityKeyText : null,
+                attributeKey:selectedKey
+            })
+        ];
+        return rollModifierSources.map(power => {
+            const hasStructuredModifiers = Array.isArray(power.attributeModifiers) || power.abilityModifier !== undefined;
+            const abilityModifier = isAbilityRoll
+                ? Math.trunc(Number(power.abilityModifier ?? (!hasStructuredModifiers ? power.modifier : 0)) || 0)
+                : 0;
+            const abilityDifficultyReduction = isAbilityRoll
+                ? Math.max(0, Math.min(9, Math.trunc(Number(power.abilityDifficultyReduction) || 0)))
+                : 0;
+            const abilityAutomaticSuccesses = isAbilityRoll
+                ? Math.max(0, Math.min(100, Math.trunc(Number(power.abilityAutomaticSuccesses) || 0)))
+                : 0;
+            const attributeSetting = power.attributeModifiers?.find(attribute => attribute.key === selectedKey);
+            const selectedAttributeModifier = Math.trunc(Number(attributeSetting?.modifier) || 0);
+            const selectedAttributeDifficultyReduction = Math.max(0, Math.min(9, Math.trunc(Number(attributeSetting?.difficultyReduction) || 0)));
+            const selectedAttributeAutomaticSuccesses = Math.max(0, Math.min(100, Math.trunc(Number(attributeSetting?.automaticSuccesses) || 0)));
+            const doubleDice = attributeSetting?.doubleDice === true;
+            const activeByDefault = (isAbilityRoll && power.abilityActiveByDefault === true) || attributeSetting?.activeByDefault === true;
+            const selectedAttributeScore = isAbilityRoll
+                ? Math.max(0, Math.trunc(Number(attributeOptions.find(option => option.value === selectedKey)?.attributeValue) || 0))
+                : Math.max(0, Math.trunc(Number(basePool ?? pool) || 0));
+            const doubledDice = doubleDice ? selectedAttributeScore : 0;
+            const modifier = abilityModifier + selectedAttributeModifier + doubledDice;
+            const difficultyReduction = abilityDifficultyReduction + selectedAttributeDifficultyReduction;
+            const automaticSuccesses = abilityAutomaticSuccesses + selectedAttributeAutomaticSuccesses;
+            const hasApplicableModifier = modifier !== 0 || difficultyReduction > 0 || automaticSuccesses > 0;
+            const integrityRecovery = power.integrityRecovery?.enabled === true &&
+                (hasApplicableModifier || power.allowStandaloneIntegrityRecovery === true)
+                ? normalizeIntegrityRecovery(power.integrityRecovery)
+                : {enabled:false, bashing:null, lethal:null, aggravated:null, levels:null};
+            const sources = [];
+            const difficultySources = [];
+            const applicabilityDescriptions = [];
+            if ((abilityModifier !== 0 || abilityDifficultyReduction > 0 || abilityAutomaticSuccesses > 0) && power.abilityDescription) {
+                sources.push(`Ability applies when: ${power.abilityDescription}`);
+                applicabilityDescriptions.push(power.abilityDescription);
+            }
+            if ((selectedAttributeModifier !== 0 || selectedAttributeDifficultyReduction > 0 || selectedAttributeAutomaticSuccesses > 0 || doubleDice) && attributeSetting?.description) {
+                sources.push(`${attributeSetting.label} applies when: ${attributeSetting.description}`);
+                applicabilityDescriptions.push(attributeSetting.description);
+            }
+            if (abilityDifficultyReduction > 0) difficultySources.push(`Ability reduces difficulty by ${abilityDifficultyReduction}`);
+            if (selectedAttributeDifficultyReduction > 0) difficultySources.push(`${attributeSetting.label} reduces difficulty by ${selectedAttributeDifficultyReduction}`);
+            if (abilityAutomaticSuccesses > 0) sources.push(`Ability grants ${abilityAutomaticSuccesses} automatic success${abilityAutomaticSuccesses === 1 ? "" : "es"}`);
+            if (selectedAttributeAutomaticSuccesses > 0) sources.push(`${attributeSetting.label} grants ${selectedAttributeAutomaticSuccesses} automatic success${selectedAttributeAutomaticSuccesses === 1 ? "" : "es"}`);
+            if (doubledDice > 0) sources.push(`${attributeSetting.label} Double the Dice adds ${doubledDice} dice`);
+            if (integrityRecovery.enabled) sources.push(`Integrity recovery: ${formatIntegrityRecoverySummary(integrityRecovery)}`);
+
+            if (abilityModifier !== 0) sources.push(`Ability ${abilityModifier < 0 ? "−" : "+"}${Math.abs(abilityModifier)}`);
+            if (selectedAttributeModifier !== 0) {
+                sources.push(`${attributeSetting.label} ${selectedAttributeModifier < 0 ? "−" : "+"}${Math.abs(selectedAttributeModifier)}`);
+            }
+
+            return {
+                id:String(power.id ?? power.name ?? ""),
+                name:String(power.name ?? "Beyonder Power"),
+                category:["advantage", "disadvantage", "equipment"].includes(power.sourceCategory)
+                    ? power.sourceCategory
+                    : "power",
+                modifier,
+                difficultyReduction,
+                automaticSuccesses,
+                doubledDice,
+                activeByDefault,
+                integrityRecovery,
+                applicabilityDescription:applicabilityDescriptions.join("; "),
+                sourceDescription:[...sources, ...difficultySources].join("; ")
+            };
+        }).filter(power => power.modifier !== 0 || power.difficultyReduction > 0 || power.automaticSuccesses > 0 || power.integrityRecovery.enabled);
+    };
+
+    let powerOptions = getPowerOptionsForAttribute(
+        isAbilityRoll ? selectedAttributeOption?.value : attributeKey
+    );
+    let selectedPowerIds = new Set(powerOptions.filter(power => power.activeByDefault).map(power => power.id));
+
+    // Attribute rolls use the same optional power selector as Ability rolls.
+    const hasPowerCandidates = (Array.isArray(relevantPowers) && relevantPowers.length > 0) ||
+        getInventoryRollModifiers(actor, {
+            abilityKey:isAbilityRoll ? abilityKeyText : null,
+            attributeKey:isAbilityRoll ? null : attributeKey
+        }).length > 0;
+
+    let currentAttributeValue = isAbilityRoll
+        ? selectedAttributeOption.attributeValue
+        : 0;
+
+    // For Ability rolls, the Ability rating is the Base Pool.
+    // The Attribute score is added separately.
+    let currentBasePool = isAbilityRoll
+        ? initialAbilityValue
+        : Math.min(
+            maxPool,
+            Math.max(0, Math.trunc(Number(basePool ?? pool) || 0))
+        );
+
+    let currentSheetBonus = isAbilityRoll
+        ? selectedAttributeOption.sheetBonus
+        : Math.trunc(Number(sheetBonus) || 0);
+
+    const initialSituational = Math.trunc(Number(situational) || 0) + (reposeSkillBonusActive ? 1 : 0);
+    const initialSituationalDifficulty = Math.max(-10, Math.min(10, Math.trunc(Number(situationalDifficulty) || 0)));
+
+
+    /* ============================================
+       4. AVAILABLE RESOURCES
+    ============================================ */
+
+    const currentSpirituality = getUsableSpirituality(actor);
+    const configuredSpiritualityCost = Math.trunc(Number(fixedSpiritualityCost) || 0);
+    if (!Number.isInteger(configuredSpiritualityCost) || configuredSpiritualityCost < 0) {
+        ui.notifications.warn("This Power has an invalid Spirituality cost.");
+        return null;
+    }
+    if (configuredSpiritualityCost > currentSpirituality && !allowFixedSpiritualityCostToggle) {
+        ui.notifications.warn(`This Power costs ${configuredSpiritualityCost} Spirituality, but this character only has ${currentSpirituality}.`);
+        return null;
+    }
+    let spiritualityCost = configuredSpiritualityCost > currentSpirituality ? 0 : configuredSpiritualityCost;
+    let spiritualityAvailable = allowSpiritualitySpending
+        ? Math.max(0, currentSpirituality - spiritualityCost)
+        : 0;
+
+    const determinationAvailable = Math.max(
+        0,
+        Math.min(
+            Math.trunc(Number(actor?.system?.determination?.determination?.temp) || 0),
+            getAvailableDeterminationMaximum(actor)
+        )
+    );
+    const pendingEffectMakerBonus = actor?.getFlag?.("Beyond", "effectMakerPendingBonus") ?? {};
+    const effectMakerBonusDice = Math.max(0, Math.trunc(Number(pendingEffectMakerBonus.dice) || 0));
+    const effectMakerBonusDifficulty = Math.max(0, Math.trunc(Number(pendingEffectMakerBonus.difficultyReduction) || 0));
+    const effectMakerBonusSuccesses = Math.max(0, Math.trunc(Number(pendingEffectMakerBonus.automaticSuccesses) || 0));
+
+
+    /* ============================================
+       5. DICE POOL CALCULATION
+    ============================================ */
+
+    const calculateTotal = (
+        base,
+        attributeScore,
+        bonus,
+        modifier,
+        spiritualitySpent = 0,
+        powerModifier = 0,
+        selectedKey = null
+    ) => {
+        const activeAttributeKey = selectedKey ?? (isAbilityRoll ? selectedAttributeOption?.value : attributeKey);
+        const activeAttributeName = String(activeAttributeKey ?? "").split(".").at(-1);
+        const actorAttributeScore = isAbilityRoll
+            ? attributeScore
+            : ["physical", "social", "mental"]
+                .map(category => actor?.system?.attributes?.[category]?.[activeAttributeName]?.value)
+                .find(value => value !== undefined) ?? 0;
+        const mythicDice = (isAbilityRoll || attributeKey)
+            ? getMythicDiceForAttribute(actor, activeAttributeKey, actorAttributeScore).dice
+            : 0;
+        const sequenceDice = isSequenceRoll ? getMythicSequenceDice(actor) : 0;
+        const conditionModifiers = getConditionRollModifiers(actor, {
+            abilityKey:abilityKeyText,
+            attributeKey:activeAttributeKey,
+            rollContext,
+            targetActor,
+            targetAdjacent,
+            isLossOfControlRoll
+        });
+        return Math.min(
+            maxPool,
+            Math.max(
+                0,
+                base + attributeScore + bonus + modifier + spiritualitySpent + powerModifier + mythicDice + sequenceDice + effectMakerBonusDice +
+                    getStabilityPoolPenalty(actor, activeAttributeKey) +
+                    getMythicalFormPhysicalPenalty(actor, activeAttributeKey) +
+                    conditionModifiers.dice +
+                    (isSequenceRoll ? getSequenceStabilityPoolPenalty(actor) : 0)
+            )
+        );
+    };
+
+    const initialTotal = calculateTotal(
+        currentBasePool,
+        currentAttributeValue,
+        currentSheetBonus,
+        initialSituational,
+        0
+    );
+
+    let activeRollEffectsExpanded = false;
+    const getApplicableRollEffects = selectedKey => {
+        const effects = [];
+        if (advantageousSequenceSuccesses) {
+            effects.push({
+                source:"Advantageous Sequences",
+                description:`+${advantageousSequenceSuccesses} automatic success${advantageousSequenceSuccesses === 1 ? "" : "es"} for the Sequence Point difference.`
+            });
+        }
+        if (effectMakerBonusDice) effects.push({source:"Effect Maker Bonus", description:`+${effectMakerBonusDice} dice on this pool.`});
+        if (effectMakerBonusDifficulty) effects.push({source:"Effect Maker Bonus", description:`-${effectMakerBonusDifficulty} difficulty on this roll, subject to the overall reduction cap and difficulty floor.`});
+        if (effectMakerBonusSuccesses) effects.push({source:"Effect Maker Bonus", description:`+${effectMakerBonusSuccesses} automatic successes on this roll.`});
+        const stability = getStabilityValue(actor);
+        const stabilityPoolPenalty = getStabilityPoolPenalty(actor, selectedKey);
+        const selectedAttribute = attributeOptions.find(option => option.value === selectedKey);
+        const activeAttributeName = String(selectedKey ?? "").split(".").at(-1);
+        const activeAttributeScore = isAbilityRoll
+            ? selectedAttribute?.attributeValue ?? 0
+            : ["physical", "social", "mental"]
+                .map(category => actor?.system?.attributes?.[category]?.[activeAttributeName]?.value)
+                .find(value => value !== undefined) ?? 0;
+        const integrityPenalty = getIntegrityPenalty(actor);
+        const physicalAttributes = new Set(["strength", "dexterity", "stamina"]);
+        const mythicDice = selectedKey
+            ? getMythicDiceForAttribute(actor, selectedKey, activeAttributeScore)
+            : {dice:0, explodingDice:0};
+
+        if (physicalAttributes.has(activeAttributeName) && integrityPenalty) {
+            const woundPenalty = Math.abs(integrityPenalty);
+            effects.push({
+                source:"Wound Penalty",
+                description:"−" + woundPenalty + (woundPenalty === 1 ? " die" : " dice") + " from remaining Integrity."
+            });
+        }
+
+        if (isAbilityRoll && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0) {
+            effects.push({source:"Untrained Skill", description:"−1 die for using a Skill without points."});
+        }
+
+        if (stabilityPoolPenalty) {
+            const attributeLabel = selectedAttribute?.label ?? String(selectedKey ?? "").replaceAll(".", " ");
+            effects.push({
+                source:"Stability",
+                description:`${Math.abs(stabilityPoolPenalty)} fewer dice on ${attributeLabel} rolls.`
+            });
+        }
+
+        if (isSequenceRoll && getSequenceStabilityPoolPenalty(actor)) {
+            effects.push({source:"Stability", description:"1 fewer die on Sequence rolls."});
+        }
+
+        if (mythicDice.dice) {
+            effects.push({source:"Mythic Dice", description:`+${mythicDice.dice} dice on this ${selectedAttribute?.label ?? activeAttributeName} pool.`});
+        }
+        if (mythicDice.explodingDice) {
+            effects.push({source:"Mythic Overflow", description:`${mythicDice.explodingDice} Mythic Dice explode on 10s for this Attribute at its ceiling.`});
+        }
+        if (isSequenceRoll && getMythicSequenceDice(actor)) {
+            effects.push({source:"Sequence Dice", description:`+${getMythicSequenceDice(actor)} dice on this Sequence roll.`});
+        }
+        if (mythicProficiencyReduction) {
+            effects.push({source:"Mythic Proficiency", description:`-${mythicProficiencyReduction} difficulty for this Signature Ability, subject to the normal reduction cap and difficulty floor.`});
+        }
+
+        if (isSequenceRoll && getSequenceDifficultyPenalty(actor)) {
+            effects.push({source:"Dissonance", description:"+1 difficulty on this Sequence roll."});
+        }
+
+        if (isLossOfControlRoll) {
+            const totalPenalty = getLossOfControlDifficultyPenalty(actor);
+            const dissonancePenalty = getSequenceDifficultyPenalty(actor);
+            const formPenalty = Math.max(0, totalPenalty - dissonancePenalty);
+            if (dissonancePenalty) effects.push({source:"Dissonance", description:`+${dissonancePenalty} difficulty against Loss of Control.`});
+            if (formPenalty) effects.push({source:"Mythical Form", description:`+${formPenalty} cumulative difficulty against Loss of Control until the session ends.`});
+        }
+
+        const physicalPenalty = getMythicalFormPhysicalPenalty(actor, selectedKey);
+        if (physicalPenalty) {
+            effects.push({source:"Mythical Form Recovery", description:`${Math.abs(physicalPenalty)} fewer dice on Physical rolls until the scene ends.`});
+        }
+
+        const conditionModifiers = getConditionRollModifiers(actor, {
+            abilityKey:abilityKeyText,
+            attributeKey:selectedKey,
+            rollContext,
+            targetActor,
+            targetAdjacent,
+            isLossOfControlRoll
+        });
+        effects.push(...conditionModifiers.effects);
+
+        const sourceLabels = {
+            power:"Power",
+            advantage:"Advantage",
+            disadvantage:"Disadvantage",
+            equipment:"Equipment"
+        };
+        for (const power of powerOptions.filter(option => selectedPowerIds.has(option.id))) {
+            const details = [];
+            if (power.modifier !== 0) {
+                details.push((power.modifier < 0 ? "−" : "+") + Math.abs(power.modifier) + " dice");
+            }
+            if (power.difficultyReduction > 0) details.push("−" + power.difficultyReduction + " difficulty");
+            if (power.automaticSuccesses > 0) {
+                details.push("+" + power.automaticSuccesses + " automatic success" + (power.automaticSuccesses === 1 ? "" : "es"));
+            }
+            if (power.integrityRecovery.enabled) {
+                details.push("Integrity recovery: " + formatIntegrityRecoverySummary(power.integrityRecovery));
+            }
+            if (power.applicabilityDescription) details.push("Applies when: " + power.applicabilityDescription);
+            if (!details.length) continue;
+            effects.push({
+                source:(sourceLabels[power.category] ?? "Modifier") + ": " + power.name,
+                description:details.join("; ")
+            });
+        }
+
+        if (reposeDeterminationBonusActive) {
+            effects.push({source:"Short Rest", description:"-1 difficulty on this Determination roll."});
+        }
+        if (trainingIsActive) {
+            effects.push({source:"Repose Training", description:"-1 difficulty on rolls with this Ability for one day."});
+        }
+        if (reposeSkillBonusActive) {
+            effects.push({source:"Repose: Eating", description:"+1 die on this Skill or Knowledge roll."});
+        }
+
+        if (isStabilityRoll) {
+            if (stability === 1) {
+                effects.push({source:"Tense", description:"+1 difficulty on this Stability roll."});
+            }
+            if (actor?.system?.determination?.transgressions?.residuePending === true) {
+                effects.push({source:"Residue", description:"+1 difficulty on this next Stability roll."});
+            }
+
+            if (stability > 0 && actor) {
+                const baseMaximum = Math.max(0, Math.trunc(Number(actor.system?.determination?.determination?.max) || 0));
+                const effectiveMaximum = getEffectiveDeterminationMax(actor, baseMaximum);
+                effects.push({
+                    source:"Stability",
+                    description:`Stability roll pool uses Effective Determination: ${effectiveMaximum} (base ${baseMaximum}).`
+                });
+            }
+        }
+
+        if (stability > 0 && actor) {
+            const baseMaximum = Math.max(0, Math.trunc(Number(actor.system?.determination?.determination?.max) || 0));
+            const effectiveMaximum = getEffectiveDeterminationMax(actor, baseMaximum);
+            const collapseApplied = actor.system?.determination?.stability?.collapseApplied === true;
+            if (stability >= 7 && collapseApplied) {
+                effects.push({source:"Collapse", description:"Temporary Determination is unavailable."});
+            } else {
+                effects.push({
+                    source:"Stability",
+                    description:`Determination spending is capped at ${effectiveMaximum} (base maximum ${baseMaximum}).`
+                });
+            }
+        }
+
+        if (!effects.length) return "";
+        return `
+            <details class="beyond-roll-effects" data-active-roll-effects ${activeRollEffectsExpanded ? "open" : ""}>
+                <summary><span>Active Roll Effects</span><small>${effects.length}</small></summary>
+                <ul>
+                    ${effects.map(effect => `
+                        <li><strong>${foundry.utils.escapeHTML(effect.source)}</strong><span>${foundry.utils.escapeHTML(effect.description)}</span></li>
+                    `).join("")}
+                </ul>
+            </details>
+        `;
+    };
+
+    const initialEffectAttribute = isAbilityRoll
+        ? selectedAttributeOption?.value
+        : attributeKey;
+
+
+    /* ============================================
+       6. DIFFICULTY CONFIGURATION
+    ============================================ */
+
+    const selectableDifficulties = Array.from(
+        {length:Math.max(0, Math.min(10, difficultyCeiling) - difficultyFloor + 1)},
+        (_, index) => difficultyFloor + index
+    );
+
+    const rollDifficultyPenalty = isSequenceRoll
+        ? getSequenceDifficultyPenalty(actor)
+        : isLossOfControlRoll
+            ? getLossOfControlDifficultyPenalty(actor)
+            : 0;
+
+    const resolveFinalDifficulty = (baseDifficulty, formData = {}, powerReduction = 0) => {
+        const selectedConditionAttribute = isAbilityRoll
+            ? String(formData.selectedAttribute ?? selectedAttributeOption?.value ?? "")
+            : attributeKey;
+        const conditionModifiers = getConditionRollModifiers(actor, {
+            abilityKey:abilityKeyText,
+            attributeKey:selectedConditionAttribute,
+            rollContext,
+            targetActor,
+            targetAdjacent,
+            isLossOfControlRoll
+        });
+        let additionalPenalty = 0;
+        if (typeof difficultyPenaltyResolver === "function") {
+            additionalPenalty = Math.trunc(Number(difficultyPenaltyResolver(formData)) || 0);
+        }
+        let otherReduction = 0;
+        if (typeof difficultyReductionResolver === "function") {
+            otherReduction = Math.max(0, Math.trunc(Number(difficultyReductionResolver(formData)) || 0));
+        }
+        const situationalDifficultyValue = Math.trunc(Number(formData.situationalDifficulty ?? initialSituationalDifficulty) || 0);
+        otherReduction += effectMakerBonusDifficulty;
+        if (trainingIsActive) otherReduction += 1;
+        otherReduction += mythicProficiencyReduction;
+        const rollPenalty = Math.trunc(Number(rollDifficultyPenalty) || 0);
+        const uncappedReduction = Math.max(0, -rollPenalty) +
+            Math.max(0, -additionalPenalty) +
+            Math.max(0, -situationalDifficultyValue) +
+            Math.max(0, Math.trunc(Number(powerReduction) || 0)) +
+            otherReduction +
+            conditionModifiers.difficultyReduction +
+            (reposeDeterminationBonusActive ? 1 : 0);
+        const positivePenalty = Math.max(0, rollPenalty) + Math.max(0, additionalPenalty) +
+            Math.max(0, situationalDifficultyValue) + conditionModifiers.difficultyPenalty;
+        const appliedReduction = Math.min(MAXIMUM_TOTAL_DIFFICULTY_REDUCTION, uncappedReduction);
+        const finalDifficulty = Math.min(
+            difficultyCeiling,
+            Math.max(
+                difficultyFloor,
+                Math.trunc(Number(baseDifficulty)) + positivePenalty - appliedReduction
+            )
+        );
+
+        return {difficulty:finalDifficulty, appliedReduction, uncappedReduction};
+    };
+
+    const initialBaseDifficulty = Math.min(
+        difficultyCeiling,
+        Math.max(difficultyFloor, Math.trunc(Number(difficulty) || 6))
+    );
+    const initialDifficulty = resolveFinalDifficulty(initialBaseDifficulty).difficulty;
+
+    const initialDifficultyChoice = String(Math.min(10, initialBaseDifficulty));
+
+
+    /* ============================================
+       7. ATTRIBUTE DROPDOWN HTML
+    ============================================ */
+
+    const attributeSelectorHTML = hasAttributeSelector
+        ? `
+            <div class="beyond-roll-attribute-select">
+                <label for="beyond-attribute-select">Attribute</label>
+
+                <select id="beyond-attribute-select" name="selectedAttribute">
+                    ${attributeOptions.map(option => `
+                        <option
+                            value="${foundry.utils.escapeHTML(option.value)}"
+                            ${option.value === selectedAttributeOption.value ? "selected" : ""}
+                        >
+                            ${foundry.utils.escapeHTML(option.label)}
+                        </option>
+                    `).join("")}
+                </select>
+            </div>
+        `
+        : "";
+
+    const renderPowerOption = (power, index) => `
+            <label class="beyond-roll-power-option" title="${foundry.utils.escapeHTML(power.sourceDescription)}">
+                <input type="checkbox" data-power-checkbox="${index}" data-power-modifier="${power.modifier}" data-power-difficulty-reduction="${power.difficultyReduction}" data-power-automatic-successes="${power.automaticSuccesses}" ${power.activeByDefault ? "checked" : ""}>
+                <span class="beyond-roll-power-info">
+                    <strong class="beyond-roll-power-name">${foundry.utils.escapeHTML(power.name)}</strong>
+                    ${power.applicabilityDescription ? `<small>${foundry.utils.escapeHTML(power.applicabilityDescription)}</small>` : ""}
+                </span>
+                <span class="beyond-roll-power-effects">
+                    ${power.difficultyReduction > 0 ? `<em class="beyond-roll-power-difficulty">-${power.difficultyReduction} difficulty</em>` : ""}
+                    ${power.automaticSuccesses > 0 ? `<em class="beyond-roll-power-successes">+${power.automaticSuccesses} automatic success${power.automaticSuccesses === 1 ? "" : "es"}</em>` : ""}
+                    ${power.doubledDice > 0 ? `<em class="beyond-roll-power-double-dice">Double dice +${power.doubledDice}d</em>` : ""}
+                    ${power.integrityRecovery.enabled ? `<em class="beyond-roll-power-recovery">Heals ${formatIntegrityRecoverySummary(power.integrityRecovery, true)}</em>` : ""}
+                    <strong class="${power.modifier === 0 ? "beyond-roll-power-dice-empty" : ""}" title="Extra dice">${power.modifier < 0 ? "-" : "+"}${Math.abs(power.modifier)}d</strong>
+                </span>
+            </label>
+            <input type="hidden" name="selectedPower_${index}" value="${power.activeByDefault ? "1" : "0"}">
+        `;
+
+    const renderPowerOptionRows = options => {
+        const categories = [
+            {key:"power", label:"Powers"},
+            {key:"advantage", label:"Advantages"},
+            {key:"disadvantage", label:"Disadvantages"},
+            {key:"equipment", label:"Equipment"}
+        ];
+        const groups = categories.map(category => ({
+            ...category,
+            options:options
+                .map((power, index) => ({power, index}))
+                .filter(entry => entry.power.category === category.key)
+        })).filter(group => group.options.length > 0);
+
+        return groups.length
+            ? groups.map(group => `
+                <section class="beyond-roll-power-group" data-power-category="${group.key}">
+                    <h3>${group.label}</h3>
+                    ${group.options.map(({power, index}) => renderPowerOption(power, index)).join("")}
+                </section>
+            `).join("")
+            : `<p class="beyond-roll-no-powers">No applicable modifiers for this roll.</p>`;
+    };
+
+    const powerOptionsHTML = hasPowerCandidates
+        ? `
+            <details class="beyond-roll-powers">
+                <summary>
+                    <strong>Applicable Powers, Advantages &amp; Disadvantages</strong>
+                    <small data-selected-power-count>${powerOptions.filter(power => power.activeByDefault).length} selected</small>
+                </summary>
+                <div class="beyond-roll-power-options" data-power-options-list>
+                    ${renderPowerOptionRows(powerOptions)}
+                </div>
+            </details>
+        `
+        : "";
+
+    const powerModifierSummaryHTML = hasPowerCandidates
+        ? `
+            <div class="beyond-roll-pool-part beyond-roll-power-modifier">
+                <label>Extra Dice</label>
+                <output class="beyond-roll-number" data-selected-power-modifier>+0</output>
+            </div>
+            <div class="beyond-roll-pool-part beyond-roll-power-success-modifier">
+                <label>Automatic Successes</label>
+                <output class="beyond-roll-number" data-selected-power-automatic-successes>+0</output>
+            </div>
+        `
+        : "";
+
+    const mythicRollScopeHTML = mythicAuthorityCheckAvailable
+        ? `
+            <label class="mythic-roll-scope">
+                Does this roll fall within your Pathway Authority or Concept?
+                <select name="mythicRollScope">
+                    <option value="none">No</option>
+                    <option value="authority">Yes, within an Authority</option>
+                    <option value="concept">Yes, within my Concept</option>
+                </select>
+            </label>
+        `
+        : "";
+
+
+    /* ============================================
+       8. ROLL CONFIGURATION DIALOG
+    ============================================ */
+
+    let formData;
+
+    try {
+        if (silentRoll) {
+            formData = {
+                basePool:String(currentBasePool),
+                abilityValue:String(initialAbilityValue ?? ""),
+                attributeValue:String(currentAttributeValue ?? ""),
+                selectedAttribute:String(selectedAttributeOption?.value ?? ""),
+                sheetBonus:String(currentSheetBonus),
+                situational:String(initialSituational),
+                situationalDifficulty:String(initialSituationalDifficulty),
+                spiritualitySpent:"0",
+                determinationDeclared:String(silentDeterminationSpend),
+                difficultyChoice:initialDifficultyChoice,
+                mythicRollScope:String(silentMythicRollScope)
+            };
+        } else {
+        formData = await foundry.applications.api.DialogV2.input({
+            classes: ["beyond-roll-dialog", ...dialogClasses],
+
+            window: {
+                title: label
+            },
+
+            position: {
+                width: 700
+            },
+
+            rejectClose: false,
+
+            content: `
+                <div class="beyond-roll-content">
+
+                    ${extraDialogContent}
+                    ${mythicRollScopeHTML}
+                    <div data-roll-effects-container>${getApplicableRollEffects(initialEffectAttribute)}</div>
+                    ${attributeSelectorHTML}
+
+                    <div class="beyond-roll-pool-equation ${isAbilityRoll ? "ability-roll" : ""}">
+                        <section class="beyond-roll-pool-group beyond-roll-base-group">
+                            <h3>Base</h3>
+                            <div class="beyond-roll-base-components">
+                                ${isAbilityRoll ? `
+                                    <div class="beyond-roll-pool-part beyond-roll-base beyond-roll-ability">
+                                        <label>Ability</label>
+                                        <output class="beyond-roll-number">${initialAbilityValue}</output>
+                                        ${showUntrained ? `<span class="beyond-roll-untrained">Untrained</span>` : ""}
+                                        <input type="hidden" name="abilityValue" value="${initialAbilityValue}">
+                                        <input type="hidden" name="basePool" value="${currentBasePool}">
+                                    </div>
+                                    <span class="beyond-roll-operator">+</span>
+                                    <div class="beyond-roll-pool-part beyond-roll-attribute">
+                                        <label>Attribute</label>
+                                        <output class="beyond-roll-number">${currentAttributeValue}</output>
+                                        <input type="hidden" name="attributeValue" value="${currentAttributeValue}">
+                                    </div>
+                                ` : `
+                                    <div class="beyond-roll-pool-part beyond-roll-base">
+                                        <label>${foundry.utils.escapeHTML(baseLabel)}</label>
+                                        <output class="beyond-roll-number">${currentBasePool}</output>
+                                        <input type="hidden" name="basePool" value="${currentBasePool}">
+                                    </div>
+                                `}
+                            </div>
+                        </section>
+
+                        <span class="beyond-roll-operator beyond-roll-group-operator">+</span>
+
+                        <section class="beyond-roll-pool-group beyond-roll-modifiers-group">
+                            <h3>Modifiers</h3>
+                            <div class="beyond-roll-modifier-components">
+                                <div class="beyond-roll-pool-part beyond-roll-bonus">
+                                    <label>${foundry.utils.escapeHTML(isAbilityRoll ? "Ability Bonus" : bonusLabel)}</label>
+                                    <div class="beyond-roll-modifier-value">
+                                        <span data-sheet-bonus-sign>${currentSheetBonus < 0 ? "−" : "+"}</span>
+                                        <output class="beyond-roll-number">${Math.abs(currentSheetBonus)}</output>
+                                    </div>
+                                    <input type="hidden" name="sheetBonus" value="${currentSheetBonus}">
+                                </div>
+
+                                ${powerModifierSummaryHTML}
+
+                                <div class="beyond-roll-pool-part beyond-roll-situational">
+                                    <label>Situational${reposeSkillBonusActive ? " · Eating +1" : ""}</label>
+                                    <div class="beyond-roll-modifier-value">
+                                        <span data-situational-sign>${initialSituational < 0 ? "−" : "+"}</span>
+                                        <input type="text" class="beyond-situational-input" value="${Math.abs(initialSituational)}" inputmode="numeric" autocomplete="off" aria-label="Situational modifier">
+                                    </div>
+                                    <input type="hidden" name="situational" value="${initialSituational}">
+                                </div>
+                            </div>
+                        </section>
+
+                        <span class="beyond-roll-operator beyond-roll-group-operator">=</span>
+
+                        <section class="beyond-roll-pool-group beyond-roll-total-group">
+                            <h3>Total</h3>
+                            <output class="beyond-roll-number" data-total-pool>${initialTotal}</output>
+                        </section>
+                    </div>
+
+                    ${powerOptionsHTML}
+                    <!-- OPTIONAL RESOURCE SPENDS -->
+
+                    <div class="beyond-roll-resource-spends" style="${allowSpiritualitySpending || allowFixedSpiritualityCostToggle || actor ? "" : "display:none"}">
+                        <h3 class="beyond-roll-resource-heading">Resource Spending</h3>
+
+                        ${allowFixedSpiritualityCostToggle && configuredSpiritualityCost > 0 ? `
+                            <div class="beyond-roll-resource-spend beyond-roll-optional-power-cost">
+                                <label>
+                                    <input type="checkbox" name="payFixedSpiritualityCost" data-power-cost-toggle ${spiritualityCost > 0 ? "checked" : ""} ${configuredSpiritualityCost > currentSpirituality ? "disabled" : ""}>
+                                    Pay Power cost (${configuredSpiritualityCost} Spirituality)
+                                </label>
+                                <small>Uncheck this to use the Power without paying its Spirituality cost.</small>
+                            </div>
+                        ` : ""}
+
+                        ${configuredSpiritualityCost > 0 ? `
+                            <p class="beyond-roll-fixed-spirituality-cost" data-power-cost-note>${spiritualityCost > 0 ? `Power cost: ${spiritualityCost} Spirituality.` : "Power cost skipped."} Remaining available to spend for dice: ${spiritualityAvailable}.</p>
+                        ` : ""}
+
+                        ${allowSpiritualitySpending ? `
+                        <!-- Spirituality Spent -->
+
+                        <div class="beyond-roll-resource-spend">
+                            <label>Spirituality Spent</label>
+
+                            <div class="beyond-roll-resource-stepper">
+                                <button
+                                    type="button"
+                                    data-resource-spend="spiritualitySpent"
+                                    data-delta="-1"
+                                    disabled
+                                >−</button>
+
+                                <output data-resource-value="spiritualitySpent">0</output>
+
+                                <button
+                                    type="button"
+                                    data-resource-spend="spiritualitySpent"
+                                    data-delta="1"
+                                    ${spiritualityAvailable === 0 ? "disabled" : ""}
+                                >+</button>
+                            </div>
+
+                            <input type="hidden" name="spiritualitySpent" value="0">
+                            <small data-spirituality-available-note>Available to spend for dice: ${spiritualityAvailable}</small>
+                        </div>
+                        ` : ""}
+
+                        <!-- Determination Declared -->
+
+                        <div class="beyond-roll-resource-spend">
+                            <label>Determination Declared</label>
+
+                            <div class="beyond-roll-resource-stepper">
+                                <button
+                                    type="button"
+                                    data-resource-spend="determinationDeclared"
+                                    data-delta="-1"
+                                    disabled
+                                >−</button>
+
+                                <output data-resource-value="determinationDeclared">0</output>
+
+                                <button
+                                    type="button"
+                                    data-resource-spend="determinationDeclared"
+                                    data-delta="1"
+                                    ${determinationAvailable === 0 ? "disabled" : ""}
+                                >+</button>
+                            </div>
+
+                            <input type="hidden" name="determinationDeclared" value="0">
+                            <small>Available: ${determinationAvailable}</small>
+                        </div>
+
+                    </div>
+
+
+                    ${hideDifficultyControl ? "" : `
+                    <fieldset class="beyond-roll-difficulty">
+                        <legend>Difficulty</legend>
+                        <section class="beyond-roll-base-difficulty">
+                            <h3>Base Difficulty</h3>
+                            <div class="beyond-difficulty-options" style="--difficulty-count:${selectableDifficulties.length}">
+                                ${selectableDifficulties.map(value => `
+                                    <label class="beyond-difficulty-option">
+                                        <input type="radio" name="difficultyChoice" value="${value}" ${initialDifficultyChoice === String(value) ? "checked" : ""} ${allowDifficultyEdit ? "" : "disabled"}>
+                                        <span>${value}</span>
+                                    </label>
+                                `).join("")}
+                            </div>
+                        </section>
+
+                        <div class="beyond-roll-difficulty-result">
+                            <section class="beyond-roll-pool-group beyond-roll-modifiers-group">
+                                <h3>Modifiers</h3>
+                                <div class="beyond-roll-modifier-components">
+                                    ${rollDifficultyPenalty ? `
+                                    <div class="beyond-roll-pool-part">
+                                        <label>Penalty</label>
+                                        <output class="beyond-roll-number" data-roll-difficulty-penalty>${rollDifficultyPenalty < 0 ? "-" : "+"}${Math.abs(rollDifficultyPenalty)}</output>
+                                    </div>
+                                    ` : ""}
+                                    <div class="beyond-roll-pool-part beyond-roll-difficulty-situational">
+                                        <label>Situational Difficulty</label>
+                                        <div class="beyond-roll-modifier-value">
+                                            <span data-difficulty-situational-sign>${initialSituationalDifficulty < 0 ? "−" : "+"}</span>
+                                            <input type="text" class="beyond-situational-difficulty-input" value="${Math.abs(initialSituationalDifficulty)}" inputmode="numeric" autocomplete="off" aria-label="Situational difficulty adjustment">
+                                        </div>
+                                        <input type="hidden" name="situationalDifficulty" value="${initialSituationalDifficulty}">
+                                    </div>
+                                    <div class="beyond-roll-pool-part">
+                                        <label>Total Difficulty Reduction</label>
+                                        <output class="beyond-roll-number" data-selected-power-difficulty-reduction>-0</output>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <span class="beyond-roll-operator beyond-roll-difficulty-equals">=</span>
+
+                            <section class="beyond-roll-pool-group beyond-roll-total-group">
+                                <h3>Final Difficulty</h3>
+                                <output class="beyond-roll-number" data-total-difficulty>${initialDifficulty}</output>
+                            </section>
+                        </div>
+                        <p class="beyond-roll-difficulty-help">Final difficulty stays between ${difficultyFloor} and ${difficultyCeiling}. Combined difficulty reductions are capped at -${MAXIMUM_TOTAL_DIFFICULTY_REDUCTION}.</p>
+                    </fieldset>
+                    `}
+
+                </div>
+            `,
+
+
+            /* ============================================
+               9. DIALOG INTERACTION
+            ============================================ */
+
+            render: (event, dialog) => {
+                const root = dialog.element;
+                const effectsContainer = root.querySelector("[data-roll-effects-container]");
+                const bindRollEffectsDisclosure = () => {
+                    root.querySelector("[data-active-roll-effects]")?.addEventListener("toggle", toggleEvent => {
+                        activeRollEffectsExpanded = toggleEvent.currentTarget.open;
+                    });
+                };
+                const refreshActiveRollEffects = () => {
+                    if (!effectsContainer) return;
+                    const currentDetails = effectsContainer.querySelector("[data-active-roll-effects]");
+                    if (currentDetails) activeRollEffectsExpanded = currentDetails.open;
+                    effectsContainer.innerHTML = getApplicableRollEffects(selectedAttributeOption?.value ?? attributeKey);
+                    bindRollEffectsDisclosure();
+                };
+                bindRollEffectsDisclosure();
+
+
+                // Dice Pool Elements
+
+                const attributeSelect = root.querySelector("#beyond-attribute-select");
+
+                const baseDisplay = root.querySelector(
+                    ".beyond-roll-base .beyond-roll-number"
+                );
+
+                const bonusDisplay = root.querySelector(
+                    ".beyond-roll-bonus .beyond-roll-number"
+                );
+
+                const baseHidden = root.querySelector('input[name="basePool"]');
+
+                const attributeDisplay = root.querySelector(
+                    ".beyond-roll-attribute .beyond-roll-number"
+                );
+
+                const attributeHidden = root.querySelector(
+                    'input[name="attributeValue"]'
+                );
+
+                const bonusHidden = root.querySelector('input[name="sheetBonus"]');
+                const bonusSign = root.querySelector("[data-sheet-bonus-sign]");
+                const situationalInput = root.querySelector(".beyond-situational-input");
+                const situationalHidden = root.querySelector('input[name="situational"]');
+                const situationalSign = root.querySelector("[data-situational-sign]");
+                const situationalDifficultyInput = root.querySelector(".beyond-situational-difficulty-input");
+                const situationalDifficultyHidden = root.querySelector('input[name="situationalDifficulty"]');
+                const situationalDifficultySign = root.querySelector("[data-difficulty-situational-sign]");
+                const totalDisplay = root.querySelector("[data-total-pool]");
+                const powerModifierOutput = root.querySelector("[data-selected-power-modifier]");
+                const powerAutomaticSuccessesOutput = root.querySelector("[data-selected-power-automatic-successes]");
+                const powerDifficultyReductionOutput = root.querySelector("[data-selected-power-difficulty-reduction]");
+                const difficultyTotalOutput = root.querySelector("[data-total-difficulty]") ??
+                    root.querySelector("[data-stability-difficulty]");
+                const powerOptionsContainer = root.querySelector("[data-power-options-list]");
+                const selectedPowerCountOutput = root.querySelector("[data-selected-power-count]");
+                let selectedPowerModifier = 0;
+                let selectedPowerDifficultyReduction = 0;
+                let selectedPowerAutomaticSuccesses = 0;
+
+
+                // Current resource spending selections.
+
+                const resourceSpendValues = {
+                    spiritualitySpent: 0,
+                    determinationDeclared: 0
+                };
+
+                const resourceSpendLimits = {
+                    spiritualitySpent: spiritualityAvailable,
+                    determinationDeclared: determinationAvailable
+                };
+
+
+                // Update the total dice pool.
+
+                const updateTotal = () => {
+                    if (situationalHidden.value === "") {
+                        totalDisplay.textContent = "—";
+                        return;
+                    }
+
+                    const modifier = Number(situationalHidden.value) || 0;
+
+                    totalDisplay.textContent = calculateTotal(
+                        currentBasePool,
+                        currentAttributeValue,
+                        currentSheetBonus,
+                        modifier,
+                        resourceSpendValues.spiritualitySpent,
+                        selectedPowerModifier
+                    );
+                };
+
+                const powerCostToggle = root.querySelector("[data-power-cost-toggle]");
+                powerCostToggle?.addEventListener("change", () => {
+                    spiritualityCost = powerCostToggle.checked ? configuredSpiritualityCost : 0;
+                    spiritualityAvailable = allowSpiritualitySpending
+                        ? Math.max(0, currentSpirituality - spiritualityCost)
+                        : 0;
+                    resourceSpendLimits.spiritualitySpent = spiritualityAvailable;
+                    resourceSpendValues.spiritualitySpent = Math.min(
+                        resourceSpendValues.spiritualitySpent,
+                        spiritualityAvailable
+                    );
+
+                    const spendHidden = root.querySelector('input[name="spiritualitySpent"]');
+                    const spendOutput = root.querySelector('[data-resource-value="spiritualitySpent"]');
+                    if (spendHidden) spendHidden.value = String(resourceSpendValues.spiritualitySpent);
+                    if (spendOutput) spendOutput.textContent = String(resourceSpendValues.spiritualitySpent);
+                    root.querySelectorAll('[data-resource-spend="spiritualitySpent"]').forEach(control => {
+                        const delta = Number(control.dataset.delta);
+                        control.disabled = delta < 0
+                            ? resourceSpendValues.spiritualitySpent <= 0
+                            : resourceSpendValues.spiritualitySpent >= spiritualityAvailable;
+                    });
+
+                    const note = root.querySelector("[data-power-cost-note]");
+                    if (note) {
+                        note.textContent = `${spiritualityCost > 0
+                            ? `Power cost: ${spiritualityCost} Spirituality.`
+                            : "Power cost skipped."} Remaining available to spend for dice: ${spiritualityAvailable}.`;
+                    }
+                    const availableNote = root.querySelector("[data-spirituality-available-note]");
+                    if (availableNote) availableNote.textContent = `Available to spend for dice: ${spiritualityAvailable}`;
+                    updateTotal();
+                });
+
+                const getCurrentFormValues = () => {
+                    const values = {};
+                    root.querySelectorAll("input[name], select[name], textarea[name]").forEach(input => {
+                        if ((input.type === "radio" || input.type === "checkbox") && !input.checked) return;
+                        values[input.name] = input.value;
+                    });
+                    return values;
+                };
+
+                const updateDifficultyTotal = () => {
+                    if (!difficultyTotalOutput) return;
+
+                    const formValues = getCurrentFormValues();
+                    const situationalDifficultyRaw = String(formValues.situationalDifficulty ?? initialSituationalDifficulty);
+                    const situationalDifficultyValue = Number(situationalDifficultyRaw);
+                    if (situationalDifficultyRaw === "" || !Number.isInteger(situationalDifficultyValue) || Math.abs(situationalDifficultyValue) > 10) {
+                        difficultyTotalOutput.textContent = "—";
+                        return;
+                    }
+                    const selectedChoice = root.querySelector('input[name="difficultyChoice"]:checked')?.value;
+                    let baseDifficulty;
+                    try {
+                        baseDifficulty = typeof difficultyResolver === "function"
+                            ? Number(difficultyResolver(formValues))
+                            : !allowDifficultyEdit
+                                ? initialBaseDifficulty
+                                : Number(selectedChoice);
+                    } catch (error) {
+                        console.error("Beyond | Could not preview roll difficulty:", error);
+                        baseDifficulty = Number.NaN;
+                    }
+                    if (!Number.isInteger(baseDifficulty) || baseDifficulty < difficultyFloor || baseDifficulty > difficultyCeiling) {
+                        difficultyTotalOutput.textContent = "—";
+                        return;
+                    }
+
+                    try {
+                        const result = resolveFinalDifficulty(baseDifficulty, formValues, selectedPowerDifficultyReduction);
+                        difficultyTotalOutput.textContent = String(result.difficulty);
+                        if (powerDifficultyReductionOutput) powerDifficultyReductionOutput.textContent = `-${result.appliedReduction}`;
+                    } catch (error) {
+                        console.error("Beyond | Could not preview roll difficulty reductions:", error);
+                        difficultyTotalOutput.textContent = "—";
+                    }
+                };
+
+                root.querySelectorAll('input[name="difficultyChoice"]').forEach(input => {
+                    input.addEventListener("change", updateDifficultyTotal);
+                });
+                const updateSelectedPowerModifier = () => {
+                    const selectedCheckboxes = [...root.querySelectorAll("[data-power-checkbox]:checked")];
+                    selectedPowerIds = new Set(
+                        selectedCheckboxes
+                            .map(checkbox => powerOptions[Number(checkbox.dataset.powerCheckbox)]?.id)
+                            .filter(Boolean)
+                    );
+                    selectedPowerModifier = selectedCheckboxes
+                        .reduce((total, selected) => total + Number(selected.dataset.powerModifier || 0), 0);
+                    selectedPowerDifficultyReduction = selectedCheckboxes
+                        .reduce((total, selected) => total + Number(selected.dataset.powerDifficultyReduction || 0), 0);
+                    selectedPowerAutomaticSuccesses = selectedCheckboxes
+                        .reduce((total, selected) => total + Number(selected.dataset.powerAutomaticSuccesses || 0), 0);
+                    if (selectedPowerCountOutput) {
+                        selectedPowerCountOutput.textContent = `${selectedCheckboxes.length} selected`;
+                    }
+                    if (powerDifficultyReductionOutput) powerDifficultyReductionOutput.textContent = `-${selectedPowerDifficultyReduction}`;
+                    if (powerAutomaticSuccessesOutput) powerAutomaticSuccessesOutput.textContent = `+${selectedPowerAutomaticSuccesses}`;
+                    updateDifficultyTotal();
+
+                    if (powerModifierOutput) {
+                        powerModifierOutput.textContent = `${selectedPowerModifier < 0 ? "−" : "+"}${Math.abs(selectedPowerModifier)}`;
+                    }
+                };
+
+                const bindPowerCheckboxes = () => {
+                    root.querySelectorAll("[data-power-checkbox]").forEach(checkbox => {
+                        checkbox.addEventListener("change", () => {
+                            const index = checkbox.dataset.powerCheckbox;
+                            const hidden = root.querySelector(`input[name="selectedPower_${index}"]`);
+                            if (hidden) hidden.value = checkbox.checked ? "1" : "0";
+                            updateSelectedPowerModifier();
+                            refreshActiveRollEffects();
+                            updateTotal();
+                        });
+                    });
+                };
+
+                const refreshPowerOptions = selectedKey => {
+                    if (!powerOptionsContainer) return;
+
+                    const previousSelections = new Map(
+                        [...root.querySelectorAll("[data-power-checkbox]")]
+                            .map(checkbox => [
+                                powerOptions[Number(checkbox.dataset.powerCheckbox)]?.id,
+                                checkbox.checked
+                            ])
+                            .filter(([id]) => id)
+                    );
+
+                    powerOptions = getPowerOptionsForAttribute(selectedKey);
+                    powerOptionsContainer.innerHTML = renderPowerOptionRows(powerOptions);
+
+                    powerOptions.forEach((power, index) => {
+                        if (!previousSelections.has(power.id)) return;
+                        const checkbox = powerOptionsContainer.querySelector(`[data-power-checkbox="${index}"]`);
+                        const hidden = powerOptionsContainer.querySelector(`input[name="selectedPower_${index}"]`);
+                        const checked = previousSelections.get(power.id) === true;
+                        if (checkbox) checkbox.checked = checked;
+                        if (hidden) hidden.value = checked ? "1" : "0";
+                    });
+
+                    bindPowerCheckboxes();
+                    updateSelectedPowerModifier();
+                    updateTotal();
+                };
+
+                bindPowerCheckboxes();
+                updateSelectedPowerModifier();
+                updateTotal();
+
+
+                /* ============================================
+                   RESOURCE SPENDING CONTROLS
+                ============================================ */
+
+                root.querySelectorAll("[data-resource-spend]").forEach(button => {
+                    button.addEventListener("click", () => {
+                        const resource = button.dataset.resourceSpend;
+                        const delta = Number(button.dataset.delta);
+                        const limit = resourceSpendLimits[resource];
+
+                        if (!Number.isInteger(delta) || !Number.isFinite(limit)) return;
+
+                        resourceSpendValues[resource] = Math.min(
+                            limit,
+                            Math.max(0, resourceSpendValues[resource] + delta)
+                        );
+
+                        const value = resourceSpendValues[resource];
+
+                        const hidden = root.querySelector(
+                            `input[name="${resource}"]`
+                        );
+
+                        const output = root.querySelector(
+                            `[data-resource-value="${resource}"]`
+                        );
+
+                        if (hidden) hidden.value = String(value);
+                        if (output) output.textContent = String(value);
+
+                        root.querySelectorAll(
+                            `[data-resource-spend="${resource}"]`
+                        ).forEach(control => {
+                            const controlDelta = Number(control.dataset.delta);
+
+                            control.disabled = controlDelta < 0
+                                ? value <= 0
+                                : value >= limit;
+                        });
+
+                        updateTotal();
+                    });
+                });
+
+
+                /* ============================================
+                   ATTRIBUTE SELECTION
+                ============================================ */
+
+                attributeSelect?.addEventListener("change", () => {
+                    const selected = attributeOptions.find(
+                        option => option.value === attributeSelect.value
+                    );
+
+                    if (!selected) return;
+
+                    selectedAttributeOption = selected;
+                    refreshPowerOptions(selected.value);
+                    refreshActiveRollEffects();
+
+                    if (isAbilityRoll) {
+                        currentAttributeValue = selected.attributeValue;
+
+                        attributeDisplay.textContent = currentAttributeValue;
+                        attributeHidden.value = String(currentAttributeValue);
+                    }
+
+                    currentSheetBonus = selected.sheetBonus;
+
+                    if (baseDisplay) {
+                        baseDisplay.textContent = currentBasePool;
+                    }
+
+                    if (baseHidden) {
+                        baseHidden.value = String(currentBasePool);
+                    }
+
+                    bonusDisplay.textContent = String(Math.abs(currentSheetBonus));
+                    bonusHidden.value = String(currentSheetBonus);
+                    bonusSign.textContent = currentSheetBonus < 0 ? "−" : "+";
+
+                    updateTotal();
+                });
+
+
+                /* ============================================
+                   SITUATIONAL MODIFIER
+                ============================================ */
+
+                let modifierSign = initialSituational < 0 ? -1 : 1;
+
+                situationalInput?.addEventListener("input", () => {
+                    const raw = situationalInput.value.trim();
+
+                    // Empty input means zero.
+
+                    if (raw === "") {
+                        modifierSign = 1;
+                        situationalHidden.value = "0";
+                        situationalSign.textContent = "+";
+
+                        updateTotal();
+
+                        situationalInput.setCustomValidity("");
+                        return;
+                    }
+
+                    // Allow typing a sign before the number.
+
+                    if (raw === "-" || raw === "+") {
+                        modifierSign = raw === "-" ? -1 : 1;
+
+                        situationalHidden.value = "";
+                        situationalSign.textContent = raw === "-" ? "−" : "+";
+                        totalDisplay.textContent = "—";
+
+                        situationalInput.setCustomValidity("Enter a whole number.");
+                        return;
+                    }
+
+                    // Only accept signed or unsigned whole numbers.
+
+                    if (!/^[+-]?\d+$/.test(raw)) {
+                        situationalHidden.value = "";
+                        totalDisplay.textContent = "—";
+
+                        situationalInput.setCustomValidity("Enter a whole number.");
+                        return;
+                    }
+
+                    if (raw.startsWith("-")) modifierSign = -1;
+                    else if (raw.startsWith("+")) modifierSign = 1;
+
+                    const magnitude = Math.abs(Number(raw));
+                    const signedValue = magnitude * modifierSign;
+
+                    situationalHidden.value = String(signedValue);
+                    situationalSign.textContent = signedValue < 0 ? "−" : "+";
+
+                    // The operator displays the sign, so show only the magnitude.
+                    situationalInput.value = String(magnitude);
+
+                    updateTotal();
+                    situationalInput.setCustomValidity("");
+                });
+
+                let difficultyModifierSign = initialSituationalDifficulty < 0 ? -1 : 1;
+                situationalDifficultyInput?.addEventListener("input", () => {
+                    const raw = situationalDifficultyInput.value.trim();
+                    if (raw === "") {
+                        difficultyModifierSign = 1;
+                        situationalDifficultyHidden.value = "0";
+                        situationalDifficultySign.textContent = "+";
+                        situationalDifficultyInput.setCustomValidity("");
+                        updateDifficultyTotal();
+                        return;
+                    }
+
+                    if (raw === "-" || raw === "+") {
+                        difficultyModifierSign = raw === "-" ? -1 : 1;
+                        situationalDifficultyHidden.value = "";
+                        situationalDifficultySign.textContent = raw === "-" ? "−" : "+";
+                        situationalDifficultyInput.setCustomValidity("Enter a whole number from -10 to 10.");
+                        updateDifficultyTotal();
+                        return;
+                    }
+
+                    if (!/^[+-]?\d+$/.test(raw)) {
+                        situationalDifficultyHidden.value = "";
+                        situationalDifficultyInput.setCustomValidity("Enter a whole number from -10 to 10.");
+                        updateDifficultyTotal();
+                        return;
+                    }
+
+                    if (raw.startsWith("-")) difficultyModifierSign = -1;
+                    else if (raw.startsWith("+")) difficultyModifierSign = 1;
+                    const magnitude = Math.abs(Number(raw));
+                    if (magnitude > 10) {
+                        situationalDifficultyHidden.value = "";
+                        situationalDifficultyInput.setCustomValidity("Enter a whole number from -10 to 10.");
+                        updateDifficultyTotal();
+                        return;
+                    }
+
+                    const signedValue = magnitude * difficultyModifierSign;
+                    situationalDifficultyHidden.value = String(signedValue);
+                    situationalDifficultySign.textContent = signedValue < 0 ? "−" : "+";
+                    situationalDifficultyInput.value = String(magnitude);
+                    situationalDifficultyInput.setCustomValidity("");
+                    updateDifficultyTotal();
+                });
+
+                updateTotal();
+                onDialogRender?.(event, dialog);
+                root.addEventListener("input", updateDifficultyTotal);
+                root.addEventListener("change", updateDifficultyTotal);
+                updateDifficultyTotal();
+            },
+
+
+            /* ============================================
+               10. DIALOG BUTTON
+            ============================================ */
+
+            ok: {
+                label: "Roll Dice"
+            }
+        });
+        }
+
+    } catch (error) {
+        console.error("Beyond | Roll dialog failed:", error);
+        ui.notifications.error("Could not open the dice roll dialog.");
+        return null;
+    }
+
+
+    // Cancelled dialog.
+
+    if (!formData) return null;
+
+    if (allowFixedSpiritualityCostToggle && configuredSpiritualityCost > 0) {
+        const toggleValue = formData.payFixedSpiritualityCost;
+        const shouldPayPowerCost = toggleValue === true || toggleValue === "true" || toggleValue === "on";
+        spiritualityCost = shouldPayPowerCost ? configuredSpiritualityCost : 0;
+        spiritualityAvailable = allowSpiritualitySpending
+            ? Math.max(0, currentSpirituality - spiritualityCost)
+            : 0;
+    }
+
+
+    /* ============================================
+       11. READ AND VALIDATE FORM DATA
+    ============================================ */
+
+    console.log("Beyond | Roll form submitted:", formData);
+
+    const selectedAttributeKey = hasAttributeSelector
+        ? String(formData.selectedAttribute ?? selectedAttributeOption.value)
+        : null;
+    const mythicRollScope = mythicAuthorityCheckAvailable
+        ? String(formData.mythicRollScope ?? "none")
+        : "none";
+
+    if (!["none", "authority", "concept"].includes(mythicRollScope)) {
+        ui.notifications.warn("Select whether this roll falls within an Authority or Concept.");
+        return null;
+    }
+
+    const submittedAttribute = hasAttributeSelector
+        ? attributeOptions.find(option => option.value === selectedAttributeKey)
+        : null;
+
+    if (hasAttributeSelector && !submittedAttribute) {
+        ui.notifications.warn("Please select a valid Attribute.");
+        return null;
+    }
+
+    const abilityValueValue = isAbilityRoll ? initialAbilityValue : null;
+
+    const attributeValueValue = isAbilityRoll
+        ? submittedAttribute.attributeValue
+        : null;
+
+    const basePoolValue = isAbilityRoll
+        ? abilityValueValue
+        : Number(formData.basePool);
+
+    const sheetBonusValue = isAbilityRoll
+        ? submittedAttribute.sheetBonus
+        : Number(formData.sheetBonus);
+
+    const situationalRaw = String(formData.situational ?? "");
+    const situationalValue = Number(situationalRaw);
+    const situationalDifficultyRaw = String(formData.situationalDifficulty ?? initialSituationalDifficulty);
+    const situationalDifficultyValue = Number(situationalDifficultyRaw);
+
+    const spiritualitySpent = Number(formData.spiritualitySpent ?? 0);
+    const determinationDeclared = Number(formData.determinationDeclared ?? 0);
+
+    const selectedPowerModifiers = powerOptions.filter((power, index) =>
+        String(formData[`selectedPower_${index}`] ?? "0") === "1"
+    );
+    const selectedPowerModifier = selectedPowerModifiers.reduce(
+        (total, power) => total + power.modifier,
+        0
+    );
+    const selectedPowerDifficultyReduction = selectedPowerModifiers.reduce(
+        (total, power) => total + power.difficultyReduction,
+        0
+    );
+    const selectedPowerAutomaticSuccesses = selectedPowerModifiers.reduce(
+        (total, power) => total + power.automaticSuccesses,
+        0
+    );
+
+    const difficultyChoice = String(formData.difficultyChoice ?? "");
+
+
+    // Situational modifier validation.
+
+    if (situationalRaw === "" || !Number.isInteger(situationalValue)) {
+        ui.notifications.warn("Please enter a valid situational modifier.");
+        return null;
+    }
+
+    if (situationalDifficultyRaw === "" || !Number.isInteger(situationalDifficultyValue) || Math.abs(situationalDifficultyValue) > 10) {
+        ui.notifications.warn("Please enter a situational difficulty adjustment from -10 to 10.");
+        return null;
+    }
+
+    let baseTargetDifficulty;
+    let targetDifficulty;
+    let appliedDifficultyReduction = 0;
+    let uncappedDifficultyReduction = 0;
+    try {
+        baseTargetDifficulty = typeof difficultyResolver === "function"
+            ? Number(difficultyResolver(formData))
+            : !allowDifficultyEdit
+                ? initialBaseDifficulty
+                : Number(difficultyChoice);
+        targetDifficulty = Number.isInteger(baseTargetDifficulty) &&
+            baseTargetDifficulty >= difficultyFloor && baseTargetDifficulty <= difficultyCeiling
+            ? (() => {
+                const resolved = resolveFinalDifficulty(baseTargetDifficulty, formData, selectedPowerDifficultyReduction);
+                appliedDifficultyReduction = resolved.appliedReduction;
+                uncappedDifficultyReduction = resolved.uncappedReduction;
+                return resolved.difficulty;
+            })()
+            : Number.NaN;
+    } catch (error) {
+        console.error("Beyond | Could not resolve roll difficulty:", error);
+        targetDifficulty = Number.NaN;
+    }
+
+
+    // Validate all roll and resource values.
+
+    if (
+        !Number.isInteger(basePoolValue) ||
+        basePoolValue < 0 ||
+        basePoolValue > maxPool ||
+
+        (isAbilityRoll && (
+            !Number.isInteger(attributeValueValue) ||
+            attributeValueValue < 0 ||
+            attributeValueValue > maxPool
+        )) ||
+
+        !Number.isInteger(sheetBonusValue) ||
+        !Number.isInteger(situationalDifficultyValue) ||
+        !Number.isInteger(selectedPowerModifier) ||
+        !Number.isInteger(selectedPowerDifficultyReduction) ||
+        !Number.isInteger(selectedPowerAutomaticSuccesses) ||
+
+        !Number.isInteger(spiritualitySpent) ||
+        spiritualitySpent < 0 ||
+        spiritualitySpent > spiritualityAvailable ||
+
+        !Number.isInteger(determinationDeclared) ||
+        determinationDeclared < 0 ||
+        determinationDeclared > determinationAvailable ||
+
+        !Number.isInteger(targetDifficulty) ||
+        targetDifficulty < difficultyFloor ||
+        targetDifficulty > difficultyCeiling
+    ) {
+        console.error("Beyond | Invalid roll data:", {
+            basePoolValue,
+            attributeValueValue,
+            sheetBonusValue,
+            situationalValue,
+            situationalDifficultyValue,
+            spiritualitySpent,
+            determinationDeclared,
+            difficultyChoice,
+            targetDifficulty,
+            selectedAttributeKey
+        });
+
+        ui.notifications.warn("Invalid dice pool, resource spend or difficulty.");
+        return null;
+    }
+
+
+    /* ============================================
+       12. CALCULATE FINAL DICE POOL
+    ============================================ */
+
+    const dicePool = calculateTotal(
+        basePoolValue,
+        isAbilityRoll ? attributeValueValue : 0,
+        sheetBonusValue,
+        situationalValue,
+        spiritualitySpent,
+        selectedPowerModifier,
+        selectedAttributeKey
+    );
+    const mythicAttributeKey = isAbilityRoll ? selectedAttributeKey : attributeKey;
+    const mythicAttributeScore = isAbilityRoll
+        ? attributeValueValue
+        : mythicAttributeKey
+            ? ["physical", "social", "mental"]
+                .map(category => actor?.system?.attributes?.[category]?.[String(mythicAttributeKey).split(".").at(-1)]?.value)
+                .find(value => value !== undefined) ?? 0
+            : 0;
+    const mythicDiceData = mythicAttributeKey
+        ? getMythicDiceForAttribute(actor, mythicAttributeKey, mythicAttributeScore)
+        : {dice:0, explodingDice:0};
+    const mythicSequenceDice = isSequenceRoll ? getMythicSequenceDice(actor) : 0;
+
+
+    // Re-check resources in case they changed while the dialog was open.
+
+    const currentDetermination = Math.max(
+        0,
+        Math.min(
+            Math.trunc(Number(actor?.system?.determination?.determination?.temp) || 0),
+            getAvailableDeterminationMaximum(actor)
+        )
+    );
+
+    if (
+        spiritualityCost + spiritualitySpent > getUsableSpirituality(actor) ||
+        determinationDeclared > currentDetermination
+    ) {
+        ui.notifications.warn(
+            "One or more resources changed while the roll dialog was open. Please roll again."
+        );
+        return null;
+    }
+
+
+    /* ============================================
+       13. ROLL AND CREATE CHAT MESSAGE
+    ============================================ */
+
+    try {
+        const regularDicePool = Math.max(0, dicePool - mythicDiceData.explodingDice);
+        const rollFormula = [
+            regularDicePool > 0 ? `${regularDicePool}d10` : "",
+            mythicDiceData.explodingDice > 0 ? `${mythicDiceData.explodingDice}d10x` : ""
+        ].filter(Boolean).join(" + ") || "0";
+        const roll = new Roll(rollFormula);
+
+        await roll.evaluate();
+
+
+        // Calculate rolled successes and add declared Determination successes.
+
+        const mythicExplodingTermIndex = mythicDiceData.explodingDice > 0
+            ? (regularDicePool > 0 ? 1 : 0)
+            : null;
+        const result = evaluateSuccesses(roll, targetDifficulty, {mythicExplodingTermIndex});
+        let mythicalAutomaticSuccesses = 0;
+        if (mythicRollScope !== "none" && activeMythicSequence === 1) {
+            mythicalAutomaticSuccesses = 1;
+        } else if (mythicRollScope === "authority" && activeMythicSequence === 0) {
+            mythicalAutomaticSuccesses = Math.max(0, (dicePool * 2) - result.successes);
+        } else if (mythicRollScope === "concept" && activeMythicSequence === 0) {
+            mythicalAutomaticSuccesses = Math.max(0, dicePool - result.successes);
+        }
+        const totalSuccesses = result.successes + determinationDeclared + mythicalAutomaticSuccesses + effectMakerBonusSuccesses + selectedPowerAutomaticSuccesses + advantageousSequenceSuccesses;
+
+        const integrityRecoverySources = new Map();
+        for (const power of selectedPowerModifiers) {
+            if (power.integrityRecovery?.enabled !== true) continue;
+            integrityRecoverySources.set(String(power.id ?? power.name), power);
+        }
+        if (integrityRecoverySource?.integrityRecovery?.enabled === true) {
+            integrityRecoverySources.set(String(integrityRecoverySource.id ?? integrityRecoverySource.name), integrityRecoverySource);
+        }
+        const integrityRecoveryResult = actor && integrityRecoverySources.size
+            ? await applyConfiguredIntegrityRecovery(actor, [...integrityRecoverySources.values()])
+            : null;
+
+        if (typeof onRollResolved === "function") {
+            try {
+                onRollResolved({successes:totalSuccesses, difficulty:targetDifficulty});
+            } catch (callbackError) {
+                console.error("Beyond | Could not update state after resolving a roll:", callbackError);
+            }
+        }
+
+        const escapedSuccessDescription = foundry.utils.escapeHTML(String(successDescription ?? "").trim());
+        const escapedPowerDescription = foundry.utils.escapeHTML(String(powerDescription ?? "").trim());
+
+        const formatModifier = value =>
+            `${value < 0 ? "−" : "+"}${Math.abs(value)}`;
+
+
+        const selectedAttributeLabel = submittedAttribute?.label ?? null;
+        const stabilityPoolPenalty = getStabilityPoolPenalty(
+            actor,
+            isAbilityRoll ? selectedAttributeKey : attributeKey
+        );
+        const sequenceStabilityPoolPenalty = isSequenceRoll
+            ? getSequenceStabilityPoolPenalty(actor)
+            : 0;
+
+        const displayBonusLabel = foundry.utils.escapeHTML(
+            isAbilityRoll ? "Ability Bonus" : bonusLabel
+        );
+
+        const displayAttribute = selectedAttributeLabel
+            ? foundry.utils.escapeHTML(selectedAttributeLabel)
+            : null;
+
+
+        /* ============================================
+           CHAT POOL BREAKDOWN
+        ============================================ */
+
+        // Base Pool is displayed on its own row.
+        // Ability rolls show the selected Attribute score separately.
+        // Spirituality adds dice; Determination adds successes, not dice.
+
+        const poolBreakdown = `
+            ${spiritualityCost > 0 ? `
+                <div class="beyond-roll-breakdown-cost">
+                    <div class="beyond-roll-stat">
+                        <span>Power Cost</span>
+                        <strong>-${spiritualityCost} Spirituality</strong>
+                    </div>
+                </div>
+            ` : ""}
+
+            <div class="beyond-roll-breakdown-base">
+                <div class="beyond-roll-stat">
+                    <span>${foundry.utils.escapeHTML(baseLabel)}</span>
+                    <strong>${basePoolValue}</strong>
+                </div>
+                ${isAbilityRoll ? `
+                    <div class="beyond-roll-stat">
+                        <span>${displayAttribute} Score</span>
+                        <strong>${attributeValueValue}</strong>
+                    </div>
+                ` : ""}
+            </div>
+
+            <div class="beyond-roll-breakdown-modifiers ${isAbilityRoll ? "ability-roll-modifiers" : ""}">
+
+                ${mythicDiceData.dice > 0 ? `
+                    <div class="beyond-roll-stat">
+                        <span>Mythic Dice</span>
+                        <strong>+${mythicDiceData.dice}d</strong>
+                    </div>
+                ` : ""}
+
+                ${mythicDiceData.explodingDice > 0 ? `
+                    <div class="beyond-roll-stat">
+                        <span>Mythic Overflow</span>
+                        <strong>${mythicDiceData.explodingDice}d (explode on 10)</strong>
+                    </div>
+                ` : ""}
+
+                ${mythicSequenceDice > 0 ? `
+                    <div class="beyond-roll-stat">
+                        <span>Sequence Dice</span>
+                        <strong>+${mythicSequenceDice}d</strong>
+                    </div>
+                ` : ""}
+
+                ${effectMakerBonusDice > 0 ? `
+                    <div class="beyond-roll-stat">
+                        <span>Effect Bonus Dice</span>
+                        <strong>+${effectMakerBonusDice}d</strong>
+                    </div>
+                ` : ""}
+
+                ${isAbilityRoll ? `
+                    ${sheetBonusValue !== 0 ? `
+                        <div class="beyond-roll-stat">
+                            <span>Ability Bonus</span>
+                            <strong>${formatModifier(sheetBonusValue)}</strong>
+                        </div>
+                    ` : ""}
+                ` : `
+                    ${sheetBonusValue !== 0 ? `
+                        <div class="beyond-roll-stat">
+                            <span>${displayBonusLabel}</span>
+                            <strong>${formatModifier(sheetBonusValue)}</strong>
+                        </div>
+                    ` : ""}
+                `}
+
+                ${stabilityPoolPenalty ? `
+                    <div class="beyond-roll-stat">
+                        <span>Stability</span>
+                        <strong>${formatModifier(stabilityPoolPenalty)}d</strong>
+                    </div>
+                ` : ""}
+
+                ${sequenceStabilityPoolPenalty ? `
+                    <div class="beyond-roll-stat">
+                        <span>Stability (Sequence)</span>
+                        <strong>${formatModifier(sequenceStabilityPoolPenalty)}d</strong>
+                    </div>
+                ` : ""}
+
+                ${rollDifficultyPenalty ? `
+                    <div class="beyond-roll-stat">
+                        <span>${isSequenceRoll ? "Transgressions" : "Transgressions (Loss of Control)"}</span>
+                        <strong>+${rollDifficultyPenalty} difficulty</strong>
+                    </div>
+                ` : ""}
+
+                ${situationalDifficultyValue !== 0 ? `
+                    <div class="beyond-roll-stat">
+                        <span>Situational Difficulty</span>
+                        <strong>${formatModifier(situationalDifficultyValue)} difficulty</strong>
+                    </div>
+                ` : ""}
+
+                ${appliedDifficultyReduction ? `
+                    <div class="beyond-roll-stat">
+                        <span>Total Difficulty Reduction</span>
+                        <strong>-${appliedDifficultyReduction} difficulty</strong>
+                    </div>
+                ` : ""}
+
+                ${effectMakerBonusDifficulty > 0 ? `
+                    <div class="beyond-roll-stat">
+                        <span>Effect Bonus</span>
+                        <strong>Up to -${effectMakerBonusDifficulty} difficulty (included above)</strong>
+                    </div>
+                ` : ""}
+
+                ${uncappedDifficultyReduction > MAXIMUM_TOTAL_DIFFICULTY_REDUCTION ? `
+                    <div class="beyond-roll-stat">
+                        <span>Reduction Limit</span>
+                        <strong>Combined reductions capped at -${MAXIMUM_TOTAL_DIFFICULTY_REDUCTION}</strong>
+                    </div>
+                ` : ""}
+
+                ${spiritualitySpent > 0 ? `
+                    <div class="beyond-roll-stat">
+                        <span>Spirituality Spent</span>
+                        <strong>+${spiritualitySpent}d</strong>
+                    </div>
+                ` : ""}
+
+                ${situationalValue !== 0 ? `
+                    <div class="beyond-roll-stat">
+                        <span>Situational</span>
+                        <strong>${formatModifier(situationalValue)}</strong>
+                    </div>
+                ` : ""}
+
+            </div>
+
+            ${selectedPowerModifiers.length ? `
+                <div class="beyond-roll-breakdown-powers">
+                    ${selectedPowerModifiers.map(power => `
+                        <div class="beyond-roll-stat">
+                            <div class="beyond-roll-power-heading">
+                                <span>${foundry.utils.escapeHTML(power.name)}</span>
+                                ${power.applicabilityDescription ? `<small>Applies when: ${foundry.utils.escapeHTML(power.applicabilityDescription)}</small>` : ""}
+                            </div>
+                            <strong>${[
+                                power.modifier !== 0 ? `${formatModifier(power.modifier)}d` : "",
+                                power.difficultyReduction > 0 ? `-${power.difficultyReduction} difficulty` : "",
+                                power.automaticSuccesses > 0 ? `+${power.automaticSuccesses} success${power.automaticSuccesses === 1 ? "" : "es"}` : ""
+                            ].filter(Boolean).join(" / ")}</strong>
+                        </div>
+                    `).join("")}
+                </div>
+            ` : ""}
+
+            <div class="beyond-roll-breakdown-total">
+                <div class="beyond-roll-stat total">
+                    <span>Total Pool</span>
+                    <strong>${dicePool}d10</strong>
+                </div>
+            </div>
+        `;
+
+
+        /* ============================================
+           CHAT MESSAGE
+        ============================================ */
+
+        const messageData = {
+            flavor: `
+                <div class="beyond-roll-card">
+
+                    <div class="beyond-roll-header">
+                        <h2>${foundry.utils.escapeHTML(label)}</h2>
+
+                        <span class="beyond-roll-difficulty-label">
+                            DIFFICULTY ${targetDifficulty}
+                        </span>
+                    </div>
+
+                    <div class="beyond-roll-pool-breakdown">
+                        ${poolBreakdown}
+                    </div>
+
+                    <div class="beyond-roll-successes">
+                        <span>SUCCESSFUL ROLLS</span>
+                        <strong>${totalSuccesses}</strong>
+                        <span>Successes</span>
+                    </div>
+
+                    ${escapedPowerDescription ? `
+                        <details class="beyond-roll-power-description">
+                            <summary>Ability Description</summary>
+                            <p>${escapedPowerDescription}</p>
+                        </details>
+                    ` : ""}
+
+                    ${escapedSuccessDescription ? `
+                        <div class="beyond-roll-success-description">
+                            <strong>Each success:</strong>
+                            <p>${escapedSuccessDescription}</p>
+                        </div>
+                    ` : ""}
+
+                    <div class="beyond-roll-details">
+
+                        <div>
+                            <span>Regular Successes</span>
+                            <strong>${result.regularSuccesses}</strong>
+                        </div>
+
+                        <div>
+                            <span>Extra Successes from 10s</span>
+                            <strong>+${result.tens}</strong>
+                        </div>
+
+                        ${result.mythicTens > 0 ? `
+                            <div>
+                                <span>Mythic 10s (exploded)</span>
+                                <strong>${result.mythicTens}</strong>
+                            </div>
+                        ` : ""}
+
+                        ${mythicalAutomaticSuccesses > 0 ? `
+                            <div>
+                                <span>Mythical Form Automatic Successes</span>
+                                <strong>+${mythicalAutomaticSuccesses}</strong>
+                            </div>
+                        ` : ""}
+
+                        ${effectMakerBonusSuccesses > 0 ? `
+                            <div>
+                                <span>Effect Bonus Successes</span>
+                                <strong>+${effectMakerBonusSuccesses}</strong>
+                            </div>
+                        ` : ""}
+
+                        ${selectedPowerAutomaticSuccesses > 0 ? `
+                            <div>
+                                <span>Power / Advantage Automatic Successes</span>
+                                <strong>+${selectedPowerAutomaticSuccesses}</strong>
+                            </div>
+                        ` : ""}
+
+                        ${advantageousSequenceSuccesses > 0 ? `
+                            <div>
+                                <span>Advantageous Sequences</span>
+                                <strong>+${advantageousSequenceSuccesses} automatic successes</strong>
+                            </div>
+                        ` : ""}
+
+                        ${integrityRecoveryResult?.message ? `
+                            <div>
+                                <span>Integrity Recovery</span>
+                                <strong>${foundry.utils.escapeHTML(integrityRecoveryResult.message)}</strong>
+                            </div>
+                        ` : ""}
+
+                        ${mythicRollScope !== "none" ? `
+                            <div>
+                                <span>Declared Roll Scope</span>
+                                <strong>${mythicRollScope === "authority" ? "Pathway Authority" : "Concept"}</strong>
+                            </div>
+                        ` : ""}
+
+                        <div>
+                            <span>Cancelled by 1s</span>
+                            <strong>−${result.cancelledSuccesses}</strong>
+                        </div>
+
+                        ${determinationDeclared > 0 ? `
+                            <div>
+                                <span>Determination Declared</span>
+                                <strong>+${determinationDeclared} success${determinationDeclared === 1 ? "" : "es"}</strong>
+                            </div>
+                        ` : ""}
+
+                    </div>
+
+                </div>
+            `
+        };
+
+        if (actor) {
+            messageData.speaker = ChatMessage.getSpeaker({actor});
+        }
+
+
+        /* ============================================
+           POST ROLL TO CHAT
+        ============================================ */
+
+        if (!silentRoll) {
+            console.log("Beyond | Creating roll chat message");
+            await roll.toMessage(messageData);
+            console.log("Beyond | Roll message created successfully");
+        }
+
+        if (actor && (reposeDeterminationBonusActive || reposeSkillBonusActive)) {
+            try {
+                if (reposeDeterminationBonusActive) await actor.unsetFlag("Beyond", "shortRestDeterminationPending");
+                if (reposeSkillBonusActive) await actor.unsetFlag("Beyond", "reposeSkillBonusPending");
+            } catch (flagError) {
+                console.warn("Beyond | Could not clear a used rest benefit:", flagError);
+            }
+        }
+
+        if (actor && (effectMakerBonusDice > 0 || effectMakerBonusDifficulty > 0 || effectMakerBonusSuccesses > 0)) {
+            try {
+                await clearUsedEffectMakerBonuses(actor, pendingEffectMakerBonus);
+            } catch (flagError) {
+                console.warn("Beyond | Could not clear a used Effect Maker bonus:", flagError);
+            }
+        }
+
+
+        /* ============================================
+           14. SPEND RESOURCES AFTER POSTING
+        ============================================ */
+
+        const totalSpiritualityCost = spiritualityCost + spiritualitySpent;
+        if (actor && (totalSpiritualityCost > 0 || determinationDeclared > 0)) {
+            // Read the latest values again to avoid overwriting a change
+            // made while the roll was being posted.
+            const latestSpirituality = Math.max(
+                0,
+                Math.trunc(Number(actor.system.pathway?.spirituality?.value) || 0)
+            );
+
+            const latestDetermination = Math.max(
+                0,
+                Math.trunc(Number(actor.system.determination?.determination?.temp) || 0)
+            );
+
+            if (
+                totalSpiritualityCost > getUsableSpirituality(actor) ||
+                determinationDeclared > latestDetermination
+            ) {
+                console.error("Beyond | Roll posted, but resources changed before spending.");
+                ui.notifications.warn(
+                    "The roll was posted, but the selected resources could not be deducted because their values changed."
+                );
+            } else {
+                const resourceUpdate = {};
+
+                if (totalSpiritualityCost > 0) {
+                    resourceUpdate["system.pathway.spirituality.value"] =
+                        latestSpirituality - totalSpiritualityCost;
+                }
+
+                if (determinationDeclared > 0) {
+                    resourceUpdate["system.determination.determination.temp"] =
+                        latestDetermination - determinationDeclared;
+                }
+
+                try {
+                    await actor.update(resourceUpdate);
+                    if (totalSpiritualityCost > 0) {
+                        try {
+                            await recordMythicalFormSpiritualitySpend(actor, totalSpiritualityCost);
+                        } catch (flagError) {
+                            console.warn("Beyond | The Mythical Form Spirituality lock could not be updated:", flagError);
+                            ui.notifications.warn("Spirituality was spent, but the form's Long Rest recovery lock could not be updated.");
+                        }
+                    }
+                } catch (resourceError) {
+                    console.error(
+                        "Beyond | Roll posted, but resource spending could not be saved:",
+                        resourceError
+                    );
+
+                    ui.notifications.warn(
+                        "The roll was posted, but resource spending could not be saved."
+                    );
+                }
+            }
+        }
+
+
+        /* ============================================
+           15. RETURN RESULTS
+        ============================================ */
+
+        return {
+            roll,
+            basePool: basePoolValue,
+            ability: abilityValueValue,
+            attribute: attributeValueValue,
+            selectedAttribute: selectedAttributeKey,
+            sheetBonus: sheetBonusValue,
+            situational: situationalValue,
+            situationalDifficulty:situationalDifficultyValue,
+            spiritualitySpent,
+            spiritualityCost,
+            determinationDeclared,
+            pool: dicePool,
+            mythicDice:mythicDiceData.dice,
+            mythicExplodingDice:mythicDiceData.explodingDice,
+            sequenceDice:mythicSequenceDice,
+            effectMakerBonusDice,
+            effectMakerBonusDifficulty,
+            effectMakerBonusSuccesses,
+            selectedPowerAutomaticSuccesses,
+            advantageousSequenceSuccesses,
+            mythicalAutomaticSuccesses,
+            mythicRollScope,
+            mythicProficiencyReduction,
+            difficulty: targetDifficulty,
+            stabilityPoolPenalty,
+            sequenceStabilityPoolPenalty,
+            rollDifficultyPenalty,
+            reposeSkillBonus:reposeSkillBonusActive ? 1 : 0,
+            reposeDeterminationBonus:reposeDeterminationBonusActive ? 1 : 0,
+            reposeTraining:trainingIsActive,
+            untrained: showUntrained,
+            ...result,
+            successes: totalSuccesses
+        };
+
+    } catch (error) {
+        console.error("Beyond | Dice rolling failed:", error);
+
+        ui.notifications.error(
+            "Dice roll failed. Check the browser console for details."
+        );
+
+        return null;
+    }
+}

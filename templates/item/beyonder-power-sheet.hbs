@@ -1,0 +1,669 @@
+<form class="beyonder-power-editor" autocomplete="off">
+    <header class="beyonder-power-header">
+        <label>
+            Power Name
+            <input type="text" value="{{item.name}}" data-power-field="name" {{#unless editable}}disabled{{/unless}}>
+        </label>
+
+        <div class="beyonder-power-link-fields">
+            <label>
+                Pathway Name
+                <input type="text" value="{{system.pathwayName}}" data-power-field="pathwayName" placeholder="Must match the Pathway Item name" {{#unless editable}}disabled{{/unless}}>
+            </label>
+
+            <label>
+                Origin Sequence
+                <select data-power-field="sequence" {{#unless editable}}disabled{{/unless}}>
+                    {{#each sequenceOptions as |option|}}
+                        <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>Sequence {{option.value}}</option>
+                    {{/each}}
+                </select>
+            </label>
+        </div>
+    </header>
+
+    <label class="beyonder-power-description">
+        Description
+        <textarea rows="5" data-power-field="description" {{#unless editable}}disabled{{/unless}}>{{system.description}}</textarea>
+    </label>
+
+    <section class="beyonder-power-effects" data-view-state-key="premade-rolls-section">
+        <header class="beyonder-power-version-header">
+            <div>
+                <h3>Premade Rolls</h3>
+                <p>Configure a roll that characters can launch from this Power.</p>
+            </div>
+            <button type="button" class="beyonder-power-add-upgrade" data-add-premade-roll data-premade-roll-version="base" {{#unless editable}}disabled{{/unless}}>
+                <span aria-hidden="true">+</span> Add Roll
+            </button>
+        </header>
+
+        {{#if preMadeRolls.length}}
+            <div class="beyonder-power-premade-roll-list">
+                {{#each preMadeRolls as |roll|}}
+                    <section class="beyonder-power-premade-roll">
+                        <header>
+                            <strong>{{#if roll.name}}{{roll.name}}{{else}}{{roll.poolSummary}}{{/if}}</strong>
+                            <button type="button" class="beyonder-power-remove-upgrade" data-remove-premade-roll="{{roll.index}}" data-premade-roll-version="base" {{#unless @root.editable}}disabled{{/unless}}>Remove Roll</button>
+                        </header>
+
+                        <label>
+                            Roll Name (optional)
+                            <input type="text" maxlength="100" value="{{roll.name}}" data-premade-roll-index="{{roll.index}}" data-premade-roll-version="base" data-premade-roll-field="name" {{#unless @root.editable}}disabled{{/unless}}>
+                        </label>
+
+                        <div class="beyonder-power-premade-roll-settings">
+                            <label>
+                                Base Pool
+                                <select data-premade-roll-index="{{roll.index}}" data-premade-roll-version="base" data-premade-roll-field="poolType" {{#unless @root.editable}}disabled{{/unless}}>
+                                    {{#each roll.poolTypeOptions as |option|}}
+                                        <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+
+                            {{#if roll.hasAttributePool}}
+                            <label>
+                                Attribute
+                                <select data-premade-roll-index="{{roll.index}}" data-premade-roll-version="base" data-premade-roll-field="attribute" {{#unless @root.editable}}disabled{{/unless}}>
+                                    {{#each roll.attributeOptions as |option|}}
+                                        <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+                            {{/if}}
+
+                            {{#if roll.isAbilityPool}}
+                            <label>
+                                Ability
+                                <select data-premade-roll-index="{{roll.index}}" data-premade-roll-version="base" data-premade-roll-field="ability" {{#unless @root.editable}}disabled{{/unless}}>
+                                    {{#each roll.abilityOptions as |option|}}
+                                        <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+                            {{/if}}
+
+                            <label>
+                                Difficulty
+                                <input type="number" min="3" max="10" step="1" value="{{roll.difficulty}}" data-premade-roll-index="{{roll.index}}" data-premade-roll-version="base" data-premade-roll-field="difficulty" {{#unless @root.editable}}disabled{{/unless}}>
+                            </label>
+                        </div>
+
+                        <label>
+                            What success gives
+                            <textarea rows="2" data-premade-roll-index="{{roll.index}}" data-premade-roll-version="base" data-premade-roll-field="successEffect" {{#unless @root.editable}}disabled{{/unless}}>{{roll.successEffect}}</textarea>
+                        </label>
+                    </section>
+                {{/each}}
+            </div>
+        {{else}}
+            <p class="beyonder-power-no-upgrades">No premade rolls configured.</p>
+        {{/if}}
+
+        <label class="beyonder-power-effect-notes">
+            Additional Effect Notes
+            <textarea rows="3" data-power-field="effectRolls" placeholder="Optional general notes for this Power." {{#unless editable}}disabled{{/unless}}>{{system.effectRolls}}</textarea>
+        </label>
+    </section>
+
+    <section class="beyonder-power-spirituality-cost">
+        <label>
+            Spirituality Cost
+            <input type="number" min="0" max="20" step="1" value="{{system.spiritualityCost}}" data-power-field="spiritualityCost" {{#unless editable}}disabled{{/unless}}>
+        </label>
+        <p>This is the default cost when this Power is used. A premade roll can skip the cost in its roll dialog.</p>
+    </section>
+
+    <section class="beyonder-power-version">
+        <header class="beyonder-power-version-header">
+            <div>
+                <h3>Origin Version · Sequence {{system.sequence}}</h3>
+                <p>Add the modifiers this power uses.</p>
+            </div>
+        </header>
+
+        <div class="modifier-builder-shell">
+        <details class="beyonder-power-modifiers" data-view-state-key="base-modifiers">
+            <summary>Modifiers</summary>
+            <div class="beyonder-power-modifier-sections">
+                {{#if baseModifierSections.abilities}}
+                <details class="beyonder-power-modifier-subsection" data-view-state-key="base-abilities">
+                    <summary>Abilities <button type="button" class="modifier-section-remove" title="Remove Abilities modifier" data-power-modifier-section-action="remove" data-power-modifier-type="abilities" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    {{#if baseAvailableAbilities.length}}
+                        <label class="modifier-target-add">Add Ability
+                            <select data-power-add-modifier-target="ability" data-power-version="base" {{#unless editable}}disabled{{/unless}}>
+                                <option value="">Choose an Ability</option>
+                                {{#each baseAvailableAbilities as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                    {{/if}}
+
+        {{#each baseAbilityGroups as |group|}}
+            <div class="beyonder-power-ability-group">
+                <h4>{{group.label}}</h4>
+                <div class="beyonder-power-ability-grid">
+                    {{#each group.options as |option|}}
+                        <div class="beyonder-power-ability-row {{#if option.selected}}selected{{/if}}">
+                            <label class="beyonder-power-ability-check">
+                                <input type="checkbox" data-power-field="abilityEnabled" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#if option.selected}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                <span class="beyonder-power-ability-checkbox"></span>
+                                <span class="beyonder-power-ability-name">{{option.label}}</span>
+                            </label>
+
+                            {{#if option.selected}}
+                                <div class="beyonder-power-modifier-controls">
+                                    <label class="beyonder-power-ability-modifier">
+                                        <span>Extra Dice</span>
+                                        <input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-power-field="abilityModifier" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                    </label>
+                                    <label class="beyonder-power-ability-difficulty">
+                                        <span>Reduce Difficulty</span>
+                                        <input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-power-field="abilityDifficultyReduction" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                    </label>
+                                    <label class="beyonder-power-ability-successes">
+                                        <span>Automatic Successes</span>
+                                        <input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-power-field="abilityAutomaticSuccesses" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                    </label>
+                                    <label class="beyonder-power-ability-default">
+                                        <input type="checkbox" data-power-field="abilityActiveByDefault" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#if option.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                        <span>Active by default</span>
+                                    </label>
+                                </div>
+                                <label class="beyonder-power-modifier-description">
+                                    <span>Applies when</span>
+                                    <input type="text" maxlength="200" value="{{option.description}}" data-power-field="abilityDescription" data-power-version="base" data-power-ability="{{option.fieldKey}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                </label>
+                            {{/if}}
+                        </div>
+                    {{/each}}
+                </div>
+            </div>
+        {{/each}}
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.attributes}}
+                <details class="beyonder-power-modifier-subsection" data-view-state-key="base-attributes">
+                    <summary>Attributes <button type="button" class="modifier-section-remove" title="Remove Attributes modifier" data-power-modifier-section-action="remove" data-power-modifier-type="attributes" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Selected Attributes can use this power on their own rolls and on Ability rolls that use that Attribute.</p>
+                    {{#if baseAvailableAttributes.length}}
+                        <label class="modifier-target-add">Add Attribute
+                            <select data-power-add-modifier-target="attribute" data-power-version="base" {{#unless editable}}disabled{{/unless}}>
+                                <option value="">Choose an Attribute</option>
+                                {{#each baseAvailableAttributes as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                    {{/if}}
+
+        <div class="beyonder-power-attribute-categories">
+            {{#each baseAttributeGroups as |group|}}
+                <div class="beyonder-power-ability-group">
+                    <h4>{{group.label}}</h4>
+                    <div class="beyonder-power-ability-grid">
+                        {{#each group.options as |option|}}
+                            <div class="beyonder-power-ability-row {{#if option.selected}}selected{{/if}}">
+                                <label class="beyonder-power-ability-check">
+                                    <input type="checkbox" data-power-field="attributeEnabled" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#if option.selected}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span class="beyonder-power-ability-checkbox"></span>
+                                    <span class="beyonder-power-ability-name">{{option.label}}</span>
+                                </label>
+
+                                {{#if option.selected}}
+                                    <div class="beyonder-power-modifier-controls">
+                                        <label class="beyonder-power-ability-modifier">
+                                            <span>Extra Dice</span>
+                                            <input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-power-field="attributeModifier" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                        </label>
+                                        <label class="beyonder-power-ability-difficulty">
+                                            <span>Reduce Difficulty</span>
+                                            <input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-power-field="attributeDifficultyReduction" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                        </label>
+                                        <label class="beyonder-power-ability-successes">
+                                            <span>Automatic Successes</span>
+                                            <input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-power-field="attributeAutomaticSuccesses" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                        </label>
+                                        <label class="beyonder-power-ability-double-dice">
+                                            <input type="checkbox" data-power-field="attributeDoubleDice" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#if option.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                            <span>Double the Dice</span>
+                                        </label>
+                                        <label class="beyonder-power-ability-default">
+                                            <input type="checkbox" data-power-field="attributeActiveByDefault" data-power-version="base" data-power-ability="{{option.fieldKey}}" {{#if option.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                            <span>Active by default</span>
+                                        </label>
+                                    </div>
+                                    <label class="beyonder-power-modifier-description">
+                                        <span>Applies when</span>
+                                        <input type="text" maxlength="200" value="{{option.description}}" data-power-field="attributeDescription" data-power-version="base" data-power-ability="{{option.fieldKey}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                    </label>
+                                {{/if}}
+                            </div>
+                        {{/each}}
+                    </div>
+                </div>
+            {{/each}}
+        </div>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.integrityRecovery}}
+                <div class="beyonder-power-integrity-recovery">
+                    <header><strong>Integrity Recovery</strong><button type="button" class="modifier-section-remove" title="Remove Integrity Recovery modifier" data-power-modifier-section-action="remove" data-power-modifier-type="integrityRecovery" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></header>
+                    <label class="integrity-recovery-enabled">
+                        <input type="checkbox" data-power-field="integrityRecoveryEnabled" data-power-version="base" {{#if system.integrityRecovery.enabled}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                        <span>Integrity Recovery</span>
+                    </label>
+                    <div class="integrity-recovery-levels">
+                        <label>Bashing<input type="number" min="0" max="100" step="1" value="{{baseIntegrityRecovery.bashing}}" placeholder="Choose when used" aria-label="Bashing Integrity recovered" data-power-field="integrityRecoveryBashing" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Lethal<input type="number" min="0" max="100" step="1" value="{{baseIntegrityRecovery.lethal}}" placeholder="Choose when used" aria-label="Lethal Integrity recovered" data-power-field="integrityRecoveryLethal" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Aggravated<input type="number" min="0" max="100" step="1" value="{{baseIntegrityRecovery.aggravated}}" placeholder="Choose when used" aria-label="Aggravated Integrity recovered" data-power-field="integrityRecoveryAggravated" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                </div>
+                {{/if}}
+                {{#if baseModifierSections.endOfRoundCard}}
+                <section class="beyonder-power-end-of-round-card">
+                    <header><strong>End of Round Card</strong><button type="button" class="modifier-section-remove" title="Remove End of Round Card modifier" data-power-modifier-section-action="remove" data-power-modifier-type="endOfRoundCard" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></header>
+                    <label>Reminder content
+                        <textarea rows="3" maxlength="2000" data-power-field="endOfRoundCard" data-power-version="base" placeholder="Text to post at the end of each combat round." {{#unless editable}}disabled{{/unless}}>{{system.endOfRoundCard}}</textarea>
+                    </label>
+                </section>
+                {{/if}}
+                {{#if baseModifierSections.damageImmunities}}
+                <details class="beyonder-power-modifier-subsection damage-immunity-settings" data-view-state-key="base-damage-immunities">
+                    <summary>Damage Immunities <button type="button" class="modifier-section-remove" title="Remove Damage Immunities modifier" data-power-modifier-section-action="remove" data-power-modifier-type="damageImmunities" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Add one or more rules for each incoming damage type. The target chooses which rules apply when damage is received.</p>
+                    <div class="damage-immunity-types">
+                        {{#each baseDamageImmunities as |immunity|}}
+                            <section class="damage-immunity-type">
+                                <header>
+                                    <h4>{{immunity.label}}</h4>
+                                    <button type="button" data-power-damage-immunity-action="add" data-power-damage-type="{{immunity.value}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>+</button>
+                                </header>
+                                {{#if immunity.rules.length}}
+                                    <div class="damage-immunity-rule-list">
+                                        {{#each immunity.rules as |rule|}}
+                                            <div class="damage-immunity-rule">
+                                                <div class="damage-immunity-fields">
+                                                    <label>Effect
+                                                        <select data-power-field="damageImmunityEffect" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>
+                                                            {{#each rule.effectOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                                        </select>
+                                                    </label>
+                                                    {{#if rule.isReduce}}
+                                                        <label>Levels reduced
+                                                            <input type="number" min="1" max="100" step="1" value="{{rule.amount}}" data-power-field="damageImmunityAmount" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>
+                                                        </label>
+                                                    {{/if}}
+                                                    {{#if rule.isChange}}
+                                                        <label>Change to
+                                                            <select data-power-field="damageImmunityChangeTo" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>
+                                                                {{#each rule.damageTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                                            </select>
+                                                        </label>
+                                                    {{/if}}
+                                                    <label class="beyonder-power-modifier-description">Applies when
+                                                        <input type="text" maxlength="200" value="{{rule.description}}" data-power-field="damageImmunityDescription" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    </label>
+                                                </div>
+                                                <button type="button" class="damage-immunity-remove" data-power-damage-immunity-action="remove" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                            </div>
+                                        {{/each}}
+                                    </div>
+                                {{else}}
+                                    <p class="damage-immunity-empty">No rules configured.</p>
+                                {{/if}}
+                            </section>
+                        {{/each}}
+                    </div>
+                </details>
+                {{/if}}
+            </div>
+        </details>
+        {{#if baseAvailableModifierTypes.length}}
+        <details class="modifier-add-menu">
+            <summary aria-label="Add modifier type" title="Add modifier type">+</summary>
+            <div class="modifier-add-menu-options">
+                {{#each baseAvailableModifierTypes as |type|}}<button type="button" data-power-modifier-section-action="add" data-power-modifier-type="{{type.value}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{type.label}}</button>{{/each}}
+            </div>
+        </details>
+        {{/if}}
+        </div>
+    </section>
+
+    <section class="beyonder-power-upgrades">
+        <header class="beyonder-power-version-header">
+            <div>
+                <h3>Higher Sequence Variations</h3>
+                <p>Add a later version when this power or its modifiers improve.</p>
+            </div>
+
+            <button type="button" class="beyonder-power-add-upgrade" data-add-power-upgrade {{#unless editable}}disabled{{/unless}}>
+                <span aria-hidden="true">+</span> Add Variation
+            </button>
+        </header>
+
+        {{#if upgrades.length}}
+            <div class="beyonder-power-upgrade-list">
+                {{#each upgrades as |upgrade|}}
+                    <details class="beyonder-power-upgrade" data-view-state-key="upgrade-{{upgrade.index}}">
+                        <summary>
+                            <span>Sequence {{upgrade.sequence}} Variation</span>
+                            <span class="beyonder-power-upgrade-summary-action">Configure</span>
+                        </summary>
+
+                        <div class="beyonder-power-upgrade-content">
+                            <div class="beyonder-power-upgrade-controls">
+                                <label>
+                                    Unlock at
+                                    <select data-power-field="upgradeSequence" data-upgrade-index="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                        {{#each upgrade.sequenceOptions as |option|}}
+                                            <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>Sequence {{option.value}}</option>
+                                        {{/each}}
+                                    </select>
+                                </label>
+
+                                <button type="button" class="beyonder-power-remove-upgrade" data-remove-power-upgrade="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                    Remove Variation
+                                </button>
+                            </div>
+
+                            <p>This variation starts as a copy of the previous version. Update its description, Spirituality cost, premade rolls, abilities or attributes as needed.</p>
+
+                            <label class="beyonder-power-upgrade-description">
+                                Sequence {{upgrade.sequence}} Description
+                                <textarea rows="3" maxlength="2000" data-power-field="upgradeDescription" data-upgrade-index="{{upgrade.index}}" placeholder="Describe how this Power changes at this Sequence." {{#unless @root.editable}}disabled{{/unless}}>{{upgrade.description}}</textarea>
+                            </label>
+
+                            <label class="beyonder-power-upgrade-cost-modifier">
+                                Spirituality Cost Modifier
+                                <input type="number" min="-20" max="20" step="1" value="{{upgrade.spiritualityCostModifier}}" data-power-field="upgradeSpiritualityCostModifier" data-upgrade-index="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                            </label>
+                            <p class="beyonder-power-upgrade-cost-note">Added to the origin cost for this version. Negative values lower the cost; the final cost cannot be below 0.</p>
+
+                            <section class="beyonder-power-effects beyonder-power-upgrade-rolls" data-view-state-key="upgrade-{{upgrade.index}}-premade-rolls">
+                                <header class="beyonder-power-version-header">
+                                    <div>
+                                        <h3>Premade Rolls</h3>
+                                        <p>Change inherited rolls or add rolls for this variation.</p>
+                                    </div>
+                                    <button type="button" class="beyonder-power-add-upgrade" data-add-premade-roll data-premade-roll-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                        <span aria-hidden="true">+</span> Add Roll
+                                    </button>
+                                </header>
+
+                                {{#if upgrade.preMadeRolls.length}}
+                                    <div class="beyonder-power-premade-roll-list">
+                                        {{#each upgrade.preMadeRolls as |roll|}}
+                                            <section class="beyonder-power-premade-roll">
+                                                <header>
+                                                    <strong>{{#if roll.name}}{{roll.name}}{{else}}{{roll.poolSummary}}{{/if}}</strong>
+                                                    <button type="button" class="beyonder-power-remove-upgrade" data-remove-premade-roll="{{roll.index}}" data-premade-roll-version="{{roll.versionKey}}" {{#unless @root.editable}}disabled{{/unless}}>Remove Roll</button>
+                                                </header>
+
+                                                <label>
+                                                    Roll Name (optional)
+                                                    <input type="text" maxlength="100" value="{{roll.name}}" data-premade-roll-index="{{roll.index}}" data-premade-roll-version="{{roll.versionKey}}" data-premade-roll-field="name" {{#unless @root.editable}}disabled{{/unless}}>
+                                                </label>
+
+                                                <div class="beyonder-power-premade-roll-settings">
+                                                    <label>
+                                                        Base Pool
+                                                        <select data-premade-roll-index="{{roll.index}}" data-premade-roll-version="{{roll.versionKey}}" data-premade-roll-field="poolType" {{#unless @root.editable}}disabled{{/unless}}>
+                                                            {{#each roll.poolTypeOptions as |option|}}
+                                                                <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                                            {{/each}}
+                                                        </select>
+                                                    </label>
+
+                                                    {{#if roll.hasAttributePool}}
+                                                        <label>
+                                                            Attribute
+                                                            <select data-premade-roll-index="{{roll.index}}" data-premade-roll-version="{{roll.versionKey}}" data-premade-roll-field="attribute" {{#unless @root.editable}}disabled{{/unless}}>
+                                                                {{#each roll.attributeOptions as |option|}}
+                                                                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                                                {{/each}}
+                                                            </select>
+                                                        </label>
+                                                    {{/if}}
+
+                                                    {{#if roll.isAbilityPool}}
+                                                        <label>
+                                                            Ability
+                                                            <select data-premade-roll-index="{{roll.index}}" data-premade-roll-version="{{roll.versionKey}}" data-premade-roll-field="ability" {{#unless @root.editable}}disabled{{/unless}}>
+                                                                {{#each roll.abilityOptions as |option|}}
+                                                                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                                                {{/each}}
+                                                            </select>
+                                                        </label>
+                                                    {{/if}}
+
+                                                    <label>
+                                                        Difficulty
+                                                        <input type="number" min="3" max="10" step="1" value="{{roll.difficulty}}" data-premade-roll-index="{{roll.index}}" data-premade-roll-version="{{roll.versionKey}}" data-premade-roll-field="difficulty" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    </label>
+                                                </div>
+
+                                                <label>
+                                                    What success gives
+                                                    <textarea rows="2" data-premade-roll-index="{{roll.index}}" data-premade-roll-version="{{roll.versionKey}}" data-premade-roll-field="successEffect" {{#unless @root.editable}}disabled{{/unless}}>{{roll.successEffect}}</textarea>
+                                                </label>
+                                            </section>
+                                        {{/each}}
+                                    </div>
+                                {{else}}
+                                    <p class="beyonder-power-no-upgrades">No premade rolls configured for this variation.</p>
+                                {{/if}}
+                            </section>
+
+                            <div class="modifier-builder-shell">
+                            <details class="beyonder-power-modifiers" data-view-state-key="upgrade-{{upgrade.index}}-modifiers">
+                                <summary>Modifiers</summary>
+                                <div class="beyonder-power-modifier-sections">
+                                    {{#if upgrade.modifierSections.abilities}}
+                                    <details class="beyonder-power-modifier-subsection" data-view-state-key="upgrade-{{upgrade.index}}-abilities">
+                                        <summary>Abilities <button type="button" class="modifier-section-remove" title="Remove Abilities modifier" data-power-modifier-section-action="remove" data-power-modifier-type="abilities" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        {{#if upgrade.availableAbilities.length}}
+                                            <label class="modifier-target-add">Add Ability
+                                                <select data-power-add-modifier-target="ability" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    <option value="">Choose an Ability</option>
+                                                    {{#each upgrade.availableAbilities as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                                                </select>
+                                            </label>
+                                        {{/if}}
+
+                            {{#each upgrade.abilityGroups as |group|}}
+                                <div class="beyonder-power-ability-group">
+                                    <h4>{{group.label}}</h4>
+                                    <div class="beyonder-power-ability-grid">
+                                        {{#each group.options as |option|}}
+                                            <div class="beyonder-power-ability-row {{#if option.selected}}selected{{/if}}">
+                                                <label class="beyonder-power-ability-check">
+                                                    <input type="checkbox" data-power-field="abilityEnabled" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#if option.selected}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                    <span class="beyonder-power-ability-checkbox"></span>
+                                                    <span class="beyonder-power-ability-name">{{option.label}}</span>
+                                                </label>
+
+                                                {{#if option.selected}}
+                                                    <div class="beyonder-power-modifier-controls">
+                                                        <label class="beyonder-power-ability-modifier">
+                                                            <span>Extra Dice</span>
+                                                            <input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-power-field="abilityModifier" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                        </label>
+                                                        <label class="beyonder-power-ability-difficulty">
+                                                            <span>Reduce Difficulty</span>
+                                                            <input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-power-field="abilityDifficultyReduction" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                        </label>
+                                                            <label class="beyonder-power-ability-successes">
+                                                                <span>Automatic Successes</span>
+                                                                <input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-power-field="abilityAutomaticSuccesses" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                            </label>
+                                                            <label class="beyonder-power-ability-default">
+                                                                <input type="checkbox" data-power-field="abilityActiveByDefault" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#if option.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                                <span>Active by default</span>
+                                                            </label>
+                                                    </div>
+                                                    <label class="beyonder-power-modifier-description">
+                                                        <span>Applies when</span>
+                                                        <input type="text" maxlength="200" value="{{option.description}}" data-power-field="abilityDescription" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    </label>
+                                                {{/if}}
+                                            </div>
+                                        {{/each}}
+                                    </div>
+                                </div>
+                            {{/each}}
+
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.attributes}}
+                                    <details class="beyonder-power-modifier-subsection" data-view-state-key="upgrade-{{upgrade.index}}-attributes">
+                                        <summary>Attributes <button type="button" class="modifier-section-remove" title="Remove Attributes modifier" data-power-modifier-section-action="remove" data-power-modifier-type="attributes" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>These Attributes apply to standalone Attribute rolls and Ability rolls using the selected Attribute.</p>
+                                        {{#if upgrade.availableAttributes.length}}
+                                            <label class="modifier-target-add">Add Attribute
+                                                <select data-power-add-modifier-target="attribute" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                    <option value="">Choose an Attribute</option>
+                                                    {{#each upgrade.availableAttributes as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                                                </select>
+                                            </label>
+                                        {{/if}}
+
+                            <div class="beyonder-power-attribute-categories">
+                                {{#each upgrade.attributeGroups as |group|}}
+                                    <div class="beyonder-power-ability-group">
+                                        <h4>{{group.label}}</h4>
+                                        <div class="beyonder-power-ability-grid">
+                                            {{#each group.options as |option|}}
+                                                <div class="beyonder-power-ability-row {{#if option.selected}}selected{{/if}}">
+                                                    <label class="beyonder-power-ability-check">
+                                                        <input type="checkbox" data-power-field="attributeEnabled" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#if option.selected}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                        <span class="beyonder-power-ability-checkbox"></span>
+                                                        <span class="beyonder-power-ability-name">{{option.label}}</span>
+                                                    </label>
+
+                                                    {{#if option.selected}}
+                                                        <div class="beyonder-power-modifier-controls">
+                                                            <label class="beyonder-power-ability-modifier">
+                                                                <span>Extra Dice</span>
+                                                                <input type="number" min="-100" max="100" step="1" value="{{option.modifier}}" data-power-field="attributeModifier" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                            </label>
+                                                            <label class="beyonder-power-ability-difficulty">
+                                                                <span>Reduce Difficulty</span>
+                                                                <input type="number" min="0" max="9" step="1" value="{{option.difficultyReduction}}" data-power-field="attributeDifficultyReduction" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                            </label>
+                                                            <label class="beyonder-power-ability-successes">
+                                                                <span>Automatic Successes</span>
+                                                                <input type="number" min="0" max="100" step="1" value="{{option.automaticSuccesses}}" data-power-field="attributeAutomaticSuccesses" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                            </label>
+                                                            <label class="beyonder-power-ability-double-dice">
+                                                                <input type="checkbox" data-power-field="attributeDoubleDice" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#if option.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                                <span>Double the Dice</span>
+                                                            </label>
+                                                            <label class="beyonder-power-ability-default">
+                                                                <input type="checkbox" data-power-field="attributeActiveByDefault" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" {{#if option.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                                <span>Active by default</span>
+                                                            </label>
+                                                        </div>
+                                                        <label class="beyonder-power-modifier-description">
+                                                            <span>Applies when</span>
+                                                            <input type="text" maxlength="200" value="{{option.description}}" data-power-field="attributeDescription" data-power-version="{{option.versionKey}}" data-power-ability="{{option.fieldKey}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                                        </label>
+                                                    {{/if}}
+                                                </div>
+                                            {{/each}}
+                                        </div>
+                                    </div>
+                                {{/each}}
+                            </div>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.integrityRecovery}}
+                                    <div class="beyonder-power-integrity-recovery">
+                                        <header><strong>Integrity Recovery</strong><button type="button" class="modifier-section-remove" title="Remove Integrity Recovery modifier" data-power-modifier-section-action="remove" data-power-modifier-type="integrityRecovery" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                                        <label class="integrity-recovery-enabled">
+                                            <input type="checkbox" data-power-field="integrityRecoveryEnabled" data-power-version="{{upgrade.index}}" {{#if upgrade.integrityRecovery.enabled}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                            <span>Integrity Recovery</span>
+                                        </label>
+                                        <div class="integrity-recovery-levels">
+                                            <label>Bashing<input type="number" min="0" max="100" step="1" value="{{upgrade.integrityRecovery.bashing}}" placeholder="Choose when used" aria-label="Bashing Integrity recovered" data-power-field="integrityRecoveryBashing" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Lethal<input type="number" min="0" max="100" step="1" value="{{upgrade.integrityRecovery.lethal}}" placeholder="Choose when used" aria-label="Lethal Integrity recovered" data-power-field="integrityRecoveryLethal" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Aggravated<input type="number" min="0" max="100" step="1" value="{{upgrade.integrityRecovery.aggravated}}" placeholder="Choose when used" aria-label="Aggravated Integrity recovered" data-power-field="integrityRecoveryAggravated" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    </div>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.endOfRoundCard}}
+                                    <section class="beyonder-power-end-of-round-card">
+                                        <header><strong>End of Round Card</strong><button type="button" class="modifier-section-remove" title="Remove End of Round Card modifier" data-power-modifier-section-action="remove" data-power-modifier-type="endOfRoundCard" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                                        <label>Reminder content
+                                            <textarea rows="3" maxlength="2000" data-power-field="endOfRoundCard" data-power-version="{{upgrade.index}}" placeholder="Text to post at the end of each combat round." {{#unless @root.editable}}disabled{{/unless}}>{{upgrade.endOfRoundCard}}</textarea>
+                                        </label>
+                                    </section>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.damageImmunities}}
+                                    <details class="beyonder-power-modifier-subsection damage-immunity-settings" data-view-state-key="upgrade-{{upgrade.index}}-damage-immunities">
+                                        <summary>Damage Immunities <button type="button" class="modifier-section-remove" title="Remove Damage Immunities modifier" data-power-modifier-section-action="remove" data-power-modifier-type="damageImmunities" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>Add one or more rules for each incoming damage type. The target chooses which rules apply when damage is received.</p>
+                                        <div class="damage-immunity-types">
+                                            {{#each upgrade.damageImmunities as |immunity|}}
+                                                <section class="damage-immunity-type">
+                                                    <header>
+                                                        <h4>{{immunity.label}}</h4>
+                                                        <button type="button" data-power-damage-immunity-action="add" data-power-damage-type="{{immunity.value}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>+</button>
+                                                    </header>
+                                                    {{#if immunity.rules.length}}
+                                                        <div class="damage-immunity-rule-list">
+                                                            {{#each immunity.rules as |rule|}}
+                                                                <div class="damage-immunity-rule">
+                                                                    <div class="damage-immunity-fields">
+                                                                        <label>Effect
+                                                                            <select data-power-field="damageImmunityEffect" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                                                {{#each rule.effectOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                                                            </select>
+                                                                        </label>
+                                                                        {{#if rule.isReduce}}
+                                                                            <label>Levels reduced
+                                                                                <input type="number" min="1" max="100" step="1" value="{{rule.amount}}" data-power-field="damageImmunityAmount" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                                            </label>
+                                                                        {{/if}}
+                                                                        {{#if rule.isChange}}
+                                                                            <label>Change to
+                                                                                <select data-power-field="damageImmunityChangeTo" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>
+                                                                                    {{#each rule.damageTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                                                                </select>
+                                                                            </label>
+                                                                        {{/if}}
+                                                                        <label class="beyonder-power-modifier-description">Applies when
+                                                                            <input type="text" maxlength="200" value="{{rule.description}}" data-power-field="damageImmunityDescription" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{upgrade.index}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}>
+                                                                        </label>
+                                                                    </div>
+                                                                    <button type="button" class="damage-immunity-remove" data-power-damage-immunity-action="remove" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                                                </div>
+                                                            {{/each}}
+                                                        </div>
+                                                    {{else}}
+                                                        <p class="damage-immunity-empty">No rules configured.</p>
+                                                    {{/if}}
+                                                </section>
+                                            {{/each}}
+                                        </div>
+                                    </details>
+                                    {{/if}}
+                                </div>
+                            </details>
+                            {{#if upgrade.availableModifierTypes.length}}
+                            <details class="modifier-add-menu">
+                                <summary aria-label="Add modifier type" title="Add modifier type">+</summary>
+                                <div class="modifier-add-menu-options">
+                                    {{#each upgrade.availableModifierTypes as |type|}}<button type="button" data-power-modifier-section-action="add" data-power-modifier-type="{{type.value}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>{{type.label}}</button>{{/each}}
+                                </div>
+                            </details>
+                            {{/if}}
+                            </div>
+                        </div>
+                    </details>
+                {{/each}}
+            </div>
+        {{else}}
+            <p class="beyonder-power-no-upgrades">No higher-sequence variations configured.</p>
+        {{/if}}
+    </section>
+
+</form>
