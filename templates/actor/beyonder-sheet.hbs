@@ -369,32 +369,7 @@
             <div class="integrity">
                 <h2>Integrity</h2>
 
-                <div class="integrity-status-layout">
-                    <aside class="condition-panel physical-condition-panel">
-                        <h3>Physical</h3>
-                        <div class="sheet-condition-list">
-                            {{#each physicalConditions as |condition|}}
-                                <label class="sheet-condition" title="{{condition.description}}">
-                                    <input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
-                                    <span>{{condition.name}}</span>
-                                </label>
-                            {{/each}}
-                            <div class="exhaustion-condition" title="{{exhaustionDescription}}">
-                                <label class="sheet-condition">
-                                    <input type="checkbox" data-exhaustion-toggle {{#if exhaustionLevel}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
-                                    <span>Exhausted</span>
-                                </label>
-                                {{#if exhaustionLevel}}
-                                    <div class="exhaustion-dots" aria-label="Exhaustion level {{exhaustionLevel}}">
-                                        {{#each exhaustionDots as |dot|}}
-                                            <button type="button" class="exhaustion-dot {{#if dot.active}}active{{/if}}" data-exhaustion-level="{{dot.value}}" title="Exhaustion {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>
-                                        {{/each}}
-                                    </div>
-                                {{/if}}
-                            </div>
-                        </div>
-                    </aside>
-                    <div class="integrity-track">
+                <div class="integrity-track">
 
                 {{#if mythicalIntegrity}}
                     <section class="mythical-integrity">
@@ -430,38 +405,53 @@
                             <span class="condition-marker normal {{#if integrityConditions.bruised}}active{{/if}}"></span>
                             <span class="condition-points">4</span>
                             <span class="condition-name">Bruised</span>
-                            <span class="condition-penalty">−1d physical</span>
+                            <span class="condition-penalty">{{integrityConditions.bruisedPenalty}}</span>
                         </div>
 
                         <div class="integrity-condition">
                             <span class="condition-marker normal {{#if integrityConditions.wounded}}active{{/if}}"></span>
                             <span class="condition-points">3</span>
                             <span class="condition-name">Wounded</span>
-                            <span class="condition-penalty">−2d physical</span>
+                            <span class="condition-penalty">{{integrityConditions.woundedPenalty}}</span>
                         </div>
 
                         <div class="integrity-condition">
                             <span class="condition-marker severe {{#if integrityConditions.badlyWounded}}active{{/if}}"></span>
                             <span class="condition-points">2</span>
                             <span class="condition-name">Badly Wounded</span>
-                            <span class="condition-penalty">−3d, no running</span>
+                            <span class="condition-penalty">{{integrityConditions.badlyWoundedPenalty}}</span>
                         </div>
 
                         <div class="integrity-condition">
                             <span class="condition-marker severe {{#if integrityConditions.crippled}}active{{/if}}"></span>
                             <span class="condition-points">1</span>
                             <span class="condition-name">Crippled</span>
-                            <span class="condition-penalty">−5d, 1 action</span>
+                            <span class="condition-penalty">{{integrityConditions.crippledPenalty}}</span>
                         </div>
 
                         <div class="integrity-condition">
-                            <span class="condition-marker severe {{#if integrityConditions.incapacitated}}active{{/if}}"></span>
+                            <span class="condition-marker severe {{#if integrityConditions.zeroIntegrity}}active{{/if}}"></span>
                             <span class="condition-points">0</span>
-                            <span class="condition-name">Incapacitated</span>
-                            <span class="condition-penalty">unconscious</span>
+                            <span class="condition-name">{{#if integrityConditions.onTheBrink}}On the Brink{{else}}{{#if integrityConditions.awaitingConsciousnessRoll}}Stay Conscious Roll{{else}}Incapacitated{{/if}}{{/if}}</span>
+                            <span class="condition-penalty">{{#if integrityConditions.onTheBrink}}conscious; Crippled restrictions{{else}}{{#if integrityConditions.awaitingConsciousnessRoll}}roll required{{else}}unconscious{{/if}}{{/if}}</span>
                         </div>
 
                     </div>
+                    {{#if integrityConsciousness.visible}}
+                        <div class="integrity-consciousness-control">
+                            <span>Stay conscious · Difficulty {{integrityConsciousness.difficulty}} · {{integrityConsciousness.successfulRollsLabel}}</span>
+                            <button type="button" data-stay-conscious-roll {{#if integrityConsciousness.disabled}}disabled{{/if}}>Roll Stamina + Survival</button>
+                        </div>
+                    {{/if}}
+                    {{#if integritySuppression.visible}}
+                        <div class="integrity-suppression-control">
+                            <span>Wound penalty: {{integritySuppression.currentPenaltyLabel}}</span>
+                            <button type="button" data-suppress-wound-pain {{#if integritySuppression.disabled}}disabled{{/if}}>
+                                {{#if integritySuppression.used}}Wound Pain Roll Used This Scene{{else}}Suppress Wound Pain (Free Action){{/if}}
+                            </button>
+                            {{#unless integritySuppression.used}}<small>Roll maximum Determination at difficulty {{integritySuppression.difficulty}}.{{#if integritySuppression.disabled}} Available on your turn.{{/if}}</small>{{/unless}}
+                        </div>
+                    {{/if}}
                 </div>
                 <section class="integrity-adjustment-controls" aria-label="Integrity damage and healing">
                     {{#each integrityDamageControls as |control|}}
@@ -476,18 +466,6 @@
                         </div>
                     {{/each}}
                 </section>
-                    </div>
-                    <aside class="condition-panel mental-condition-panel">
-                        <h3>Mental</h3>
-                        <div class="sheet-condition-list">
-                            {{#each mentalConditions as |condition|}}
-                                <label class="sheet-condition" title="{{condition.description}}">
-                                    <input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
-                                    <span>{{condition.name}}</span>
-                                </label>
-                            {{/each}}
-                        </div>
-                    </aside>
                 </div>
                 <section class="lasting-effects">
                     <div class="lasting-effects-grid">
@@ -546,6 +524,43 @@
                         </div>
                     </div>
                 </section>
+                <div class="integrity-condition-panels">
+                    <aside class="condition-panel physical-condition-panel">
+                        <h3>Physical</h3>
+                        <div class="sheet-condition-list">
+                            {{#each physicalConditions as |condition|}}
+                                <label class="sheet-condition" title="{{condition.description}}">
+                                    <input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span>{{condition.name}}</span>
+                                </label>
+                            {{/each}}
+                            <div class="exhaustion-condition" title="{{exhaustionDescription}}">
+                                <label class="sheet-condition">
+                                    <input type="checkbox" data-exhaustion-toggle {{#if exhaustionLevel}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                    <span>Exhausted</span>
+                                </label>
+                                {{#if exhaustionLevel}}
+                                    <div class="exhaustion-dots" aria-label="Exhaustion level {{exhaustionLevel}}">
+                                        {{#each exhaustionDots as |dot|}}
+                                            <button type="button" class="exhaustion-dot {{#if dot.active}}active{{/if}}" data-exhaustion-level="{{dot.value}}" title="Exhaustion {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>
+                                        {{/each}}
+                                    </div>
+                                {{/if}}
+                            </div>
+                        </div>
+                    </aside>
+                    <aside class="condition-panel mental-condition-panel">
+                        <h3>Mental</h3>
+                        <div class="sheet-condition-list">
+                            {{#each mentalConditions as |condition|}}
+                                <label class="sheet-condition" title="{{condition.description}}">
+                                    <input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span>{{condition.name}}</span>
+                                </label>
+                            {{/each}}
+                        </div>
+                    </aside>
+                </div>
             </div>
             <div class="spirituality">
                 <h2>Spirituality</h2>
@@ -1460,6 +1475,91 @@
                 </div>
             </section>
             </div>
+            <section class="crafting-section" data-view-state-key="inventory-crafting">
+                <h2>Crafting &amp; Repair</h2>
+                {{#if crafting.active}}
+                    <div class="crafting-active-task">
+                        <header>
+                            <h3>Crafting / Repair: {{crafting.task.itemName}}</h3>
+                            <span>{{crafting.task.categoryLabel}} · {{crafting.task.templateLabel}}</span>
+                        </header>
+                        <div class="crafting-task-summary">
+                            <p><strong>Roll:</strong> {{crafting.task.attributeLabel}} {{crafting.task.attributeValue}} + {{crafting.task.abilityLabel}} {{crafting.task.abilityValue}} · Difficulty {{crafting.task.difficulty}}</p>
+                            <p><strong>Extended progress:</strong> {{crafting.task.successes}} / {{crafting.task.target}} successes</p>
+                            <p><strong>Time:</strong> {{crafting.task.timePerRollLabel}} per roll · {{crafting.task.timeSpentLabel}} spent</p>
+                            {{#if crafting.task.hasSpiritualityTarget}}
+                                <p><strong>Spirituality invested:</strong> {{crafting.task.spiritualityInvested}} / {{crafting.task.spiritualityTarget}}</p>
+                                <p><strong>Uses:</strong> {{crafting.task.uses}}</p>
+                            {{/if}}
+                        </div>
+                        <p class="crafting-task-locked-note">This task's setup is locked until it is completed or a catastrophic failure destroys it.</p>
+                        <div class="crafting-task-actions">
+                            <button type="button" class="crafting-roll-button" data-crafting-roll {{#unless editable}}disabled{{/unless}}>Roll Crafting / Repair</button>
+                            <button type="button" class="crafting-cancel-button" data-crafting-cancel="{{crafting.task.id}}" {{#unless editable}}disabled{{/unless}}>Cancel</button>
+                        </div>
+                    </div>
+                {{else}}
+                    <div class="crafting-setup-fields">
+                        <label>Attribute
+                            <select data-crafting-setup="attribute" {{#unless editable}}disabled{{/unless}}>
+                                {{#each crafting.attributeOptions as |option|}}
+                                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                {{/each}}
+                            </select>
+                        </label>
+                        <label>Ability
+                            <select data-crafting-setup="ability" {{#unless editable}}disabled{{/unless}}>
+                                {{#each crafting.abilityOptions as |option|}}
+                                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                {{/each}}
+                            </select>
+                        </label>
+                        <label class="crafting-item-name">Item Name
+                            <input type="text" maxlength="120" value="{{crafting.setup.itemName}}" data-crafting-setup="itemName" placeholder="Name the item to craft or repair" {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                    </div>
+
+                    <div class="crafting-category-grid">
+                        <section class="crafting-category">
+                            <h3>Regular Items</h3>
+                            <label>Template
+                                <select data-crafting-template="regular" {{#unless editable}}disabled{{/unless}}>
+                                    {{#each crafting.regularTemplates as |template|}}
+                                        <option value="{{template.key}}" {{#if template.selected}}selected{{/if}}>{{template.optionLabel}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+                            <div class="crafting-custom-fields" data-crafting-custom-fields="regular" hidden>
+                                <label>Template Name<input type="text" data-crafting-custom="regular-templateLabel" maxlength="120" value="{{crafting.setup.customRegular.templateLabel}}" placeholder="Custom regular item"></label>
+                                <label>Difficulty<input type="number" data-crafting-custom="regular-difficulty" min="3" max="10" step="1" value="{{crafting.setup.customRegular.difficulty}}"></label>
+                                <label>Target Amount<input type="number" data-crafting-custom="regular-target" min="1" step="1" value="{{crafting.setup.customRegular.target}}"></label>
+                                <label>Time per Roll (hours)<input type="number" data-crafting-custom="regular-timePerRollHours" min="0.01" step="0.01" value="{{crafting.setup.customRegular.timePerRollHours}}"></label>
+                            </div>
+                            <button type="button" data-crafting-start="regular" {{#unless editable}}disabled{{/unless}}>Start Craft / Repair</button>
+                        </section>
+
+                        <section class="crafting-category">
+                            <h3>Mystical Items</h3>
+                            <label>Template
+                                <select data-crafting-template="mystical" {{#unless editable}}disabled{{/unless}}>
+                                    {{#each crafting.mysticalTemplates as |template|}}
+                                        <option value="{{template.key}}" {{#if template.selected}}selected{{/if}}>{{template.optionLabel}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+                            <div class="crafting-custom-fields" data-crafting-custom-fields="mystical" hidden>
+                                <label>Template Name<input type="text" data-crafting-custom="mystical-templateLabel" maxlength="120" value="{{crafting.setup.customMystical.templateLabel}}" placeholder="Custom mystical item"></label>
+                                <label>Difficulty<input type="number" data-crafting-custom="mystical-difficulty" min="3" max="10" step="1" value="{{crafting.setup.customMystical.difficulty}}"></label>
+                                <label>Target Amount<input type="number" data-crafting-custom="mystical-target" min="1" step="1" value="{{crafting.setup.customMystical.target}}"></label>
+                                <label>Time per Roll (hours)<input type="number" data-crafting-custom="mystical-timePerRollHours" min="0.01" step="0.01" value="{{crafting.setup.customMystical.timePerRollHours}}"></label>
+                                <label>Spirituality Target<input type="number" data-crafting-custom="mystical-spiritualityTarget" min="1" step="1" value="{{crafting.setup.customMystical.spiritualityTarget}}"></label>
+                                <label>Uses<input type="text" data-crafting-custom="mystical-uses" maxlength="120" value="{{crafting.setup.customMystical.uses}}" placeholder="For example: 1, 3, or Permanent"></label>
+                            </div>
+                            <button type="button" data-crafting-start="mystical" {{#unless editable}}disabled{{/unless}}>Start Craft / Repair</button>
+                        </section>
+                    </div>
+                {{/if}}
+            </section>
         </div>
         <div class="sheet-page" data-page="journal" hidden></div>
         <div class="sheet-page interlude-page" data-page="interlude" hidden>

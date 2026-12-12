@@ -15,12 +15,19 @@ import {initializeDamageImmunitySocket} from "./modules/actor/damageImmunities.j
 import {initializeInventoryCombatSocket} from "./modules/actor/inventoryCombat.js";
 import {initializeLastingEffectCombatHook} from "./modules/actor/lastingEffects.js";
 import {initializeRoundEndCardHook} from "./modules/actor/roundEndCards.js";
+import {initializeIntegrityConsequences} from "./modules/actor/integrityConsequences.js";
 import {initializeExtendedRollChatActions} from "./modules/rolls/extendedRolls.js";
 
 console.log("Beyond | main.js loaded");
 
 Hooks.once("init", () => {
     console.log("Beyond | Initializing system");
+
+    Hooks.on("preCreateScene", (scene, data) => {
+        if (typeof data?.tokenVision === "boolean") return;
+        if (data && typeof data === "object") data.tokenVision = false;
+        scene.updateSource({tokenVision:false});
+    });
 
     // Keep each Beyonder Power's item image matched to its assigned Pathway.
     Hooks.on("preCreateItem", (item, data) => {
@@ -67,6 +74,7 @@ Hooks.once("init", () => {
         initializeInventoryCombatSocket();
         initializeLastingEffectCombatHook();
         initializeRoundEndCardHook();
+        initializeIntegrityConsequences();
         initializeExtendedRollChatActions();
         if (!game.user.isGM) return;
 

@@ -1,5 +1,7 @@
 import {MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, MYTHICAL_FORM_RECOVERY_FLAG} from "./mythicalCreatureForm.js";
 
+export const INTEGRITY_STATE_FLAG = "integrityState";
+
 export function getStabilityValue(actor) {
     return Math.min(7, Math.max(0, Math.trunc(Number(actor?.system?.determination?.stability?.value) || 0)));
 }
@@ -17,14 +19,30 @@ function getRemainingIntegrity(actor) {
 }
 
 /** Wound penalty shared by the sheet, initiative, weapon rolls and other actions. */
-export function getIntegrityPenalty(actor) {
+export function getIntegrityPenalty(actor, stateOverride = null) {
     const free = getRemainingIntegrity(actor);
     if (free === null) return 0;
-    return free >= 5 ? 0 :
+    const state = stateOverride ?? actor?.getFlag?.("Beyond", INTEGRITY_STATE_FLAG) ?? {};
+    const aggravated = Math.max(0, Math.trunc(Number(actor?.system?.health?.damage?.aggravated) || 0));
+    if (free === 0 && (state.onTheBrink !== true || aggravated > 0)) return 0;
+
+    let penalty = free >= 5 ? 0 :
         free === 4 ? -1 :
         free === 3 ? -2 :
         free === 2 ? -3 :
-        free === 1 ? -5 : 0;
+        free <= 1 ? -5 : 0;
+    if (penalty === 0) return 0;
+
+    const damage = actor?.system?.health?.damage ?? {};
+    const bashing = Math.max(0, Math.trunc(Number(damage.bashing) || 0));
+    const lethal = Math.max(0, Math.trunc(Number(damage.lethal) || 0));
+    const aggravatedDamage = Math.max(0, Math.trunc(Number(damage.aggravated) || 0));
+    if (bashing > 0 && lethal === 0 && aggravated === 0) penalty += 1;
+
+    const magnitude = Math.abs(penalty);
+    const suppressed = Math.max(0, Math.trunc(Number(state.suppressedDice) || 0));
+    const suppressible = Math.max(0, magnitude - aggravatedDamage);
+    return -Math.max(0, magnitude - Math.min(suppressed, suppressible));
 }
 
 function attributeCategory(attributeKey) {
@@ -127,7 +145,11 @@ export function getConditionRollModifiers(actor, {
 export function getConditionActionBlockReason(actor, action = "action") {
     const physical = actor?.system?.conditions?.physical ?? {};
     const mental = actor?.system?.conditions?.mental ?? {};
-    if (getRemainingIntegrity(actor) === 0) return "Incapacitated characters cannot act or react.";
+    const integrityState = actor?.getFlag?.("Beyond", INTEGRITY_STATE_FLAG) ?? {};
+    const hasAggravatedIntegrity = Math.max(0, Math.trunc(Number(actor?.system?.health?.damage?.aggravated) || 0)) > 0;
+    if (integrityState.incapacitated === true || (getRemainingIntegrity(actor) === 0 && (integrityState.onTheBrink !== true || hasAggravatedIntegrity))) {
+        return "Incapacitated characters cannot act or react.";
+    }
     if (physical.petrified === true) return "Petrified characters cannot act or react.";
     if (physical.paralyzed === true) return "Paralyzed characters cannot act or react.";
     if (physical.stunned === true) return "Stunned characters cannot act or react until they act again.";

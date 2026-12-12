@@ -460,7 +460,8 @@ h3 {
 .beyonder-sheet .integrity,
 .beyonder-sheet .beyonder-power-list,
 .beyonder-sheet .wallet-section,
-.beyonder-sheet .load-section {
+.beyonder-sheet .load-section,
+.beyonder-sheet .crafting-section {
     position: relative;
     border: 1px solid #c3a067;
     padding: 10px;
@@ -476,7 +477,8 @@ h3 {
 .beyonder-sheet .integrity h2,
 .beyonder-sheet .beyonder-power-list h2,
 .beyonder-sheet .wallet-section h2,
-.beyonder-sheet .load-section h2 {
+.beyonder-sheet .load-section h2,
+.beyonder-sheet .crafting-section h2 {
     position: relative;
     z-index: 1;
     width: fit-content;
@@ -1059,14 +1061,6 @@ h3 {
     gap:18px;
 }
 
-.beyonder-sheet .integrity-status-layout {
-    display:grid;
-    grid-template-columns:minmax(0, 1fr) max-content minmax(0, 1fr);
-    align-items:stretch;
-    gap:clamp(10px, 2vw, 24px);
-    width:100%;
-}
-
 .beyonder-sheet .integrity-track {
     display:flex;
     flex-direction:column;
@@ -1075,7 +1069,16 @@ h3 {
     min-width:0;
 }
 
+.beyonder-sheet .integrity-condition-panels {
+    display:grid;
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+    align-items:start;
+    gap:clamp(12px, 2vw, 24px);
+    width:100%;
+}
+
 .beyonder-sheet .condition-panel {
+    width:100%;
     min-width:0;
     padding-top:2px;
 }
@@ -1090,30 +1093,33 @@ h3 {
 }
 
 .beyonder-sheet .sheet-condition-list {
-    display:flex;
-    flex-direction:column;
-    align-items:flex-start;
-    gap:5px;
-}
-
-.beyonder-sheet .physical-condition-panel .sheet-condition-list {
     display:grid;
-    grid-template-columns:repeat(2, minmax(0, 1fr));
+    grid-template-rows:repeat(4, auto);
+    grid-auto-flow:column;
+    grid-auto-columns:minmax(0, 1fr);
     align-items:start;
-    column-gap:15px;
+    column-gap:4px;
     row-gap:5px;
+    width:100%;
+    min-width:0;
 }
 
 .beyonder-sheet .sheet-condition {
     display:flex;
     align-items:center;
     gap:7px;
+    min-width:0;
     min-height:20px;
     color:#ece3d3;
     font-family:"BeyondFancy";
     font-size:15px;
     line-height:1.15;
     cursor:pointer;
+}
+
+.beyonder-sheet .sheet-condition span {
+    min-width:0;
+    overflow-wrap:anywhere;
 }
 
 .beyonder-sheet .sheet-condition input[type="checkbox"] {
@@ -1131,7 +1137,6 @@ h3 {
 
 .beyonder-sheet .exhaustion-condition {
     display:flex;
-    grid-column:1 / -1;
     flex-wrap:wrap;
     align-items:center;
     column-gap:8px;
@@ -1265,30 +1270,16 @@ h3 {
 }
 
 @media (max-width: 700px) {
-    .beyonder-sheet .integrity-status-layout {
-        grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);
-        grid-template-areas:
-            "physical mental"
-            "track track";
-        gap:14px;
-    }
-
-    .beyonder-sheet .physical-condition-panel {
-        grid-area:physical;
-    }
-
-    .beyonder-sheet .mental-condition-panel {
-        grid-area:mental;
-    }
-
-    .beyonder-sheet .integrity-track {
-        grid-area:track;
-    }
-
     .beyonder-sheet .lasting-effects-grid {
         grid-template-columns:repeat(2, max-content);
         justify-content:center;
         column-gap:36px;
+    }
+}
+
+@media (max-width: 520px) {
+    .beyonder-sheet .integrity-condition-panels {
+        grid-template-columns:minmax(0, 1fr);
     }
 }
 
@@ -1380,9 +1371,66 @@ h3 {
 
 .beyonder-sheet .integrity-conditions {
     display: flex;
+    flex-direction:column;
+    align-items:center;
     justify-content: center;
+    gap:10px;
     width: 100%;
     margin: 0 auto;
+}
+
+.beyonder-sheet .integrity-suppression-control {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:center;
+    gap:6px 10px;
+    color:#c3a067;
+    font-size:12px;
+}
+
+.beyonder-sheet .integrity-consciousness-control {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:center;
+    gap:6px 10px;
+    color:#c3a067;
+    font-size:12px;
+}
+
+.beyonder-sheet .integrity-consciousness-control button {
+    padding:4px 9px;
+    border:1px solid #c3a067;
+    border-radius:2px;
+    background:#211f27;
+    color:#c3a067;
+    cursor:pointer;
+}
+
+.beyonder-sheet .integrity-consciousness-control button:disabled {
+    opacity:.55;
+    cursor:default;
+}
+
+.beyonder-sheet .integrity-suppression-control button {
+    padding:4px 9px;
+    border:1px solid #c3a067;
+    border-radius:2px;
+    background:#211f27;
+    color:#c3a067;
+    cursor:pointer;
+}
+
+.beyonder-sheet .integrity-suppression-control button:disabled {
+    opacity:.55;
+    cursor:default;
+}
+
+.beyonder-sheet .integrity-suppression-control small {
+    flex-basis:100%;
+    text-align:center;
+    color:#a0896f;
 }
 
 /* Centered Two-Column List */
@@ -8436,6 +8484,192 @@ h3 {
 .inventory-layout > .load-section {
     min-width:0;
     margin:20px 0;
+}
+
+.beyonder-sheet .crafting-section {
+    margin:20px 0;
+}
+
+.crafting-setup-fields {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr)) minmax(180px,1.4fr);
+    gap:9px;
+    margin:0 2px 12px;
+}
+
+.crafting-setup-fields label,
+.crafting-category > label,
+.crafting-custom-fields label {
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    min-width:0;
+    color:#c3a067;
+    font-size:12px;
+}
+
+.crafting-setup-fields input,
+.crafting-setup-fields select,
+.crafting-category select,
+.crafting-custom-fields input {
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    padding:5px 7px;
+    border:1px solid #806c4d;
+    border-radius:2px;
+    background:#211f27;
+    color:#ece3d3;
+}
+
+.crafting-category-grid {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:12px;
+}
+
+.crafting-category {
+    display:flex;
+    flex-direction:column;
+    gap:9px;
+    min-width:0;
+    padding:10px;
+    border:1px solid #594b3a;
+    background:#211f27;
+}
+
+.crafting-category h3 {
+    margin:0;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:19px;
+}
+
+.crafting-custom-fields {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px;
+}
+
+.crafting-custom-fields[hidden] {
+    display:none;
+}
+
+.crafting-category button,
+.crafting-roll-button,
+.crafting-cancel-button {
+    align-self:flex-start;
+    min-height:30px;
+    padding:5px 10px;
+    border:1px solid #c3a067;
+    border-radius:2px;
+    background:#25232c;
+    color:#c3a067;
+    cursor:pointer;
+}
+
+.crafting-task-actions {
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+}
+
+.crafting-category button:hover:not(:disabled),
+.crafting-roll-button:hover:not(:disabled),
+.crafting-cancel-button:hover:not(:disabled) {
+    border-color:#e0bb7f;
+    background:#302b24;
+}
+
+.crafting-category button:disabled,
+.crafting-roll-button:disabled,
+.crafting-cancel-button:disabled {
+    opacity:.5;
+    cursor:default;
+}
+
+.crafting-cancel-button {
+    border-color:#8f5d58;
+    color:#d59b91;
+}
+
+.crafting-active-task {
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    padding:10px;
+    border:1px solid #806c4d;
+    background:#211f27;
+}
+
+.crafting-active-task > header {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:7px;
+}
+
+.crafting-active-task > header h3 {
+    margin:0;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:21px;
+}
+
+.crafting-active-task > header span,
+.crafting-task-locked-note {
+    color:#a0896f;
+    font-size:12px;
+}
+
+.crafting-task-summary {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:5px 12px;
+}
+
+.crafting-task-summary p,
+.crafting-task-locked-note {
+    margin:0;
+}
+
+.crafting-task-summary strong {
+    color:#c3a067;
+}
+
+.crafting-outcome-card {
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+    padding:8px 10px;
+    border:1px solid #806c4d;
+    background:#211f27;
+    color:#ece3d3;
+    font-family:"BeyondBase";
+    font-size:12px;
+}
+
+.crafting-outcome-card h3,
+.crafting-outcome-card p {
+    margin:0;
+}
+
+.crafting-outcome-card h3 {
+    color:#c3a067;
+    font-family:"BeyondFancy";
+}
+
+.crafting-outcome-card.catastrophic h3 {
+    color:#d59b91;
+}
+
+@media (max-width:700px) {
+    .crafting-setup-fields,
+    .crafting-category-grid,
+    .crafting-task-summary {
+        grid-template-columns:1fr;
+    }
 }
 
 .wallet-quick-actions {

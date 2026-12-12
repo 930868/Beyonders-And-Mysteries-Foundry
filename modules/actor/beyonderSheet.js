@@ -40,6 +40,13 @@ import {
 import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
 import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./integrityRecovery.js";
 import {applyDamage, withIntegrityUpdateLock} from "./damageApplication.js";
+import {
+    finishIntegrityScene,
+    getIntegrityState,
+    getStayConsciousRollInfo,
+    rollStayConscious,
+    rollWoundPainSuppression
+} from "./integrityConsequences.js";
 import {resolveIncomingDamage} from "./damageImmunities.js";
 import {reloadWeapon, runWeaponAttack} from "./inventoryCombat.js";
 import {INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
@@ -133,6 +140,40 @@ const WALLET_CURRENCY_PENCE = {
     soli:12,
     pence:1
 };
+
+const INVENTORY_CRAFTING_SETUP_FLAG = "inventoryCraftingSetup";
+const INVENTORY_CRAFTING_TASK_FLAG = "inventoryCraftingTask";
+const EXTENDED_ROLL_HISTORY_FLAG = "extendedRollHistory";
+
+const CRAFTING_TEMPLATES = {
+    regular:[
+        {key:"simple", label:"Simple mundane", examples:"Blades, ordinary ammunition, rope", summary:"Difficulty 4 · Target 3 · 1 hour per roll", difficulty:4, target:3, timePerRollHours:1, timeLabel:"1 hour"},
+        {key:"enhanced", label:"Enhanced mundane", examples:"Balanced weapon, lenses, lock", summary:"Difficulty 6 · Target 6 · 4 hours per roll", difficulty:6, target:6, timePerRollHours:4, timeLabel:"4 hours"},
+        {key:"masterwork", label:"Masterwork or military", examples:"Precision rifle, tailored armor", summary:"Difficulty 8 · Target 12 · 1 day per roll", difficulty:8, target:12, timePerRollHours:24, timeLabel:"1 day"},
+        {key:"custom", label:"Custom template", custom:true}
+    ],
+    mystical:[
+        {key:"talisman", label:"Simple talisman or elixir", summary:"Difficulty 6 · Target 8 · 2 hours per roll · 3 Spirituality · 1 use", difficulty:6, target:8, timePerRollHours:2, timeLabel:"2 hours", spiritualityTarget:3, uses:"1"},
+        {key:"protective", label:"Protective amulet or mystical tool", summary:"Difficulty 6 · Target 12 · 6 hours per roll · 6 Spirituality · 3 uses", difficulty:6, target:12, timePerRollHours:6, timeLabel:"6 hours", spiritualityTarget:6, uses:"3"},
+        {key:"receptacle", label:"Ritual receptacle", summary:"Difficulty 8 · Target 18 · 1 day per roll · 10 Spirituality · Permanent", difficulty:8, target:18, timePerRollHours:24, timeLabel:"1 day", spiritualityTarget:10, uses:"Permanent"},
+        {key:"prototype", label:"Mid-Sequence prototype", summary:"Difficulty 8 · Target 24 · 3 days per roll · 15 Spirituality · 1 use", difficulty:8, target:24, timePerRollHours:72, timeLabel:"3 days", spiritualityTarget:15, uses:"1"},
+        {key:"sealed", label:"Sealing a Characteristic, Grade 3 or 2", summary:"Difficulty 10 · Target 30 · 1 week per roll · 20 Spirituality · Sealed Artifact", difficulty:10, target:30, timePerRollHours:168, timeLabel:"1 week", spiritualityTarget:20, uses:"Creates a Sealed Artifact Item (added later)"},
+        {key:"custom", label:"Custom template", custom:true}
+    ]
+};
+
+function formatCraftingHours(hours) {
+    const value = Math.max(0, Number(hours) || 0);
+    if (value >= 168 && value % 168 === 0) {
+        const weeks = value / 168;
+        return `${weeks} week${weeks === 1 ? "" : "s"}`;
+    }
+    if (value >= 24 && value % 24 === 0) {
+        const days = value / 24;
+        return `${days} day${days === 1 ? "" : "s"}`;
+    }
+    return `${Number.isInteger(value) ? value : value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")} hour${value === 1 ? "" : "s"}`;
+}
 
 const WEEKLY_INCOME_BY_RESOURCES = [
     {amount:0, currency:"pence", pence:0, label:"Nothing"},
@@ -937,6 +978,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
 
         const freeIntegrity = Math.max(0, integrity.max - bashing - lethal - aggravated);
+        const integrityState = getIntegrityState(this.actor);
+        const onTheBrink = integrityState.onTheBrink && freeIntegrity === 0 && aggravated === 0;
+        const awaitingConsciousnessRoll = freeIntegrity === 0 && aggravated === 0 && !onTheBrink && !integrityState.incapacitated;
+        const incapacitated = freeIntegrity === 0 && !onTheBrink && !awaitingConsciousnessRoll;
+        const bashingPainReduction = bashing > 0 && lethal === 0 && aggravated === 0 ? 1 : 0;
+        const integrityPenaltyLabel = (magnitude, suffix = "") => {
+            const base = Math.max(0, magnitude - bashingPainReduction);
+            const suppressible = Math.max(0, base - aggravated);
+            const current = Math.max(0, base - Math.min(integrityState.suppressedDice, suppressible));
+            return `${current ? `−${current}d physical` : "no wound dice"}${suffix ? `, ${suffix}` : ""}`;
+        };
 
         context.integrityConditions = {
             unharmed: freeIntegrity >= 5,
@@ -944,7 +996,32 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             wounded: freeIntegrity === 3,
             badlyWounded: freeIntegrity === 2,
             crippled: freeIntegrity === 1,
-            incapacitated: freeIntegrity === 0
+            incapacitated,
+            awaitingConsciousnessRoll,
+            zeroIntegrity:freeIntegrity === 0,
+            onTheBrink,
+            bruisedPenalty:integrityPenaltyLabel(1),
+            woundedPenalty:integrityPenaltyLabel(2),
+            badlyWoundedPenalty:integrityPenaltyLabel(3, "no running"),
+            crippledPenalty:integrityPenaltyLabel(5, "1 action")
+        };
+        const consciousnessRoll = getStayConsciousRollInfo(this.actor);
+        context.integrityConsciousness = {
+            visible:consciousnessRoll.available,
+            difficulty:consciousnessRoll.difficulty,
+            successfulRollsLabel:`${consciousnessRoll.successfulRolls} successful roll${consciousnessRoll.successfulRolls === 1 ? "" : "s"} this scene`,
+            disabled:!context.editable
+        };
+        const currentWoundPenalty = Math.abs(getIntegrityPenalty(this.actor));
+        const currentInjuryPenalty = Math.max(0, (freeIntegrity >= 5 ? 0 : freeIntegrity === 4 ? 1 : freeIntegrity === 3 ? 2 : freeIntegrity === 2 ? 3 : 5) - bashingPainReduction);
+        context.integritySuppression = {
+            visible:Math.max(0, currentInjuryPenalty - aggravated) > 0 && !incapacitated && !awaitingConsciousnessRoll,
+            used:integrityState.suppressionUsed,
+            onTheBrink,
+            incapacitated,
+            currentPenaltyLabel:currentWoundPenalty ? `−${currentWoundPenalty}d physical` : "no wound dice",
+            difficulty:freeIntegrity <= 1 ? 8 : freeIntegrity === 2 ? 7 : 6,
+            disabled:!context.editable || integrityState.suppressionUsed
         };
         this._integrityAdjustmentAmounts ??= {bashing:0, lethal:0, aggravated:0};
         context.integrityDamageControls = [
@@ -1191,6 +1268,94 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             hasItems:inventoryItems.length > 0
         };
 
+        const savedCraftingSetup = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {};
+        const savedCraftingTask = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
+        const defaultCraftingAttribute = BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === savedCraftingSetup.attribute)
+            ? savedCraftingSetup.attribute
+            : "intelligence";
+        const defaultCraftingAbility = BEYONDER_POWER_ABILITY_OPTIONS.some(option => option.value === savedCraftingSetup.ability)
+            ? savedCraftingSetup.ability
+            : "skills.Crafts";
+        const regularTemplateKey = CRAFTING_TEMPLATES.regular.some(template => template.key === savedCraftingSetup.regularTemplate)
+            ? savedCraftingSetup.regularTemplate
+            : "simple";
+        const mysticalTemplateKey = CRAFTING_TEMPLATES.mystical.some(template => template.key === savedCraftingSetup.mysticalTemplate)
+            ? savedCraftingSetup.mysticalTemplate
+            : "talisman";
+        const customRegular = {
+            templateLabel:String(savedCraftingSetup.customRegular?.templateLabel ?? ""),
+            difficulty:Number.isInteger(Number(savedCraftingSetup.customRegular?.difficulty)) ? Number(savedCraftingSetup.customRegular.difficulty) : 6,
+            target:Number.isSafeInteger(Number(savedCraftingSetup.customRegular?.target)) ? Number(savedCraftingSetup.customRegular.target) : 6,
+            timePerRollHours:Number.isFinite(Number(savedCraftingSetup.customRegular?.timePerRollHours)) ? Number(savedCraftingSetup.customRegular.timePerRollHours) : 1
+        };
+        const customMystical = {
+            templateLabel:String(savedCraftingSetup.customMystical?.templateLabel ?? ""),
+            difficulty:Number.isInteger(Number(savedCraftingSetup.customMystical?.difficulty)) ? Number(savedCraftingSetup.customMystical.difficulty) : 6,
+            target:Number.isSafeInteger(Number(savedCraftingSetup.customMystical?.target)) ? Number(savedCraftingSetup.customMystical.target) : 8,
+            timePerRollHours:Number.isFinite(Number(savedCraftingSetup.customMystical?.timePerRollHours)) ? Number(savedCraftingSetup.customMystical.timePerRollHours) : 2,
+            spiritualityTarget:Number.isSafeInteger(Number(savedCraftingSetup.customMystical?.spiritualityTarget)) ? Number(savedCraftingSetup.customMystical.spiritualityTarget) : 3,
+            uses:String(savedCraftingSetup.customMystical?.uses ?? "")
+        };
+        const abilityRecordForTask = key => {
+            const [category, name] = String(key ?? "").split(".");
+            return this.actor.system.abilities?.[category]?.[name] ?? null;
+        };
+        const activeCraftingTask = savedCraftingTask && typeof savedCraftingTask === "object" &&
+            ["regular", "mystical"].includes(savedCraftingTask.category)
+            ? savedCraftingTask
+            : null;
+        const taskAttribute = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === activeCraftingTask?.attributeKey);
+        const taskAbility = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === activeCraftingTask?.abilityKey);
+        context.crafting = {
+            active:Boolean(activeCraftingTask),
+            setup:{
+                attribute:defaultCraftingAttribute,
+                ability:defaultCraftingAbility,
+                itemName:String(savedCraftingSetup.itemName ?? ""),
+                regularTemplate:regularTemplateKey,
+                mysticalTemplate:mysticalTemplateKey,
+                customRegular,
+                customMystical
+            },
+            attributeOptions:BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => ({
+                ...option,
+                selected:option.value === defaultCraftingAttribute
+            })),
+            abilityOptions:BEYONDER_POWER_ABILITY_OPTIONS.map(option => ({
+                ...option,
+                selected:option.value === defaultCraftingAbility
+            })),
+            regularTemplates:CRAFTING_TEMPLATES.regular.map(template => ({
+                ...template,
+                selected:template.key === regularTemplateKey,
+                optionLabel:template.custom ? template.label : `${template.label} · ${template.summary}`
+            })),
+            mysticalTemplates:CRAFTING_TEMPLATES.mystical.map(template => ({
+                ...template,
+                selected:template.key === mysticalTemplateKey,
+                optionLabel:template.custom ? template.label : `${template.label} · ${template.summary}`
+            })),
+            task:activeCraftingTask ? {
+                id:String(activeCraftingTask.id ?? ""),
+                categoryLabel:activeCraftingTask.category === "mystical" ? "Mystical item" : "Regular item",
+                templateLabel:String(activeCraftingTask.templateLabel ?? "Custom template"),
+                itemName:String(activeCraftingTask.itemName ?? "Untitled item"),
+                attributeLabel:taskAttribute?.label ?? activeCraftingTask.attributeKey,
+                abilityLabel:taskAbility?.label ?? activeCraftingTask.abilityKey,
+                abilityValue:Math.max(0, Math.trunc(Number(abilityRecordForTask(activeCraftingTask.abilityKey)?.value) || 0)),
+                attributeValue:Math.max(0, Math.trunc(Number(this.actor.system.attributes?.[taskAttribute?.category]?.[taskAttribute?.value]?.value) || 0)),
+                difficulty:Math.max(3, Math.min(10, Math.trunc(Number(activeCraftingTask.difficulty) || 6))),
+                target:Math.max(1, Math.trunc(Number(activeCraftingTask.target) || 1)),
+                successes:Math.max(0, Math.trunc(Number(activeCraftingTask.successes) || 0)),
+                timePerRollLabel:formatCraftingHours(activeCraftingTask.timePerRollHours),
+                timeSpentLabel:formatCraftingHours(activeCraftingTask.elapsedHours),
+                spiritualityTarget:Math.max(0, Math.trunc(Number(activeCraftingTask.spiritualityTarget) || 0)),
+                spiritualityInvested:Math.max(0, Math.trunc(Number(activeCraftingTask.spiritualityInvested) || 0)),
+                hasSpiritualityTarget:activeCraftingTask.category === "mystical",
+                uses:String(activeCraftingTask.uses ?? "")
+            } : null
+        };
+
 
         /* ============================================
            SPIRITUALITY
@@ -1404,6 +1569,365 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         } catch (error) {
             console.error("Beyond | Could not save Social Suitability", error);
             ui.notifications.error("Could not save Social Suitability.");
+        }
+    }
+
+    _updateCraftingCustomFields(category) {
+        const template = this.element.querySelector(`[data-crafting-template="${category}"]`);
+        const fields = this.element.querySelector(`[data-crafting-custom-fields="${category}"]`);
+        if (!template || !fields) return;
+        const isCustom = template.value === "custom";
+        fields.hidden = !isCustom;
+        fields.querySelectorAll("input").forEach(input => {
+            input.disabled = !isCustom || !this.isEditable;
+        });
+    }
+
+    async _onCraftingSetupChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const key = field.dataset.craftingSetup;
+        if (!["attribute", "ability", "itemName"].includes(key)) return;
+        const value = key === "itemName" ? String(field.value ?? "").slice(0, 120) : field.value;
+        const current = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {};
+        const next = {...current, [key]:value};
+        this._saveScrollPosition();
+        try {
+            await this.actor.setFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG, next);
+        } catch (error) {
+            console.error("Beyond | Could not save crafting setup", error);
+            ui.notifications.error("Could not save the crafting setup.");
+        }
+    }
+
+    async _onCraftingTemplateChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const category = field.dataset.craftingTemplate;
+        if (!Object.hasOwn(CRAFTING_TEMPLATES, category)) return;
+        const current = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {};
+        const key = category === "regular" ? "regularTemplate" : "mysticalTemplate";
+        this._saveScrollPosition();
+        try {
+            await this.actor.setFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG, {...current, [key]:field.value});
+        } catch (error) {
+            console.error("Beyond | Could not save crafting template", error);
+            ui.notifications.error("Could not save the selected crafting template.");
+        }
+    }
+
+    async _onCraftingCustomChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const [category, ...keyParts] = String(field.dataset.craftingCustom ?? "").split("-");
+        const key = keyParts.join("-");
+        if (!Object.hasOwn(CRAFTING_TEMPLATES, category) || !key) return;
+        const current = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {};
+        const sectionKey = category === "regular" ? "customRegular" : "customMystical";
+        const currentSection = current[sectionKey] && typeof current[sectionKey] === "object" ? current[sectionKey] : {};
+        const value = field.type === "number" ? field.value : String(field.value ?? "").slice(0, 120);
+        this._saveScrollPosition();
+        try {
+            await this.actor.setFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG, {
+                ...current,
+                [sectionKey]:{...currentSection, [key]:value}
+            });
+        } catch (error) {
+            console.error("Beyond | Could not save custom crafting template", error);
+            ui.notifications.error("Could not save the custom crafting template.");
+        }
+    }
+
+    async _onStartCrafting(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable || this._craftingPending) return;
+        if (this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG)) {
+            ui.notifications.warn("Finish the active task before starting another.");
+            return;
+        }
+
+        const category = event.currentTarget.dataset.craftingStart;
+        if (!Object.hasOwn(CRAFTING_TEMPLATES, category)) return;
+        const templateKey = this.element.querySelector(`[data-crafting-template="${category}"]`)?.value;
+        const template = CRAFTING_TEMPLATES[category].find(option => option.key === templateKey);
+        const attributeKey = this.element.querySelector('[data-crafting-setup="attribute"]')?.value;
+        const abilityKey = this.element.querySelector('[data-crafting-setup="ability"]')?.value;
+        const itemName = String(this.element.querySelector('[data-crafting-setup="itemName"]')?.value ?? "").trim().slice(0, 120);
+        const attributeOption = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === attributeKey);
+        const abilityOption = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === abilityKey);
+
+        if (!template || !attributeOption || !abilityOption || !itemName) {
+            ui.notifications.warn("Choose an Attribute and Ability, and enter an item name before starting.");
+            return;
+        }
+
+        let settings = template;
+        if (template.custom) {
+            const readCustom = key => this.element.querySelector(`[data-crafting-custom="${category}-${key}"]`)?.value;
+            const templateLabel = String(readCustom("templateLabel") ?? "").trim().slice(0, 120);
+            const difficulty = Number(readCustom("difficulty"));
+            const target = Number(readCustom("target"));
+            const timePerRollHours = Number(readCustom("timePerRollHours"));
+            const spiritualityTarget = category === "mystical" ? Number(readCustom("spiritualityTarget")) : 0;
+            const uses = category === "mystical" ? String(readCustom("uses") ?? "").trim().slice(0, 120) : "";
+            if (!templateLabel || !Number.isInteger(difficulty) || difficulty < 3 || difficulty > 10 ||
+                !Number.isSafeInteger(target) || target < 1 || !Number.isFinite(timePerRollHours) || timePerRollHours <= 0 ||
+                (category === "mystical" && (!Number.isSafeInteger(spiritualityTarget) || spiritualityTarget < 1))) {
+                ui.notifications.warn("Enter a template name, difficulty 3–10, a positive target, and valid time and Spirituality values.");
+                return;
+            }
+            settings = {
+                ...template,
+                label:templateLabel,
+                difficulty,
+                target,
+                timePerRollHours,
+                spiritualityTarget,
+                uses
+            };
+        }
+
+        const taskId = foundry.utils.randomID();
+        const historyId = foundry.utils.randomID();
+        const task = {
+            id:taskId,
+            extendedRollId:historyId,
+            category,
+            templateKey:template.key,
+            templateLabel:settings.label,
+            itemName,
+            attributeKey,
+            abilityKey,
+            difficulty:settings.difficulty,
+            target:settings.target,
+            timePerRollHours:settings.timePerRollHours,
+            spiritualityTarget:category === "mystical" ? settings.spiritualityTarget : 0,
+            spiritualityInvested:0,
+            uses:category === "mystical" ? settings.uses ?? "" : "",
+            successes:0,
+            elapsedHours:0,
+            startedAt:Date.now()
+        };
+        const setup = {
+            ...(this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {}),
+            attribute:attributeKey,
+            ability:abilityKey,
+            itemName
+        };
+        const oldHistory = this.actor.getFlag("Beyond", EXTENDED_ROLL_HISTORY_FLAG);
+        const nextHistory = Array.isArray(oldHistory) ? [...oldHistory] : [];
+        nextHistory.push({
+            id:historyId,
+            name:`Craft / Repair: ${itemName}`,
+            target:task.target,
+            successes:0,
+            createdAt:Date.now(),
+            source:"crafting"
+        });
+
+        this._craftingPending = true;
+        this._saveScrollPosition();
+        try {
+            await this.actor.setFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG, setup);
+            await this.actor.setFlag("Beyond", EXTENDED_ROLL_HISTORY_FLAG, nextHistory);
+            await this.actor.setFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG, task);
+            ui.notifications.info(`Crafting / repair started for ${itemName}.`);
+        } catch (error) {
+            console.error("Beyond | Could not start crafting or repair task", error);
+            const latestHistory = this.actor.getFlag("Beyond", EXTENDED_ROLL_HISTORY_FLAG);
+            if (Array.isArray(latestHistory)) {
+                const remaining = latestHistory.filter(entry => String(entry?.id ?? "") !== historyId);
+                if (remaining.length) await this.actor.setFlag("Beyond", EXTENDED_ROLL_HISTORY_FLAG, remaining);
+                else await this.actor.unsetFlag("Beyond", EXTENDED_ROLL_HISTORY_FLAG);
+            }
+            ui.notifications.error("Could not start this crafting or repair task.");
+        } finally {
+            this._craftingPending = false;
+        }
+    }
+
+    async _removeCraftingExtendedRoll(historyId) {
+        const stored = this.actor.getFlag("Beyond", EXTENDED_ROLL_HISTORY_FLAG);
+        if (!Array.isArray(stored)) return;
+        const next = stored.filter(entry => String(entry?.id ?? "") !== String(historyId));
+        if (next.length === stored.length) return;
+        if (next.length) await this.actor.setFlag("Beyond", EXTENDED_ROLL_HISTORY_FLAG, next);
+        else await this.actor.unsetFlag("Beyond", EXTENDED_ROLL_HISTORY_FLAG);
+    }
+
+    async _onCancelCrafting(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable || this._craftingPending) return;
+
+        const task = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
+        if (!task || String(task.id ?? "") !== String(event.currentTarget.dataset.craftingCancel ?? "")) return;
+        this._craftingPending = true;
+        this._saveScrollPosition();
+        try {
+            const confirmed = await foundry.applications.api.DialogV2.confirm({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Cancel Crafting / Repair?"},
+                content:`<p>Cancel work on <strong>${foundry.utils.escapeHTML(String(task.itemName ?? "this item"))}</strong>?</p><p>This discards all accumulated progress. Spirituality already invested will not be refunded.</p>`,
+                rejectClose:false,
+                modal:true
+            });
+            if (!confirmed) return;
+
+            const currentTask = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
+            if (!currentTask || String(currentTask.id ?? "") !== String(task.id ?? "")) return;
+            await this._removeCraftingExtendedRoll(task.extendedRollId);
+            await this.actor.unsetFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
+            ui.notifications.info(`Crafting / repair cancelled for ${task.itemName}.`);
+        } catch (error) {
+            console.error("Beyond | Could not cancel crafting or repair task", error);
+            ui.notifications.error("Could not cancel this crafting or repair task.");
+        } finally {
+            this._craftingPending = false;
+        }
+    }
+
+    async _onCraftingRoll(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable || this._craftingPending) return;
+        const task = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
+        if (!task || !["regular", "mystical"].includes(task.category)) return;
+
+        const attributeOption = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === task.attributeKey);
+        const abilityOption = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === task.abilityKey);
+        const [abilityCategory, abilityName] = String(task.abilityKey ?? "").split(".");
+        const attributeRecord = this.actor.system.attributes?.[attributeOption?.category]?.[task.attributeKey];
+        const abilityRecord = this.actor.system.abilities?.[abilityCategory]?.[abilityName];
+        if (!attributeOption || !abilityOption || !attributeRecord || !abilityRecord) {
+            ui.notifications.warn("The selected Attribute or Ability is no longer available for this task.");
+            return;
+        }
+        const abilityValue = Math.max(0, Math.trunc(Number(abilityRecord.value) || 0));
+        if (abilityCategory === "knowledges" && abilityValue === 0) {
+            ui.notifications.warn("An untrained Knowledge cannot be used for a crafting or repair roll.");
+            return;
+        }
+
+        const attributeValue = Math.max(0, Math.trunc(Number(attributeRecord.value) || 0));
+        const abilityBonus = Math.trunc(Number(abilityRecord.bonus) || 0);
+        const conditionPenalty = attributeOption.category === "physical" ? Math.trunc(Number(this._conditionPenalty) || 0) : 0;
+        const untrained = abilityValue === 0;
+        const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
+        const selectedAttribute = {value:attributeOption.value, label:attributeOption.label, attributeValue, sheetBonus:abilityBonus + conditionPenalty + untrainedPenalty};
+        const relevantPowers = this.actor.items
+            .filter(item => item.type === "BeyonderPower")
+            .map(item => {
+                const abilitySetting = getBeyonderPowerAbilityModifiers(item.system, this.actor.system.pathway?.sequence?.number)
+                    .find(modifier => modifier.key === task.abilityKey);
+                const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, this.actor.system.pathway?.sequence?.number);
+                return {
+                    id:item.id,
+                    name:item.name,
+                    sourceCategory:"power",
+                    abilityModifier:abilitySetting?.modifier ?? 0,
+                    abilityDifficultyReduction:abilitySetting?.difficultyReduction ?? 0,
+                    abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
+                    abilityActiveByDefault:abilitySetting?.activeByDefault === true,
+                    abilityDescription:abilitySetting?.description ?? "",
+                    attributeModifiers,
+                    integrityRecovery:getEffectiveBeyonderPowerVersion(item.system, this.actor.system.pathway?.sequence?.number).integrityRecovery,
+                    versionSequence:getEffectivePowerSequence(item.system, this.actor.system.pathway?.sequence?.number)
+                };
+            })
+            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
+                item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
+        relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
+            abilityKey:task.abilityKey,
+            attributeKey:task.attributeKey
+        }));
+
+        const usesSpirituality = task.category === "mystical";
+        const spiritualityRemaining = usesSpirituality
+            ? Math.max(0, Math.trunc(Number(task.spiritualityTarget) || 0) - Math.trunc(Number(task.spiritualityInvested) || 0))
+            : null;
+        this._craftingPending = true;
+        this._saveScrollPosition();
+        try {
+            const result = await rollD10Pool({
+                basePool:abilityValue,
+                abilityValue,
+                sheetBonus:selectedAttribute.sheetBonus,
+                difficulty:Math.max(3, Math.min(10, Math.trunc(Number(task.difficulty) || 6))),
+                label:`Crafting / Repair: ${task.itemName}`,
+                actor:this.actor,
+                maxPool:100,
+                minDifficulty:3,
+                maxDifficulty:10,
+                allowDifficultyEdit:false,
+                baseLabel:"Ability",
+                bonusLabel:"Ability Modifier",
+                attributeSelector:{selected:attributeOption.value, options:[selectedAttribute]},
+                abilityKey:task.abilityKey,
+                untrained,
+                relevantPowers,
+                allowSpiritualitySpending:usesSpirituality,
+                spiritualitySpendingPurpose:usesSpirituality ? "investment" : "difficulty",
+                spiritualitySpendingMax:usesSpirituality && spiritualityRemaining <= 0 ? 0 : null,
+                extendedRollRecord:{
+                    id:task.extendedRollId,
+                    name:`Craft / Repair: ${task.itemName}`,
+                    target:task.target,
+                    successes:task.successes
+                },
+                allowExtendedRollCompletionRemoval:false
+            });
+            if (!result) return;
+
+            const latestTask = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
+            if (!latestTask || latestTask.id !== task.id) return;
+            const successes = Math.max(0, Math.trunc(Number(result.extendedRollProgress?.successes ?? (Number(task.successes) + Number(result.successes))) || 0));
+            const spiritualityInvested = Math.max(0, Math.trunc(Number(task.spiritualityInvested) || 0)) + Math.max(0, Math.trunc(Number(result.spiritualitySpent) || 0));
+            const elapsedHours = Math.max(0, Number(task.elapsedHours) || 0) + Math.max(0, Number(task.timePerRollHours) || 0);
+            const catastrophicFailure = Number(result.successes) === 0 && Math.max(0, Math.trunc(Number(result.ones) || 0)) > 0;
+
+            if (catastrophicFailure) {
+                await this.actor.unsetFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
+                await this._removeCraftingExtendedRoll(task.extendedRollId);
+                let damageSummary = "";
+                const lethalDamage = task.category === "mystical" ? Math.floor(spiritualityInvested / 2) : 0;
+                if (lethalDamage > 0) {
+                    damageSummary = await applyDamage(this.actor, lethalDamage, "lethal", `${task.itemName} crafting catastrophe`) ?? "The damage could not be applied.";
+                }
+                await ChatMessage.create({
+                    speaker:ChatMessage.getSpeaker({actor:this.actor}),
+                    content:`<div class="crafting-outcome-card catastrophic"><h3>Catastrophic Failure</h3><p>${foundry.utils.escapeHTML(task.itemName)} is broken. All crafting or repair progress is lost.</p><p>Time spent before the failure: ${foundry.utils.escapeHTML(formatCraftingHours(elapsedHours))}.</p>${task.category === "mystical" ? `<p>Spirituality invested: ${spiritualityInvested} / ${task.spiritualityTarget}.</p><p>${lethalDamage} Lethal damage from the failed creation. ${foundry.utils.escapeHTML(damageSummary).replace(/\r?\n/g, "<br>")}</p>` : ""}</div>`
+                });
+                ui.notifications.warn(`${task.itemName} was broken by a catastrophic failure; the task's progress was lost.`);
+                return;
+            }
+
+            const requiredSpirituality = task.category === "mystical" ? Math.max(0, Math.trunc(Number(task.spiritualityTarget) || 0)) : 0;
+            const isComplete = successes >= Math.max(1, Math.trunc(Number(task.target) || 1)) && spiritualityInvested >= requiredSpirituality;
+            if (isComplete) {
+                await this.actor.unsetFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
+                await this._removeCraftingExtendedRoll(task.extendedRollId);
+                await ChatMessage.create({
+                    speaker:ChatMessage.getSpeaker({actor:this.actor}),
+                    content:`<div class="crafting-outcome-card"><h3>Crafting / Repair Complete</h3><p>${foundry.utils.escapeHTML(task.itemName)} is complete after ${successes} successes in ${foundry.utils.escapeHTML(formatCraftingHours(elapsedHours))}.</p>${task.category === "mystical" ? `<p>Spirituality invested: ${spiritualityInvested} / ${requiredSpirituality}. Uses: ${foundry.utils.escapeHTML(task.uses || "Unspecified")}.</p>` : ""}<p>The item was not added to Load; add it there manually if appropriate.</p></div>`
+                });
+                ui.notifications.info(`${task.itemName} is complete.`);
+                return;
+            }
+
+            await this.actor.setFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG, {
+                ...latestTask,
+                successes,
+                spiritualityInvested,
+                elapsedHours,
+                lastRollAt:Date.now()
+            });
+        } catch (error) {
+            console.error("Beyond | Crafting or repair roll failed", error);
+            ui.notifications.error("Could not update crafting or repair progress.");
+        } finally {
+            this._craftingPending = false;
         }
     }
 
@@ -3858,10 +4382,36 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         ui.notifications.info("Mythical Form Loss of Control difficulty penalty cleared for the new session.");
     }
 
+    async _onWoundPainSuppression(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+        await rollWoundPainSuppression(this.actor);
+    }
+
+    async _onStayConsciousRoll(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+        await rollStayConscious(this.actor);
+    }
+
     async _onSheetAction(event) {
         event.preventDefault();
         const action = event.currentTarget.dataset.sheetAction;
         if (action === "scene") {
+            if (this.isEditable) {
+                this._saveScrollPosition();
+                const integrityScene = await finishIntegrityScene(this.actor);
+                if (integrityScene.gainsExhaustion) {
+                    ui.notifications.info(`Scene ended: wound suppression caused Exhaustion ${integrityScene.exhaustion}.`);
+                }
+                if (integrityScene.wakesFromBashing) {
+                    ui.notifications.info("The character regains consciousness at the end of the scene; their injuries are only Bashing.");
+                }
+            }
             const formIsActive = Boolean(getMythicalCreatureForm(this.actor));
             const recoveryIsActive = Boolean(this.actor.getFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG));
             const maddened = this.actor.system.conditions?.mental?.maddened === true;
@@ -4195,6 +4745,28 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
         this.element.querySelector("[data-inventory-social-suitability]")?.addEventListener("change", event => {
             void this._onSocialSuitabilityChange(event);
+        });
+        this.element.querySelectorAll("[data-crafting-setup]").forEach(field => {
+            field.addEventListener("change", event => void this._onCraftingSetupChange(event));
+        });
+        ["regular", "mystical"].forEach(category => this._updateCraftingCustomFields(category));
+        this.element.querySelectorAll("[data-crafting-template]").forEach(select => {
+            select.addEventListener("change", event => {
+                this._updateCraftingCustomFields(event.currentTarget.dataset.craftingTemplate);
+                void this._onCraftingTemplateChange(event);
+            });
+        });
+        this.element.querySelectorAll("[data-crafting-custom]").forEach(field => {
+            field.addEventListener("change", event => void this._onCraftingCustomChange(event));
+        });
+        this.element.querySelectorAll("[data-crafting-start]").forEach(button => {
+            button.addEventListener("click", event => void this._onStartCrafting(event));
+        });
+        this.element.querySelector("[data-crafting-roll]")?.addEventListener("click", event => {
+            void this._onCraftingRoll(event);
+        });
+        this.element.querySelector("[data-crafting-cancel]")?.addEventListener("click", event => {
+            void this._onCancelCrafting(event);
         });
 
         this.element.querySelectorAll("[data-spirituality-background-draw]").forEach(spiritualityDrawButton => {
@@ -4794,13 +5366,21 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
                     await ChatMessage.create({
                         speaker:ChatMessage.getSpeaker({actor:this.actor}),
-                        content:`<div class="inventory-combat-summary"><h3>${actionLabel} ${typeLabels[damageType]} Integrity</h3><ul><li>${foundry.utils.escapeHTML(summary)}</li></ul></div>`
+                        content:`<div class="inventory-combat-summary"><h3>${actionLabel} ${typeLabels[damageType]} Integrity</h3><ul><li>${foundry.utils.escapeHTML(summary).replace(/\r?\n/g, "<br>")}</li></ul></div>`
                     });
                 } catch (error) {
                     console.error("Beyond | Could not apply Integrity adjustment", error);
                     ui.notifications.error("Could not apply the Integrity adjustment.");
                 }
             });
+        });
+
+        this.element.querySelector("[data-suppress-wound-pain]")?.addEventListener("click", event => {
+            void this._onWoundPainSuppression(event);
+        });
+
+        this.element.querySelector("[data-stay-conscious-roll]")?.addEventListener("click", event => {
+            void this._onStayConsciousRoll(event);
         });
 
         this.element.querySelectorAll("[data-condition-field]").forEach(input => {

@@ -533,7 +533,7 @@ export async function runWeaponAttack({attacker, weapon} = {}) {
 
     await ChatMessage.create({
         speaker:ChatMessage.getSpeaker({actor:attacker}),
-        content:`<div class="inventory-combat-summary"><h3>${escape(weapon.name)} vs. ${escape(target.name)}</h3><ul>${results.map(result => `<li>${escape(result)}</li>`).join("")}</ul></div>`
+        content:`<div class="inventory-combat-summary"><h3>${escape(weapon.name)} vs. ${escape(target.name)}</h3><ul>${results.map(result => `<li>${escape(result).replace(/\r?\n/g, "<br>")}</li>`).join("")}</ul></div>`
     });
 }
 

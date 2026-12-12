@@ -647,7 +647,7 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
         <div class="beyond-effect-maker-chat">
             <h2>${escape(castName)}</h2>
             <p>${safeNumber(successes)} successes allocated ${allocated} success${allocated === 1 ? "" : "es"}.</p>
-            <ul>${summary.map(line => `<li>${escape(line)}</li>`).join("")}</ul>
+            <ul>${summary.map(line => `<li>${escape(line).replace(/\r?\n/g, "<br>")}</li>`).join("")}</ul>
         </div>
     `;
     await ChatMessage.create({content, speaker:ChatMessage.getSpeaker({actor:caster})});
