@@ -11,6 +11,7 @@ import {
     getEffectiveDeterminationMax,
     getIntegrityPenalty,
     getLossOfControlDifficultyPenalty,
+    getLossOfControlRollRules,
     getMythicalFormPhysicalPenalty,
     getSequenceDifficultyPenalty,
     getSequenceStabilityPoolPenalty,
@@ -528,11 +529,25 @@ export async function rollD10Pool({
         }
 
         if (isLossOfControlRoll) {
-            const totalPenalty = getLossOfControlDifficultyPenalty(actor);
-            const dissonancePenalty = getSequenceDifficultyPenalty(actor);
-            const formPenalty = Math.max(0, totalPenalty - dissonancePenalty);
-            if (dissonancePenalty) effects.push({source:"Dissonance", description:`+${dissonancePenalty} difficulty against Loss of Control.`});
-            if (formPenalty) effects.push({source:"Mythical Form", description:`+${formPenalty} cumulative difficulty against Loss of Control until the session ends.`});
+            const lossControlRules = getLossOfControlRollRules(actor);
+            if (lossControlRules.determinationPenalty) {
+                effects.push({
+                    source:"Determination Shortfall",
+                    description:"+" + lossControlRules.determinationPenalty + " difficulty because Effective Determination is below Sequence Points."
+                });
+            }
+            if (lossControlRules.dissociatedPenalty) {
+                effects.push({source:"Dissociated Stability", description:"+2 difficulty against Loss of Control."});
+            }
+            if (lossControlRules.dissonancePenalty) {
+                effects.push({source:"Dissonance", description:"+" + lossControlRules.dissonancePenalty + " difficulty against Loss of Control."});
+            }
+            if (lossControlRules.mythicalFormPenalty) {
+                effects.push({
+                    source:"Mythical Form",
+                    description:"+" + lossControlRules.mythicalFormPenalty + " cumulative difficulty against Loss of Control until the session ends."
+                });
+            }
         }
 
         const physicalPenalty = getMythicalFormPhysicalPenalty(actor, selectedKey);

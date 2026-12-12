@@ -1,5 +1,5 @@
-const SCROLL_CONTAINER_SELECTOR = "[data-view-scroll], .sheet-page, .pathway-item-sheet, .beyonder-power-editor";
-const CAPTURE_EVENTS = ["input", "change", "click", "submit", "contextmenu", "drop"];
+// Add data-view-scroll to new custom scroll regions so they are tracked without scanning every element's computed styles.
+const SCROLL_CONTAINER_SELECTOR = "[data-view-scroll], .sheet-page, .pathway-item-sheet, .beyonder-power-editor, .inventory-item-editor";
 
 function getSummaryText(details) {
     return String(details.querySelector(":scope > summary")?.textContent ?? "")
@@ -7,7 +7,10 @@ function getSummaryText(details) {
         .trim();
 }
 
-function segmentFor(element) {
+function segmentFor(element, cache) {
+    const cached = cache?.segments.get(element);
+    if (cached) return cached;
+
     const classes = [...element.classList].sort().join(".");
     const dataKey = element.dataset.viewStateKey;
     const page = element.dataset.page;
@@ -23,20 +26,30 @@ function segmentFor(element) {
                         : rollIndex !== undefined ? `roll=${rollIndex}`
                             : summary ? `summary=${summary}` : "";
 
-    return `${element.tagName.toLowerCase()}${classes ? `.${classes}` : ""}${identity ? `[${identity}]` : ""}`;
+    const segment = `${element.tagName.toLowerCase()}${classes ? `.${classes}` : ""}${identity ? `[${identity}]` : ""}`;
+    cache?.segments.set(element, segment);
+    return segment;
 }
 
-function stateKeyFor(element, root, kind) {
+function stateKeyFor(element, root, kind, cache = {segments:new WeakMap(), siblings:new WeakMap()}) {
     const parts = [];
     let current = element;
     while (current && current !== root) {
-        let segment = segmentFor(current);
+        let segment = segmentFor(current, cache);
         const parent = current.parentElement;
         if (parent) {
-            const matchingSiblings = [...parent.children].filter(sibling =>
-                segmentFor(sibling) === segment
-            );
-            if (matchingSiblings.length > 1) segment += `#${matchingSiblings.indexOf(current)}`;
+            let siblingGroups = cache.siblings.get(parent);
+            if (!siblingGroups) {
+                siblingGroups = new Map();
+                for (const sibling of parent.children) {
+                    const siblingSegment = segmentFor(sibling, cache);
+                    if (!siblingGroups.has(siblingSegment)) siblingGroups.set(siblingSegment, []);
+                    siblingGroups.get(siblingSegment).push(sibling);
+                }
+                cache.siblings.set(parent, siblingGroups);
+            }
+            const matchingSiblings = siblingGroups.get(segment);
+            if (matchingSiblings?.length > 1) segment += `#${matchingSiblings.indexOf(current)}`;
         }
         parts.push(segment);
         current = parent;
@@ -45,89 +58,82 @@ function stateKeyFor(element, root, kind) {
 }
 
 function getScrollContainers(root) {
-    return [root, ...root.querySelectorAll("*")].filter(element => {
-        if (element.matches(SCROLL_CONTAINER_SELECTOR)) return true;
-        const overflowY = getComputedStyle(element).overflowY;
-        return overflowY === "auto" || overflowY === "scroll";
-    });
+    return [root, ...root.querySelectorAll(SCROLL_CONTAINER_SELECTOR)];
 }
 
 function getState(app) {
     app._sheetViewState ??= {
         scroll:{},
         details:{},
-        scrollContainers:[],
+        scrollEntries:[],
         boundDetails:new WeakSet(),
         boundScrollContainers:new WeakSet()
     };
     return app._sheetViewState;
 }
 
-/** Save all current sheet scroll positions and native <details> open states. */
+/** Save current scroll positions. Native <details> states are saved by their toggle listeners. */
 export function captureSheetViewState(app) {
     const root = app?.element;
     if (!root) return;
 
     const state = getState(app);
-    const scrollContainers = state.boundRoot === root && state.scrollContainers.length
-        ? state.scrollContainers
-        : getScrollContainers(root);
-    for (const container of scrollContainers) {
-        state.scroll[stateKeyFor(container, root, "scroll")] = container.scrollTop;
-    }
-    for (const details of root.querySelectorAll("details")) {
-        state.details[stateKeyFor(details, root, "details")] = details.open;
+    const scrollEntries = state.boundRoot === root && state.scrollEntries.length
+        ? state.scrollEntries
+        : getScrollContainers(root).map(container => ({
+            container,
+            key:stateKeyFor(container, root, "scroll")
+        }));
+    for (const {container, key} of scrollEntries) {
+        if (container !== root && !root.contains(container)) continue;
+        state.scroll[key] = container.scrollTop;
     }
 }
 
-/** Bind automatic capture for edits, clicks, folds, and scrolls, then restore state after render. */
+/** Track scroll and fold changes as they happen, then restore state after render. */
 export function preserveSheetViewState(app) {
     const root = app?.element;
     if (!root) return;
 
     const state = getState(app);
     if (state.boundRoot !== root) {
-        if (state.boundRoot && state.captureHandler) {
-            for (const eventName of CAPTURE_EVENTS) {
-                state.boundRoot.removeEventListener(eventName, state.captureHandler, true);
-            }
-        }
         state.boundRoot = root;
-        state.captureHandler = () => captureSheetViewState(app);
-        for (const eventName of CAPTURE_EVENTS) {
-            root.addEventListener(eventName, state.captureHandler, true);
-        }
     }
 
-    state.scrollContainers = getScrollContainers(root);
-    for (const container of state.scrollContainers) {
+    const keyCache = {segments:new WeakMap(), siblings:new WeakMap()};
+    state.scrollEntries = getScrollContainers(root).map(container => ({
+        container,
+        key:stateKeyFor(container, root, "scroll", keyCache)
+    }));
+    for (const {container, key} of state.scrollEntries) {
         if (state.boundScrollContainers.has(container)) continue;
         state.boundScrollContainers.add(container);
         container.addEventListener("scroll", () => {
-            state.scroll[stateKeyFor(container, root, "scroll")] = container.scrollTop;
+            state.scroll[key] = container.scrollTop;
         }, {passive:true});
     }
 
-    for (const details of root.querySelectorAll("details")) {
+    const detailEntries = [...root.querySelectorAll("details")].map(details => ({
+        details,
+        key:stateKeyFor(details, root, "details", keyCache)
+    }));
+    for (const {details, key} of detailEntries) {
         if (state.boundDetails.has(details)) continue;
         state.boundDetails.add(details);
         details.addEventListener("toggle", () => {
-            state.details[stateKeyFor(details, root, "details")] = details.open;
-            requestAnimationFrame(() => captureSheetViewState(app));
+            state.details[key] = details.open;
         });
     }
 
     // Folded fields are captured automatically. Add data-view-state-key to any new
     // repeated fields with the same summary so their state remains tied to that field.
-    for (const details of root.querySelectorAll("details")) {
-        const key = stateKeyFor(details, root, "details");
+    for (const {details, key} of detailEntries) {
         if (Object.hasOwn(state.details, key)) details.open = state.details[key];
     }
 
     requestAnimationFrame(() => {
         if (app.element !== root) return;
-        for (const container of state.scrollContainers) {
-            const key = stateKeyFor(container, root, "scroll");
+        for (const {container, key} of state.scrollEntries) {
             if (Object.hasOwn(state.scroll, key)) container.scrollTop = state.scroll[key];
         }
     });

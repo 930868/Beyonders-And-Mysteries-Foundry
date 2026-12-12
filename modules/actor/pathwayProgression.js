@@ -165,6 +165,8 @@ export async function assignPathwayToActor(actor, pathwayItem, {attributeScores 
         "system.pathway.pathway.profile":pathwayItem.system.profile,
         "system.pathway.pathway.authority":pathwayItem.system.authorities ?? "",
         "system.pathway.sequence.number":assignedSequence,
+        "system.pathway.sequence.sequencePoints":10 - assignedSequence,
+        "system.backgrounds.spirituality.legendary":Math.max(0, 5 - assignedSequence),
         "system.pathway.sequence.name":sequenceData.name ?? ""
     };
 

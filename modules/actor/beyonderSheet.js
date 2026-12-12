@@ -7,9 +7,15 @@ import {
     getConditionActionBlockReason,
     getEffectiveDeterminationMax,
     getIntegrityPenalty,
+    getLossOfControlRollRules,
     getStabilityValue,
     getUsableSpirituality
 } from "./progressionRules.js";
+import {
+    getSpiritualityRecovery,
+    getSpiritualityDrawFlag,
+    SPIRITUALITY_DRAW_LEGACY_FLAGS
+} from "./spiritualityRecovery.js";
 import {getSequenceTier} from "../models/pathwayItem.js";
 import {getPathwayProfileScaling} from "../models/pathwayProfiles.js";
 import {captureSheetViewState, preserveSheetViewState} from "../sheets/sheetViewState.js";
@@ -278,6 +284,59 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this._savedScrollPositions[page.dataset.page] = page.scrollTop;
     }
 
+    _updateActorWithoutSheetRender(update) {
+        this._sheetContextStale = true;
+        const previousUpdate = this._pendingFastActorUpdate ?? Promise.resolve();
+        const pendingUpdate = previousUpdate
+            .catch(() => {})
+            .then(() => this.actor.update(update, {render:false}));
+        this._pendingFastActorUpdate = pendingUpdate;
+        pendingUpdate.then(
+            () => {
+                if (this._pendingFastActorUpdate === pendingUpdate) this._pendingFastActorUpdate = null;
+            },
+            () => {
+                if (this._pendingFastActorUpdate === pendingUpdate) this._pendingFastActorUpdate = null;
+            }
+        );
+        return pendingUpdate;
+    }
+
+    _updateDotLine(path, score) {
+        const value = Math.max(0, Math.trunc(Number(score) || 0));
+        this.element.querySelectorAll(".attribute-dot input, .ability-dot input, .background-dot input").forEach(input => {
+            if (input.dataset.path !== path) return;
+            input.checked = Number(input.value) <= value;
+        });
+    }
+
+    _updateDigestionDisplay(score) {
+        const digestion = Math.min(100, Math.max(0, Math.trunc(Number(score) || 0)));
+        const section = this.element.querySelector(".progression-digestion-field");
+        if (!section) return;
+        const image = section.querySelector("[data-digestion-image]");
+        const value = section.querySelector("[data-digestion-value]");
+        const slider = section.querySelector('[data-progression-field="digestion"]');
+        if (image) {
+            image.src = getDigestionImagePath(digestion);
+            image.alt = `Digestion: ${digestion} out of 100`;
+        }
+        if (value) value.textContent = `${digestion} / 100`;
+        if (slider) {
+            slider.value = String(digestion);
+            slider.style.setProperty("--digestion-fill", `${digestion}%`);
+        }
+        section.querySelectorAll('[data-progression-adjust="digestion"]').forEach(button => {
+            const delta = Number(button.dataset.delta);
+            button.disabled = !this.isEditable || (delta < 0 ? digestion <= 0 : digestion >= 100);
+        });
+        const sequenceNumber = Number(this.actor.system.pathway?.sequence?.number);
+        const canAdvance = digestion >= 60 && Boolean(this.actor.system.pathway?.pathway?.name) &&
+            Number.isInteger(sequenceNumber) && sequenceNumber > 0;
+        const advanceButton = section.querySelector("[data-advance-pathway]");
+        if (advanceButton) advanceButton.disabled = !this.isEditable || !canAdvance;
+    }
+
     async _onAdvantageousSequenceSettingChange(event) {
         if (!this.isEditable) return;
         this._saveScrollPosition();
@@ -310,8 +369,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     ============================================ */
 
     async _prepareContext(options) {
-        console.log("Beyond | Preparing BeyonderSheet context");
-
         const context = await super._prepareContext(options);
 
         context.actor = this.actor;
@@ -502,6 +559,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             transgressionEffects += " A Residue penalty is pending on the next Stability roll.";
         }
         const controlValue = Math.min(4, Math.max(0, Math.trunc(Number(progressionDetermination.control?.value) || 0)));
+        const lossControlRules = getLossOfControlRollRules(this.actor);
         context.progressionPage = {
             digestion:digestionValue,
             digestionImage:getDigestionImagePath(digestionValue),
@@ -533,6 +591,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             canRollStability:getEffectiveDeterminationMax(this.actor) > 0,
             control:controlValue,
             controlAtFinalRung:controlValue >= 4,
+            canRollLossOfControl:lossControlRules.hasSequence,
+            lossControlEffectiveDetermination:lossControlRules.effectiveDetermination,
+            lossControlSequencePoints:lossControlRules.sequencePoints,
+            lossControlDeterminationShortfall:lossControlRules.determinationShortfall,
+            lossControlMandatoryFailure:lossControlRules.mandatoryFailure,
             controlRungs:[
                 {number:1, label:"Instability"},
                 {number:2, label:"Destabilization"},
@@ -811,6 +874,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         context.attributeLocked = context.system.attributes.locked;
         context.abilityLocked = context.system.abilities.locked;
         context.backgroundLocked = context.system.backgrounds.locked;
+        const spiritualityRecovery = getSpiritualityRecovery(this.actor);
+        context.spiritualityRecovery = spiritualityRecovery;
 
         /* ============================================
            INTEGRITY
@@ -979,6 +1044,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             .filter(([name]) => name !== "locked")
             .map(([name, background]) => ({
                 name,
+                isSpirituality:name === "spirituality",
                 label: {
                     allies: "Allies",
                     contacts: "Contacts",
@@ -996,8 +1062,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 })),
                 legendaryDots: Array.from({length: 5}, (_, i) => ({
                     value: i + 1,
-                    checked: background.legendary >= i + 1,
-                    editable: context.editable && !context.backgroundLocked
+                    checked:name === "spirituality"
+                        ? spiritualityRecovery.sequencePoints >= i + 6
+                        : background.legendary >= i + 1,
+                    editable:context.editable && !context.backgroundLocked && name !== "spirituality"
                 }))
             }));
 
@@ -1140,6 +1208,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             max: spiritualityMax,
             value: spiritualityValue,
             locked:lockedSpirituality,
+            backgroundRating:spiritualityRecovery.rating,
             availableMax:spiritualityAvailableMax,
             boxes: Array.from({length: spiritualityMax}, (_, i) => ({
                 index: i,
@@ -1971,6 +2040,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (!this.isEditable) return;
 
         event.preventDefault();
+        await this._pendingFastActorUpdate?.catch(() => {});
         this._saveScrollPosition();
 
         const pathway = this.actor.system.pathway ?? {};
@@ -2023,6 +2093,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 "system.pathway.pathway.name":pathwayItem.name,
                 "system.pathway.pathway.profile":profile,
                 "system.pathway.sequence.number":targetSequence,
+                "system.pathway.sequence.sequencePoints":10 - targetSequence,
+                "system.backgrounds.spirituality.legendary":Math.max(0, 5 - targetSequence),
                 "system.pathway.sequence.name":sequenceData.name ?? "",
                 "system.pathway.sequence.digestion":0,
                 "system.pathway.tier":getPathwayTierValue(targetSequence),
@@ -2157,6 +2229,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             "system.pathway.sequence.digestion":0,
             "system.pathway.sequence.digestionOverflow":0,
             "system.pathway.sequence.sequencePoints":1,
+            "system.backgrounds.spirituality.legendary":0,
             "system.pathway.tier":"Mundane",
             "system.pathway.spirituality.max":0,
             "system.pathway.spirituality.value":0,
@@ -2959,10 +3032,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             this._saveScrollPosition();
 
             if (track === "digestion") {
-                const current = Math.min(100, Math.max(0, Math.trunc(Number(this.actor.system.pathway?.sequence?.digestion) || 0)));
+                const displayedDigestion = Number(this.element.querySelector('[data-progression-field="digestion"]')?.value);
+                const current = Math.min(100, Math.max(0, Math.trunc(Number.isFinite(displayedDigestion)
+                    ? displayedDigestion
+                    : Number(this.actor.system.pathway?.sequence?.digestion) || 0)));
                 const next = Math.min(100, Math.max(0, current + delta));
                 if (next === current) return;
-                await this.actor.update({"system.pathway.sequence.digestion":next});
+                this._updateDigestionDisplay(next);
+                await this._updateActorWithoutSheetRender({"system.pathway.sequence.digestion":next});
                 return;
             }
 
@@ -3024,6 +3101,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
             await this.actor.update(update);
         } catch (error) {
+            if (track === "digestion") {
+                this._updateDigestionDisplay(this.actor.system.pathway?.sequence?.digestion);
+            }
             console.error("Beyond | Could not adjust progression track", error);
             ui.notifications.error("Could not update this progression track.");
         }
@@ -3041,6 +3121,108 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         } catch (error) {
             console.error("Beyond | Could not update Loss of Control", error);
             ui.notifications.error("Could not update Loss of Control.");
+        }
+    }
+
+    async _onLossOfControlRoll(label = "Loss of Control Roll") {
+        if (!this.isEditable) return;
+
+        const rules = getLossOfControlRollRules(this.actor);
+        if (!rules.hasSequence) {
+            ui.notifications.warn("Assign a valid Pathway Sequence before rolling for Loss of Control.");
+            return;
+        }
+
+        if (rules.mandatoryFailure) {
+            ui.notifications.warn("Effective maximum Determination is below Sequence Points. The parity rule causes an automatic Loss of Control failure with no roll.");
+            await this._advanceLossOfControlRung({automaticFailure:true});
+            return;
+        }
+
+        const actingMethod = String(this.actor.system.pathway?.actingMethod ?? "").trim();
+        const anchors = String(this.actor.system.pathway?.anchors ?? "").trim();
+        const extraDialogContent = `
+            <section class="loss-control-roll-adjustments">
+                <h3>Loss of Control Adjustments</h3>
+                <p>Base difficulty 6. The listed adjustments are applied to this roll.</p>
+                ${actingMethod ? `<p><strong>Acting Method:</strong> ${foundry.utils.escapeHTML(actingMethod)}</p>` : ""}
+                ${anchors ? `<p><strong>Anchors:</strong> ${foundry.utils.escapeHTML(anchors)}</p>` : ""}
+                <div class="loss-control-roll-adjustment-fields">
+                    <label>Active anchors (−1 difficulty each)
+                        <input type="number" name="activeAnchors" min="0" max="10" step="1" value="0">
+                    </label>
+                    <label class="loss-control-roll-check">
+                        <input type="checkbox" name="actingMethodMastery">
+                        <span>Acting Method mastery recognized by the Narrator (cancels up to 2 Sequence shortfall difficulty)</span>
+                    </label>
+                    <label class="loss-control-roll-check">
+                        <input type="checkbox" name="pathwayCompatibleArchetype">
+                        <span>Archetype compatible with the Pathway (+1 difficulty)</span>
+                    </label>
+                    <label>Chaos Sea pollution failures (+1 difficulty per failure)
+                        <input type="number" name="chaosSeaFailures" min="0" max="99" step="1" value="0">
+                    </label>
+                </div>
+            </section>
+        `;
+
+        const checked = value => value === true || value === "true" || value === "on" || value === "1";
+        const result = await rollD10Pool({
+            basePool:rules.effectiveDetermination,
+            sheetBonus:0,
+            situational:0,
+            difficulty:6,
+            baseLabel:"Effective Determination",
+            bonusLabel:"Determination Modifier",
+            label,
+            actor:this.actor,
+            maxPool:10,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:false,
+            allowWhenActionBlocked:true,
+            isLossOfControlRoll:true,
+            isDeterminationRoll:true,
+            extraDialogContent,
+            hideDifficultyControl:true,
+            dialogClasses:["beyond-progression-dialog"],
+            difficultyPenaltyResolver:formData => {
+                const archetypePenalty = checked(formData.pathwayCompatibleArchetype) ? 1 : 0;
+                const pollutionFailures = Math.max(0, Math.min(99, Math.trunc(Number(formData.chaosSeaFailures) || 0)));
+                return archetypePenalty + pollutionFailures;
+            },
+            difficultyReductionResolver:formData => {
+                const activeAnchors = Math.max(0, Math.min(10, Math.trunc(Number(formData.activeAnchors) || 0)));
+                const masteryReduction = checked(formData.actingMethodMastery)
+                    ? Math.min(2, rules.determinationPenalty)
+                    : 0;
+                return activeAnchors + masteryReduction;
+            },
+            successDescription:"One success prevents the Loss of Control track from advancing."
+        });
+
+        if (result && result.successes < 1) {
+            await this._advanceLossOfControlRung();
+        }
+    }
+
+    async _advanceLossOfControlRung({automaticFailure = false} = {}) {
+        const current = Math.min(4, Math.max(0, Math.trunc(Number(this.actor.system.determination?.control?.value) || 0)));
+        const next = Math.min(4, current + 1);
+        if (next === current) {
+            ui.notifications.warn("The Loss of Control track is already at its final rung.");
+            return;
+        }
+
+        try {
+            this._saveScrollPosition();
+            await this.actor.update({"system.determination.control.value":next});
+            ui.notifications.warn(automaticFailure
+                ? "The automatic Loss of Control failure advanced the track by one rung."
+                : "The failed Loss of Control roll advanced the track by one rung.");
+        } catch (error) {
+            console.error("Beyond | Could not advance Loss of Control", error);
+            ui.notifications.error("Could not advance the Loss of Control track.");
         }
     }
 
@@ -3075,11 +3257,90 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         try {
             this._saveScrollPosition();
-
-            await this.actor.update({[path]:value});
+            if (fieldName === "digestion") this._updateDigestionDisplay(value);
+            await this._updateActorWithoutSheetRender({[path]:value});
         } catch (error) {
+            if (fieldName === "digestion") {
+                this._updateDigestionDisplay(foundry.utils.getProperty(this.actor, path));
+            } else {
+                field.value = String(foundry.utils.getProperty(this.actor, path) ?? "");
+            }
             console.error("Beyond | Could not update progression", error);
             ui.notifications.error("Could not save progression changes.");
+        }
+    }
+
+    async _onSpiritualityBackgroundDraw(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable || this._spiritualityRecoveryPending) return;
+
+        const amount = Math.trunc(Number(event.currentTarget?.dataset?.spiritualityDrawAmount) || 0);
+        const flag = getSpiritualityDrawFlag(amount);
+        if (!flag) return;
+
+        this._spiritualityRecoveryPending = true;
+        this._saveScrollPosition();
+        try {
+            await this._pendingFastActorUpdate?.catch(() => {});
+            const recovery = getSpiritualityRecovery(this.actor);
+            const draw = recovery.draws.find(option => option.amount === amount);
+            if (!draw) return;
+            if (draw.used) {
+                ui.notifications.warn(`The ${amount}-point Spirituality draw has already been used. Right-click its button to reset it.`);
+                return;
+            }
+
+            const maximum = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+            const locked = getMythicalFormLockedSpirituality(this.actor);
+            const availableMaximum = Math.max(0, maximum - locked);
+            const current = Math.min(
+                availableMaximum,
+                Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.value) || 0))
+            );
+            const recovered = Math.min(amount, availableMaximum - current);
+            if (recovered <= 0) {
+                ui.notifications.info("Spirituality is already at its available maximum.");
+                return;
+            }
+
+            // Claim the once-per-session use first to prevent rapid double clicks.
+            await this.actor.setFlag("Beyond", flag, true);
+            await this.actor.update({"system.pathway.spirituality.value":current + recovered});
+            ui.notifications.info(`Recovered ${recovered} Spirituality.`);
+        } catch (error) {
+            try {
+                await this.actor.unsetFlag("Beyond", flag);
+            } catch (resetError) {
+                console.error("Beyond | Could not release the Spirituality draw after a failed update", resetError);
+            }
+            console.error("Beyond | Could not recover Spirituality", error);
+            ui.notifications.error("Could not recover Spirituality.");
+        } finally {
+            this._spiritualityRecoveryPending = false;
+        }
+    }
+
+    async _onResetSpiritualityBackgroundDraw(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable || this._spiritualityRecoveryPending) return;
+
+        const amount = Math.trunc(Number(event.currentTarget?.dataset?.spiritualityDrawAmount) || 0);
+        const flag = getSpiritualityDrawFlag(amount);
+        const draw = getSpiritualityRecovery(this.actor).draws.find(option => option.amount === amount);
+        if (!flag || !draw?.used) return;
+        this._saveScrollPosition();
+        try {
+            for (const usedFlag of [flag, ...SPIRITUALITY_DRAW_LEGACY_FLAGS]) {
+                if (this.actor.getFlag("Beyond", usedFlag) === true) {
+                    await this.actor.unsetFlag("Beyond", usedFlag);
+                }
+            }
+            ui.notifications.info(`The ${amount}-point Spirituality draw is available again.`);
+        } catch (error) {
+            console.error("Beyond | Could not reset the Spirituality draw", error);
+            ui.notifications.error("Could not reset the Spirituality draw.");
         }
     }
 
@@ -3439,32 +3700,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
 
         if (forced) {
-            const result = await rollD10Pool({
-                basePool:getEffectiveDeterminationMax(this.actor),
-                difficulty:6,
-                label:"Forced Form Exit: Loss of Control",
-                actor:this.actor,
-                maxPool:10,
-                minDifficulty:3,
-                maxDifficulty:10,
-                allowDifficultyEdit:false,
-                allowWhenActionBlocked:true,
-                baseLabel:"Effective Determination",
-                bonusLabel:"Determination Modifier",
-                isLossOfControlRoll:true,
-                isDeterminationRoll:true,
-                successDescription:"One success prevents the forced Loss of Control increase."
-            });
-            if (result && result.successes < 1) {
-                const control = Math.min(4, Math.max(0, Math.trunc(Number(this.actor.system.determination?.control?.value) || 0)));
-                const nextControl = Math.min(4, control + 1);
-                if (nextControl > control) {
-                    await this.actor.update({"system.determination.control.value":nextControl});
-                    ui.notifications.warn("The failed Loss of Control roll advanced the Loss of Control track by one rung.");
-                } else {
-                    ui.notifications.warn("The Loss of Control track is already at its final rung.");
-                }
-            }
+            await this._onLossOfControlRoll("Forced Form Exit: Loss of Control");
         }
     }
 
@@ -3605,6 +3841,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (action === "long-rest") {
             const stamina = Math.max(0, Math.trunc(Number(this.actor.system.attributes?.physical?.stamina?.value) || 0));
             const sick = this.actor.system.conditions?.lastingEffects?.sick === true;
+            const spiritualityRecovery = getSpiritualityRecovery(this.actor);
+            const spiritualityRestHours = spiritualityRecovery.restHours;
             const lethalRecovery = sick ? Math.ceil(stamina / 2) : stamina;
             const normalAggravatedRecovery = Math.ceil(stamina / 2);
             const aggravatedRecovery = sick ? Math.ceil(normalAggravatedRecovery / 2) : normalAggravatedRecovery;
@@ -3620,6 +3858,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         </select>
                     </label>
                     <p>Long Rest ${sick ? "heals half of Bashing damage" : "heals all Bashing damage"}, restores 1 Temporary Determination, and reduces Stability by 1.${sick ? " Sick halves the additional damage recovery as well." : ""}</p>
+                    ${spiritualityRestHours ? `<p>At Spirituality Background ${spiritualityRecovery.rating}, this rest restores the full Spirituality reservoir after ${spiritualityRestHours} hours.</p>` : ""}
                 `
             });
             if (!damageChoice) return;
@@ -3633,6 +3872,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     : 0,
                 "system.determination.stability.value":nextStability
             };
+            if (spiritualityRestHours) {
+                update["system.pathway.spirituality.value"] = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+            }
             if (nextStability < 7) update["system.determination.stability.collapseApplied"] = false;
             if (damageChoice.damageType === "aggravated") {
                 const healed = Math.min(aggravatedRecovery, Math.max(0, Number(damage.aggravated) || 0));
@@ -3653,7 +3895,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             await this.actor.update(update);
             await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG);
             await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG);
-            ui.notifications.info(`Long Rest completed${sick ? " (Sick halved Integrity recovery)" : ""}.`);
+            ui.notifications.info(`Long Rest completed${sick ? " (Sick halved Integrity recovery)" : ""}${spiritualityRestHours ? "; Spirituality fully restored" : ""}.`);
             return;
         }
 
@@ -3815,6 +4057,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     _onRender(context, options) {
         super._onRender(context, options);
+        if (!this._pendingFastActorUpdate) this._sheetContextStale = false;
 
         // Restore currently selected page after rerender.
         const activePage = this._activePage ??
@@ -3884,6 +4127,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             void this._onSocialSuitabilityChange(event);
         });
 
+        this.element.querySelectorAll("[data-spirituality-background-draw]").forEach(spiritualityDrawButton => {
+            spiritualityDrawButton.addEventListener("click", event => {
+                void this._onSpiritualityBackgroundDraw(event);
+            });
+            spiritualityDrawButton.addEventListener("contextmenu", event => {
+                void this._onResetSpiritualityBackgroundDraw(event);
+            });
+        });
+
         this.element.querySelector("[data-advantageous-sequences-toggle]")?.addEventListener("change", event => {
             void this._onAdvantageousSequenceSettingChange(event);
         });
@@ -3902,9 +4154,21 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
 
         this.element.querySelectorAll("[data-open-page]").forEach(button => {
-            button.addEventListener("click", event => {
+            button.addEventListener("click", async event => {
                 event.preventDefault();
                 const page = event.currentTarget.dataset.openPage;
+                if (this._sheetContextStale && page !== this._activePage) {
+                    this._saveScrollPosition();
+                    await this._pendingFastActorUpdate?.catch(() => {});
+                    this._activePage = page;
+                    try {
+                        await this.render();
+                    } catch (error) {
+                        console.error("Beyond | Could not refresh the sheet after a quick edit", error);
+                        ui.notifications.error("Could not refresh the character sheet.");
+                    }
+                    return;
+                }
                 this._saveScrollPosition();
                 this._activePage = page;
                 this.element.querySelectorAll(".field-tab").forEach(tab => {
@@ -4005,6 +4269,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             void this._onStabilityRoll();
         });
 
+        this.element.querySelector("[data-loss-control-roll]")?.addEventListener("click", event => {
+            event.preventDefault();
+            void this._onLossOfControlRoll();
+        });
+
         this.element.querySelector("[data-open-stability-history]")?.addEventListener("click", event => {
             event.preventDefault();
             void this._openStabilityHistory();
@@ -4029,10 +4298,16 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 if (path.startsWith("system.backgrounds.") && this.actor.system.backgrounds.locked) return;
 
                 this._saveScrollPosition();
-
-                await this.actor.update({
-                    [path]: Number(event.currentTarget.value)
-                });
+                const nextValue = Number(event.currentTarget.value);
+                this._updateDotLine(path, nextValue);
+                try {
+                    await this._updateActorWithoutSheetRender({[path]:nextValue});
+                } catch (error) {
+                    const currentValue = Number(foundry.utils.getProperty(this.actor, path)) || 0;
+                    this._updateDotLine(path, currentValue);
+                    console.error("Beyond | Could not update trait dots", error);
+                    ui.notifications.error("Could not save this trait value.");
+                }
             });
         });
 
@@ -4051,10 +4326,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 this._saveScrollPosition();
 
                 const input = dot.querySelector("input");
-
-                await this.actor.update({
-                    [input.dataset.path]: 0
-                });
+                const path = input.dataset.path;
+                this._updateDotLine(path, 0);
+                try {
+                    await this._updateActorWithoutSheetRender({[path]:0});
+                } catch (error) {
+                    this._updateDotLine(path, Number(foundry.utils.getProperty(this.actor, path)) || 0);
+                    console.error("Beyond | Could not reset Ability dots", error);
+                    ui.notifications.error("Could not reset this Ability.");
+                }
             });
         });
 
@@ -4073,10 +4353,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 this._saveScrollPosition();
 
                 const input = dot.querySelector("input");
-
-                await this.actor.update({
-                    [input.dataset.path]: 0
-                });
+                const path = input.dataset.path;
+                this._updateDotLine(path, 0);
+                try {
+                    await this._updateActorWithoutSheetRender({[path]:0});
+                } catch (error) {
+                    this._updateDotLine(path, Number(foundry.utils.getProperty(this.actor, path)) || 0);
+                    console.error("Beyond | Could not reset Background dots", error);
+                    ui.notifications.error("Could not reset this Background.");
+                }
             });
         });
 
@@ -4750,6 +5035,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             element.addEventListener("click", async event => {
                 event.preventDefault();
                 event.stopPropagation();
+                await this._pendingFastActorUpdate?.catch(() => {});
 
                 const type = event.currentTarget.dataset.rollType;
                 const category = event.currentTarget.dataset.category;

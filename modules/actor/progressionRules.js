@@ -175,9 +175,39 @@ export function getSequenceDifficultyPenalty(actor) {
     return transgressions !== null && transgressions >= 3 && transgressions <= 4 ? 1 : 0;
 }
 
-export function getLossOfControlDifficultyPenalty(actor) {
+export function getLossOfControlRollRules(actor) {
+    const rawSequence = actor?.system?.pathway?.sequence?.number;
+    const sequenceNumber = rawSequence === null || rawSequence === undefined || rawSequence === ""
+        ? null
+        : Number(rawSequence);
+    const hasSequence = Number.isInteger(sequenceNumber) && sequenceNumber >= 0 && sequenceNumber <= 9;
+    const sequencePoints = hasSequence ? 10 - sequenceNumber : null;
+    const effectiveDetermination = getEffectiveDeterminationMax(actor);
+    const determinationShortfall = sequencePoints === null
+        ? 0
+        : Math.max(0, sequencePoints - effectiveDetermination);
+    const determinationPenalty = hasSequence && sequenceNumber >= 7 ? determinationShortfall : 0;
+    const stability = getStabilityValue(actor);
+    const dissociatedPenalty = stability === 5 || stability === 6 ? 2 : 0;
+    const dissonancePenalty = getSequenceDifficultyPenalty(actor);
     const strain = Math.max(0, Math.trunc(Number(actor?.getFlag?.("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG)) || 0));
-    return getSequenceDifficultyPenalty(actor) + strain;
+    return {
+        hasSequence,
+        sequenceNumber:hasSequence ? sequenceNumber : null,
+        sequencePoints,
+        effectiveDetermination,
+        determinationShortfall,
+        determinationPenalty,
+        mandatoryFailure:hasSequence && sequenceNumber <= 4 && determinationShortfall > 0,
+        dissociatedPenalty,
+        dissonancePenalty,
+        mythicalFormPenalty:strain,
+        difficultyPenalty:determinationPenalty + dissociatedPenalty + dissonancePenalty + strain
+    };
+}
+
+export function getLossOfControlDifficultyPenalty(actor) {
+    return getLossOfControlRollRules(actor).difficultyPenalty;
 }
 
 export function getMythicalFormPhysicalPenalty(actor, attributeKey) {

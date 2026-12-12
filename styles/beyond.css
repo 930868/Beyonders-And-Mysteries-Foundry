@@ -1010,6 +1010,13 @@ h3 {
     gap: 4px;
 }
 
+.beyonder-sheet .background-track-label {
+    flex:0 0 auto;
+    color:#a0896f;
+    font-size:10px;
+    white-space:nowrap;
+}
+
 .beyonder-sheet .background-dot {
     flex: 0 0 auto;
 }
@@ -1643,6 +1650,44 @@ h3 {
     color: #c3a067;
     font-family: "BeyondFancy";
     font-size: 18px;
+}
+
+.beyonder-sheet .spirituality-recovery-description {
+    max-width:100%;
+    margin:-6px 0;
+    color:#c8b99f;
+    font-size:12px;
+    line-height:1.35;
+    text-align:center;
+}
+
+.beyonder-sheet .spirituality-recovery-actions {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:6px;
+}
+
+.beyonder-sheet .spirituality-recovery-button {
+    min-height:28px;
+    padding:4px 10px;
+    border:1px solid #9a7a4d;
+    border-radius:3px;
+    background:#25232c;
+    color:#d8b576;
+    cursor:pointer;
+}
+
+.beyonder-sheet .spirituality-recovery-button.used,
+.beyonder-sheet .spirituality-recovery-button:disabled {
+    border-color:#554833;
+    background:#25232c;
+    color:#85745c;
+    opacity:.55;
+}
+
+.beyonder-sheet .spirituality-recovery-button.used {
+    cursor:not-allowed;
 }
 
 
@@ -4948,6 +4993,75 @@ h3 {
     margin-top:8px;
     color:#d59b91;
     font-size:12px;
+}
+
+.progression-loss-control-roll-note {
+    margin:9px 0 6px;
+    color:#c8b99f;
+    font-size:12px;
+    line-height:1.35;
+}
+
+.progression-loss-control-roll {
+    min-height:28px;
+    padding:3px 10px;
+    border:1px solid #9a7a4d;
+    border-radius:3px;
+    background:#25232c;
+    color:#d8b576;
+    cursor:pointer;
+}
+
+.progression-loss-control-roll:hover:not(:disabled) {
+    border-color:#d4a756;
+    background:#302a28;
+}
+
+.progression-loss-control-roll:disabled {
+    cursor:default;
+    opacity:.55;
+}
+
+.loss-control-roll-adjustments {
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    padding:9px;
+    border:1px solid #806c4d;
+    background:#1b1a21;
+}
+
+.loss-control-roll-adjustments h3,
+.loss-control-roll-adjustments p {
+    margin:0;
+}
+
+.loss-control-roll-adjustment-fields {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:7px 12px;
+}
+
+.loss-control-roll-adjustment-fields > label {
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+}
+
+.loss-control-roll-adjustment-fields .loss-control-roll-check {
+    flex-direction:row;
+    align-items:flex-start;
+    gap:6px;
+}
+
+.loss-control-roll-adjustment-fields input[type="number"] {
+    width:100%;
+}
+
+@media (max-width:560px) {
+    .loss-control-roll-adjustment-fields {
+        grid-template-columns:minmax(0,1fr);
+    }
 }
 
 .progression-stability-rolls {
@@ -8425,4 +8539,35 @@ h3 {
 .chat-message .beyond-round-reminder-actor p {
     margin:2px 0 0;
     white-space:pre-wrap;
+}
+
+.chat-message .beyond-round-spirituality {
+    padding-top:5px;
+    border-top:1px solid #554833;
+}
+
+.chat-message .beyond-round-spirituality h4 {
+    margin:0 0 3px;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:13px;
+}
+
+.chat-message .beyond-round-spirituality ul {
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+    margin:0;
+    padding:0;
+    list-style:none;
+}
+
+.chat-message .beyond-round-spirituality li {
+    display:flex;
+    justify-content:space-between;
+    gap:8px;
+}
+
+.chat-message .beyond-round-spirituality li strong {
+    color:#ece3d3;
 }

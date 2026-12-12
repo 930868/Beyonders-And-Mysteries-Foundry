@@ -342,19 +342,19 @@
                                     {{/each}}
                                 </div>
 
-                                <!-- Legendary Levels -->
-                                <div class="background-legendary-dots">
-                                    {{#each background.legendaryDots as |dot|}}
-                                        <label class="attribute-dot background-dot background-legendary-dot">
-                                            <input type="checkbox"
-                                                data-path="system.backgrounds.{{background.name}}.legendary"
-                                                value="{{dot.value}}"
-                                                {{#if dot.checked}}checked{{/if}}
-                                                {{#unless dot.editable}}disabled{{/unless}}>
-                                            <span>{{#if dot.checked}}✦{{else}}✧{{/if}}</span>
-                                        </label>
-                                    {{/each}}
-                                </div>
+                                    <!-- Legendary Levels -->
+                                    <div class="background-legendary-dots">
+                                        {{#each background.legendaryDots as |dot|}}
+                                            <label class="attribute-dot background-dot background-legendary-dot">
+                                                <input type="checkbox"
+                                                    data-path="system.backgrounds.{{background.name}}.legendary"
+                                                    value="{{dot.value}}"
+                                                    {{#if dot.checked}}checked{{/if}}
+                                                    {{#unless dot.editable}}disabled{{/unless}}>
+                                                <span>{{#if dot.checked}}✦{{else}}✧{{/if}}</span>
+                                            </label>
+                                        {{/each}}
+                                    </div>
 
                             </div>
                         </div>
@@ -569,6 +569,16 @@
                         <span class="spirituality-empty">No pathway</span>
                     {{/unless}}
                 </div>
+                {{#if spiritualityRecovery.description}}
+                    <p class="spirituality-recovery-description">{{spiritualityRecovery.description}}</p>
+                {{/if}}
+                {{#if spiritualityRecovery.draws.length}}
+                    <div class="spirituality-recovery-actions">
+                        {{#each spiritualityRecovery.draws as |draw|}}
+                            <button type="button" class="spirituality-recovery-button {{#if draw.used}}used{{/if}}" data-spirituality-background-draw data-spirituality-draw-amount="{{draw.amount}}" aria-disabled="{{#if draw.used}}true{{else}}false{{/if}}" title="{{#if draw.used}}Already used this session. Right-click to reset this draw.{{else}}Right-click to reset this draw.{{/if}}" {{#unless ../editable}}disabled{{/unless}}>{{draw.label}}</button>
+                        {{/each}}
+                    </div>
+                {{/if}}
             </div>
             <div class="determination">
 
@@ -955,6 +965,18 @@
                                 </div>
                             {{/each}}
                         </div>
+                        <p class="progression-loss-control-roll-note">
+                            Pool: {{progressionPage.lossControlEffectiveDetermination}} Effective Determination dice · Base difficulty 6.
+                            {{#if progressionPage.canRollLossOfControl}}
+                                Sequence Points: {{progressionPage.lossControlSequencePoints}}.
+                                {{#if progressionPage.lossControlMandatoryFailure}}The Sequence parity rule means this automatically fails without a roll.{{/if}}
+                            {{else}}
+                                Assign a valid Pathway Sequence to enable this roll.
+                            {{/if}}
+                        </p>
+                        <button type="button" class="progression-loss-control-roll" data-loss-control-roll {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canRollLossOfControl}}disabled{{/unless}}>
+                            {{#if progressionPage.lossControlMandatoryFailure}}Resolve Automatic Failure{{else}}Roll Loss of Control{{/if}}
+                        </button>
                         {{#if progressionPage.controlAtFinalRung}}<small>Final rung; reaching this point is almost equivalent to death.</small>{{/if}}
                     </section>
                 </div>
@@ -1442,8 +1464,8 @@
     </div>
     <div class="interlude-cat-footer" data-interlude-cat-footer hidden>
         <img class="interlude-cat-image" src="systems/Beyond/assets/Other/KleinCat.png"
-            data-play-interlude-meow data-tooltip="Huge thanks to Dante and Glacius for supporting this project!"
-            title="Huge thanks to Dante and Glacius for supporting this project!"
+            data-play-interlude-meow data-tooltip="Huge thanks to Dante, Glacius for supporting this project!<br>Mr.Headless for help with setting up the GitHub Repo!"
+            title="Thank You Cat"
             alt="Klein the cat. Click to hear a meow." role="button" tabindex="0">
     </div>
 </div>
