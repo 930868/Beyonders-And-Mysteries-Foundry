@@ -1,3 +1,7 @@
-2026/12/11-18:06:48.392 3880 Recovering log #83
-2026/12/11-18:06:48.396 3880 Delete type=0 #83
-2026/12/11-18:06:48.396 3880 Delete type=3 #82
+2026/12/12-15:20:41.690 838 Log #87: 7 ops saved to Table #88 OK
+2026/12/12-15:20:41.691 838 Archiving C:\Users\K\AppData\Local\FoundryVTT14\Data\systems\Beyond\packs\pathways/000087.log: OK
+2026/12/12-15:20:41.691 838 Table #61: 1 entries OK
+2026/12/12-15:20:41.691 838 Table #72: 1 entries OK
+2026/12/12-15:20:41.691 838 Table #88: 7 entries OK
+2026/12/12-15:20:41.693 838 Archiving C:\Users\K\AppData\Local\FoundryVTT14\Data\systems\Beyond\packs\pathways/MANIFEST-000086: OK
+2026/12/12-15:20:41.695 838 **** Repaired leveldb C:\Users\K\AppData\Local\FoundryVTT14\Data\systems\Beyond\packs\pathways; recovered 3 files; 6782 bytes. Some data may have been lost. ****

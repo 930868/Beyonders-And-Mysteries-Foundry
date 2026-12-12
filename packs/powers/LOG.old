@@ -1,3 +1,6 @@
-2026/12/11-18:06:48.405 37d4 Recovering log #24
-2026/12/11-18:06:48.409 37d4 Delete type=0 #24
-2026/12/11-18:06:48.409 37d4 Delete type=3 #23
+2026/12/12-15:20:41.714 42dc Log #28: 70 ops saved to Table #29 OK
+2026/12/12-15:20:41.716 42dc Archiving C:\Users\K\AppData\Local\FoundryVTT14\Data\systems\Beyond\packs\powers/000028.log: OK
+2026/12/12-15:20:41.716 42dc Table #13: 139 entries OK
+2026/12/12-15:20:41.717 42dc Table #29: 70 entries OK
+2026/12/12-15:20:41.719 42dc Archiving C:\Users\K\AppData\Local\FoundryVTT14\Data\systems\Beyond\packs\powers/MANIFEST-000027: OK
+2026/12/12-15:20:41.721 42dc **** Repaired leveldb C:\Users\K\AppData\Local\FoundryVTT14\Data\systems\Beyond\packs\powers; recovered 2 files; 318110 bytes. Some data may have been lost. ****
