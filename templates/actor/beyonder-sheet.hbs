@@ -634,6 +634,9 @@
                 </div>
 
             </div>
+            <div class="determination-roll-actions">
+                <button type="button" class="determination-roll-button" data-determination-roll {{#unless editable}}disabled{{/unless}} {{#unless determination.canRoll}}disabled{{/unless}}>Roll Determination</button>
+            </div>
             </div>
         </div>
 
@@ -683,9 +686,14 @@
                         {{/if}}
                     </div>
 
-                    {{#if pathwayPage.hasPathway}}
-                        <button class="pathway-remove-button" type="button" data-remove-pathway {{#unless editable}}disabled{{/unless}}>Remove Pathway</button>
-                    {{/if}}
+                    <div class="pathway-overview-actions">
+                        {{#if pathwayPage.hasSequence}}
+                            <button class="pathway-sequence-roll-button" type="button" data-sequence-roll {{#unless editable}}disabled{{/unless}}>Sequence Roll</button>
+                        {{/if}}
+                        {{#if pathwayPage.hasPathway}}
+                            <button class="pathway-remove-button" type="button" data-remove-pathway {{#unless editable}}disabled{{/unless}}>Remove Pathway</button>
+                        {{/if}}
+                    </div>
                 </div>
             </section>
             {{#if mythicalForm.active}}

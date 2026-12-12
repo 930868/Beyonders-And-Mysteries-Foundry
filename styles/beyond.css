@@ -1729,6 +1729,27 @@ h3 {
     width: 100%;
 }
 
+.beyonder-sheet .determination-roll-actions {
+    display:flex;
+    justify-content:center;
+    margin-top:12px;
+}
+
+.beyonder-sheet .determination-roll-button {
+    min-width:160px;
+    padding:5px 12px;
+    border:1px solid #9a7a4d;
+    border-radius:3px;
+    background:#25232c;
+    color:#d8b576;
+    cursor:pointer;
+}
+
+.beyonder-sheet .determination-roll-button:disabled {
+    opacity:.5;
+    cursor:default;
+}
+
 .beyonder-sheet .interlude-placeholder {
     margin-top: 20px;
     padding: 18px;
@@ -4484,17 +4505,40 @@ h3 {
     color:#c3a067;
 }
 
+.pathway-overview-actions {
+    display:flex;
+    justify-content:flex-end;
+    gap:8px;
+    margin-top:14px;
+}
+
+.pathway-overview-actions:empty {
+    display:none;
+}
+
+.pathway-sequence-roll-button,
 .pathway-remove-button {
-    display:block;
     width:fit-content;
     min-height:32px;
-    margin:14px 0 0 auto;
     padding:5px 12px;
-    border:1px solid #8a4b4b;
     border-radius:2px;
     background:#25232c;
-    color:#d59b91;
     cursor:pointer;
+}
+
+.pathway-sequence-roll-button {
+    border:1px solid #c3a067;
+    color:#c3a067;
+}
+
+.pathway-sequence-roll-button:hover:not(:disabled) {
+    border-color:#e0bb7f;
+    background:#302b24;
+}
+
+.pathway-remove-button {
+    border:1px solid #8a4b4b;
+    color:#d59b91;
 }
 
 .pathway-remove-button:hover:not(:disabled) {
@@ -4502,6 +4546,7 @@ h3 {
     background:#30232a;
 }
 
+.pathway-sequence-roll-button:disabled,
 .pathway-remove-button:disabled {
     opacity:.5;
     cursor:default;

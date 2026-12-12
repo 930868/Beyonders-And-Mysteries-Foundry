@@ -17,6 +17,7 @@ import {
     getSequenceStabilityPoolPenalty,
     getStabilityPoolPenalty,
     getStabilityValue,
+    getSpiritualityInvestmentLimit,
     getUsableSpirituality
 } from "../actor/progressionRules.js";
 import {recordMythicalFormSpiritualitySpend} from "../actor/mythicalCreatureForm.js";
@@ -380,6 +381,7 @@ export async function rollD10Pool({
     ============================================ */
 
     const currentSpirituality = getUsableSpirituality(actor);
+    const spiritualityInvestmentLimit = getSpiritualityInvestmentLimit(actor);
     const configuredSpiritualityCost = Math.trunc(Number(fixedSpiritualityCost) || 0);
     if (!Number.isInteger(configuredSpiritualityCost) || configuredSpiritualityCost < 0) {
         ui.notifications.warn("This Power has an invalid Spirituality cost.");
@@ -391,7 +393,7 @@ export async function rollD10Pool({
     }
     let spiritualityCost = configuredSpiritualityCost > currentSpirituality ? 0 : configuredSpiritualityCost;
     let spiritualityAvailable = allowSpiritualitySpending
-        ? Math.max(0, currentSpirituality - spiritualityCost)
+        ? Math.min(spiritualityInvestmentLimit, Math.max(0, currentSpirituality - spiritualityCost))
         : 0;
 
     const determinationAvailable = Math.max(
@@ -416,7 +418,6 @@ export async function rollD10Pool({
         attributeScore,
         bonus,
         modifier,
-        spiritualitySpent = 0,
         powerModifier = 0,
         selectedKey = null
     ) => {
@@ -443,7 +444,7 @@ export async function rollD10Pool({
             maxPool,
             Math.max(
                 0,
-                base + attributeScore + bonus + modifier + spiritualitySpent + powerModifier + mythicDice + sequenceDice + effectMakerBonusDice +
+                base + attributeScore + bonus + modifier + powerModifier + mythicDice + sequenceDice + effectMakerBonusDice +
                     getStabilityPoolPenalty(actor, activeAttributeKey) +
                     getMythicalFormPhysicalPenalty(actor, activeAttributeKey) +
                     conditionModifiers.dice +
@@ -456,13 +457,18 @@ export async function rollD10Pool({
         currentBasePool,
         currentAttributeValue,
         currentSheetBonus,
-        initialSituational,
-        0
+        initialSituational
     );
 
     let activeRollEffectsExpanded = false;
-    const getApplicableRollEffects = selectedKey => {
+    const getApplicableRollEffects = (selectedKey, spiritualitySpend = 0, determinationSpend = 0) => {
         const effects = [];
+        if (spiritualitySpend > 0) {
+            effects.push({source:"Spirituality", description:`-${spiritualitySpend} difficulty on this roll, subject to the overall reduction cap and difficulty floor.`});
+        }
+        if (determinationSpend > 0) {
+            effects.push({source:"Determination", description:`+${determinationSpend} automatic success${determinationSpend === 1 ? "" : "es"}.`});
+        }
         if (advantageousSequenceSuccesses) {
             effects.push({
                 source:"Advantageous Sequences",
@@ -687,6 +693,7 @@ export async function rollD10Pool({
             otherReduction = Math.max(0, Math.trunc(Number(difficultyReductionResolver(formData)) || 0));
         }
         const situationalDifficultyValue = Math.trunc(Number(formData.situationalDifficulty ?? initialSituationalDifficulty) || 0);
+        const spiritualitySpent = Math.max(0, Math.trunc(Number(formData.spiritualitySpent) || 0));
         otherReduction += effectMakerBonusDifficulty;
         if (trainingIsActive) otherReduction += 1;
         otherReduction += mythicProficiencyReduction;
@@ -695,6 +702,7 @@ export async function rollD10Pool({
             Math.max(0, -additionalPenalty) +
             Math.max(0, -situationalDifficultyValue) +
             Math.max(0, Math.trunc(Number(powerReduction) || 0)) +
+            spiritualitySpent +
             otherReduction +
             conditionModifiers.difficultyReduction +
             (reposeDeterminationBonusActive ? 1 : 0);
@@ -950,7 +958,7 @@ export async function rollD10Pool({
                         ` : ""}
 
                         ${configuredSpiritualityCost > 0 ? `
-                            <p class="beyond-roll-fixed-spirituality-cost" data-power-cost-note>${spiritualityCost > 0 ? `Power cost: ${spiritualityCost} Spirituality.` : "Power cost skipped."} Remaining available to spend for dice: ${spiritualityAvailable}.</p>
+                            <p class="beyond-roll-fixed-spirituality-cost" data-power-cost-note>${spiritualityCost > 0 ? `Power cost: ${spiritualityCost} Spirituality.` : "Power cost skipped."} Available for difficulty reduction: ${spiritualityAvailable}.</p>
                         ` : ""}
 
                         ${allowSpiritualitySpending ? `
@@ -978,7 +986,7 @@ export async function rollD10Pool({
                             </div>
 
                             <input type="hidden" name="spiritualitySpent" value="0">
-                            <small data-spirituality-available-note>Available to spend for dice: ${spiritualityAvailable}</small>
+                            <small data-spirituality-available-note>−1 difficulty each; ${spiritualityAvailable} available</small>
                         </div>
                         ` : ""}
 
@@ -1083,7 +1091,13 @@ export async function rollD10Pool({
                     if (!effectsContainer) return;
                     const currentDetails = effectsContainer.querySelector("[data-active-roll-effects]");
                     if (currentDetails) activeRollEffectsExpanded = currentDetails.open;
-                    effectsContainer.innerHTML = getApplicableRollEffects(selectedAttributeOption?.value ?? attributeKey);
+                    const spiritualitySpend = Number(root.querySelector('input[name="spiritualitySpent"]')?.value) || 0;
+                    const determinationSpend = Number(root.querySelector('input[name="determinationDeclared"]')?.value) || 0;
+                    effectsContainer.innerHTML = getApplicableRollEffects(
+                        selectedAttributeOption?.value ?? attributeKey,
+                        spiritualitySpend,
+                        determinationSpend
+                    );
                     bindRollEffectsDisclosure();
                 };
                 bindRollEffectsDisclosure();
@@ -1160,7 +1174,6 @@ export async function rollD10Pool({
                         currentAttributeValue,
                         currentSheetBonus,
                         modifier,
-                        resourceSpendValues.spiritualitySpent,
                         selectedPowerModifier
                     );
                 };
@@ -1169,7 +1182,7 @@ export async function rollD10Pool({
                 powerCostToggle?.addEventListener("change", () => {
                     spiritualityCost = powerCostToggle.checked ? configuredSpiritualityCost : 0;
                     spiritualityAvailable = allowSpiritualitySpending
-                        ? Math.max(0, currentSpirituality - spiritualityCost)
+                        ? Math.min(spiritualityInvestmentLimit, Math.max(0, currentSpirituality - spiritualityCost))
                         : 0;
                     resourceSpendLimits.spiritualitySpent = spiritualityAvailable;
                     resourceSpendValues.spiritualitySpent = Math.min(
@@ -1192,11 +1205,13 @@ export async function rollD10Pool({
                     if (note) {
                         note.textContent = `${spiritualityCost > 0
                             ? `Power cost: ${spiritualityCost} Spirituality.`
-                            : "Power cost skipped."} Remaining available to spend for dice: ${spiritualityAvailable}.`;
+                            : "Power cost skipped."} Available for difficulty reduction: ${spiritualityAvailable}.`;
                     }
                     const availableNote = root.querySelector("[data-spirituality-available-note]");
-                    if (availableNote) availableNote.textContent = `Available to spend for dice: ${spiritualityAvailable}`;
+                    if (availableNote) availableNote.textContent = `−1 difficulty each; ${spiritualityAvailable} available`;
                     updateTotal();
+                    updateDifficultyTotal();
+                    refreshActiveRollEffects();
                 });
 
                 const getCurrentFormValues = () => {
@@ -1361,6 +1376,8 @@ export async function rollD10Pool({
                         });
 
                         updateTotal();
+                        if (resource === "spiritualitySpent") updateDifficultyTotal();
+                        refreshActiveRollEffects();
                     });
                 });
 
@@ -1546,7 +1563,7 @@ export async function rollD10Pool({
         const shouldPayPowerCost = toggleValue === true || toggleValue === "true" || toggleValue === "on";
         spiritualityCost = shouldPayPowerCost ? configuredSpiritualityCost : 0;
         spiritualityAvailable = allowSpiritualitySpending
-            ? Math.max(0, currentSpirituality - spiritualityCost)
+            ? Math.min(spiritualityInvestmentLimit, Math.max(0, currentSpirituality - spiritualityCost))
             : 0;
     }
 
@@ -1714,7 +1731,6 @@ export async function rollD10Pool({
         isAbilityRoll ? attributeValueValue : 0,
         sheetBonusValue,
         situationalValue,
-        spiritualitySpent,
         selectedPowerModifier,
         selectedAttributeKey
     );
@@ -1744,6 +1760,7 @@ export async function rollD10Pool({
 
     if (
         spiritualityCost + spiritualitySpent > getUsableSpirituality(actor) ||
+        spiritualitySpent > getSpiritualityInvestmentLimit(actor) ||
         determinationDeclared > currentDetermination
     ) {
         ui.notifications.warn(
@@ -1835,7 +1852,7 @@ export async function rollD10Pool({
 
         // Base Pool is displayed on its own row.
         // Ability rolls show the selected Attribute score separately.
-        // Spirituality adds dice; Determination adds successes, not dice.
+        // Spirituality lowers difficulty; Determination adds successes, not dice.
 
         const poolBreakdown = `
             ${spiritualityCost > 0 ? `
@@ -1958,7 +1975,7 @@ export async function rollD10Pool({
                 ${spiritualitySpent > 0 ? `
                     <div class="beyond-roll-stat">
                         <span>Spirituality Spent</span>
-                        <strong>+${spiritualitySpent}d</strong>
+                        <strong>-${spiritualitySpent} difficulty</strong>
                     </div>
                 ` : ""}
 
@@ -2170,6 +2187,7 @@ export async function rollD10Pool({
 
             if (
                 totalSpiritualityCost > getUsableSpirituality(actor) ||
+                spiritualitySpent > getSpiritualityInvestmentLimit(actor) ||
                 determinationDeclared > latestDetermination
             ) {
                 console.error("Beyond | Roll posted, but resources changed before spending.");

@@ -144,6 +144,12 @@ export function getUsableSpirituality(actor) {
     return Math.max(0, current - exhaustion);
 }
 
+/** Maximum Spirituality a character can invest in a single roll, independent of Pathway profile. */
+export function getSpiritualityInvestmentLimit(actor) {
+    const maximum = Math.max(0, Math.trunc(Number(actor?.system?.pathway?.spirituality?.max) || 0));
+    return Math.floor(maximum / 2);
+}
+
 export function getConditionMovementMultiplier(actor) {
     const conditions = actor?.system?.conditions?.physical ?? {};
     if (conditions.grappled === true || conditions.immobilized === true || conditions.paralyzed === true || conditions.petrified === true) return 0;

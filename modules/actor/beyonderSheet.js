@@ -9,6 +9,7 @@ import {
     getIntegrityPenalty,
     getLossOfControlRollRules,
     getStabilityValue,
+    getSpiritualityInvestmentLimit,
     getUsableSpirituality
 } from "./progressionRules.js";
 import {
@@ -190,7 +191,12 @@ function getEffectMakerSpiritualityReductionLimit(actor, attempt, activeEffectCo
     const activeCount = Math.max(0, Math.trunc(Number(activeEffectCount) || 0));
     const baseDifficulty = getEffectMakerAttemptDifficulty(attempt) + activeCount;
     const availableSpirituality = getUsableSpirituality(actor);
-    return Math.min(3, Math.max(0, baseDifficulty - 3), availableSpirituality);
+    return Math.min(
+        3,
+        Math.max(0, baseDifficulty - 3),
+        availableSpirituality,
+        getSpiritualityInvestmentLimit(actor)
+    );
 }
 
 function getEffectMakerDeterminationLimit(actor) {
@@ -1252,6 +1258,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         context.determination = {
             max: determinationMax,
             baseMax:determinationBaseMax,
+            canRoll:determinationMax > 0,
             temp: determinationTemp,
 
             maxBoxes: Array.from({length: determinationBoxCount}, (_, i) => ({
@@ -2006,6 +2013,67 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             console.error("Beyond | Could not save Stability roll history", error);
             ui.notifications.error("Could not save Stability roll history.");
         }
+    }
+
+    async _onDeterminationRoll(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+
+        const pool = getEffectiveDeterminationMax(this.actor);
+        if (pool <= 0) {
+            ui.notifications.warn("Effective maximum Determination is 0, so no Determination roll is available.");
+            return;
+        }
+
+        this._saveScrollPosition();
+        await rollD10Pool({
+            basePool:pool,
+            sheetBonus:0,
+            situational:0,
+            difficulty:6,
+            baseLabel:"Effective Determination",
+            bonusLabel:"Determination Modifier",
+            label:"Determination Roll",
+            actor:this.actor,
+            maxPool:10,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowWhenActionBlocked:true,
+            isDeterminationRoll:true
+        });
+    }
+
+    async _onSequenceRoll(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+
+        const sequenceValue = this.actor.system.pathway?.sequence?.number;
+        const sequence = Number(sequenceValue);
+        if (sequenceValue === null || sequenceValue === undefined || sequenceValue === "" ||
+            !Number.isInteger(sequence) || sequence < 0 || sequence > 9) {
+            ui.notifications.warn("Assign a valid Pathway Sequence before rolling.");
+            return;
+        }
+
+        this._saveScrollPosition();
+        await rollD10Pool({
+            basePool:10 - sequence,
+            sheetBonus:0,
+            situational:0,
+            difficulty:6,
+            baseLabel:"Sequence Points",
+            bonusLabel:"Sequence Modifier",
+            label:"Sequence Roll",
+            actor:this.actor,
+            maxPool:10,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowWhenActionBlocked:true,
+            allowSpiritualitySpending:true,
+            isSequenceRoll:true
+        });
     }
 
     async _promptPathwayAttributeScores(options, title) {
@@ -4248,6 +4316,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             void this._onRemovePathway(event);
         });
 
+        this.element.querySelector("[data-sequence-roll]")?.addEventListener("click", event => {
+            void this._onSequenceRoll(event);
+        });
+
         this.element.querySelector("[data-clear-digestion-overflow]")?.addEventListener("contextmenu", event => {
             void this._onClearDigestionOverflow(event);
         });
@@ -4267,6 +4339,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelector("[data-stability-roll]")?.addEventListener("click", event => {
             event.preventDefault();
             void this._onStabilityRoll();
+        });
+
+        this.element.querySelector("[data-determination-roll]")?.addEventListener("click", event => {
+            void this._onDeterminationRoll(event);
         });
 
         this.element.querySelector("[data-loss-control-roll]")?.addEventListener("click", event => {
