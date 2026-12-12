@@ -20,7 +20,7 @@ The system is inspired by the main elements of the original universe:
 - **Beyonder Abilities:** Supernatural powers associated with each Pathway and Sequence.
 - **Mysticism:** Rituals, supernatural phenomena, and the mysteries surrounding the world.
 
-## Installation
+## Installation (On release)
 
 1. Open Foundry Virtual Tabletop.
 2. Navigate to **Game Systems**.
