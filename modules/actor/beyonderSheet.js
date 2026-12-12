@@ -2040,6 +2040,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             minDifficulty:3,
             maxDifficulty:10,
             allowWhenActionBlocked:true,
+            allowExtendedRoll:true,
             isDeterminationRoll:true
         });
     }
@@ -2072,6 +2073,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             maxDifficulty:10,
             allowWhenActionBlocked:true,
             allowSpiritualitySpending:true,
+            allowExtendedRoll:true,
             isSequenceRoll:true
         });
     }
@@ -5278,7 +5280,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     abilityValue,
                     abilityKey:type === "ability" ? `${category}.${name}` : null,
                     untrained,
-                    relevantPowers
+                    relevantPowers,
+                    allowExtendedRoll:true
                 });
             });
         });

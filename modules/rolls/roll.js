@@ -160,6 +160,7 @@ export async function rollD10Pool({
     allowDifficultyEdit = true,
     allowWhenActionBlocked = false,
     allowSpiritualitySpending = false,
+    allowExtendedRoll = false,
     fixedSpiritualityCost = 0,
     allowFixedSpiritualityCostToggle = false,
     silentRoll = false,
@@ -821,6 +822,56 @@ export async function rollD10Pool({
         `
         : "";
 
+    const storedExtendedRollHistory = allowExtendedRoll && actor
+        ? actor.getFlag("Beyond", "extendedRollHistory")
+        : [];
+    const extendedRollHistory = Array.isArray(storedExtendedRollHistory)
+        ? storedExtendedRollHistory
+            .filter(entry => entry && typeof entry === "object" && String(entry.id ?? "") &&
+                String(entry.name ?? "").trim() && Number.isSafeInteger(Number(entry.target)) && Number(entry.target) > 0)
+            .map(entry => ({
+                id:String(entry.id),
+                name:String(entry.name).trim(),
+                target:Number(entry.target),
+                successes:Math.max(0, Math.trunc(Number(entry.successes) || 0))
+            }))
+        : [];
+
+    const extendedRollHTML = allowExtendedRoll && actor && !silentRoll
+        ? `
+            <section class="beyond-roll-extended">
+                <label class="beyond-roll-extended-toggle">
+                    <input type="checkbox" name="extendedRoll" data-extended-roll-toggle>
+                    <span>Extended Roll</span>
+                </label>
+                <div class="beyond-roll-extended-fields" data-extended-roll-fields hidden>
+                    ${extendedRollHistory.length ? `
+                        <div class="beyond-roll-extended-history-row">
+                            <label class="beyond-roll-extended-existing-label">Continue an existing roll
+                                <select name="extendedRollHistoryId" data-extended-roll-history>
+                                    <option value="new">Start a new extended roll</option>
+                                    ${extendedRollHistory.map(entry => `
+                                        <option value="${foundry.utils.escapeHTML(entry.id)}">${foundry.utils.escapeHTML(entry.name)} · ${entry.successes}/${entry.target}</option>
+                                    `).join("")}
+                                </select>
+                            </label>
+                            ${actor.isOwner || game.user.isGM ? `<button type="button" class="beyond-roll-extended-remove" data-extended-roll-remove hidden>Remove</button>` : ""}
+                        </div>
+                    ` : `<input type="hidden" name="extendedRollHistoryId" value="new">`}
+                    <div class="beyond-roll-extended-new-fields" data-extended-roll-new-fields>
+                        <label>Name
+                            <input type="text" name="extendedRollName" maxlength="120" autocomplete="off" placeholder="Name this extended roll">
+                        </label>
+                        <label>Target Amount
+                            <input type="number" name="extendedRollTarget" min="1" step="1" inputmode="numeric" placeholder="Successes needed">
+                        </label>
+                    </div>
+                    <p class="beyond-roll-extended-progress" data-extended-roll-progress hidden></p>
+                </div>
+            </section>
+        `
+        : "";
+
     const mythicRollScopeHTML = mythicAuthorityCheckAvailable
         ? `
             <label class="mythic-roll-scope">
@@ -873,6 +924,7 @@ export async function rollD10Pool({
             content: `
                 <div class="beyond-roll-content">
 
+                    ${extendedRollHTML}
                     ${extraDialogContent}
                     ${mythicRollScopeHTML}
                     <div data-roll-effects-container>${getApplicableRollEffects(initialEffectAttribute)}</div>
@@ -1101,6 +1153,87 @@ export async function rollD10Pool({
                     bindRollEffectsDisclosure();
                 };
                 bindRollEffectsDisclosure();
+
+                const extendedRollToggle = root.querySelector("[data-extended-roll-toggle]");
+                const extendedRollFields = root.querySelector("[data-extended-roll-fields]");
+                const extendedRollHistorySelect = root.querySelector("[data-extended-roll-history]");
+                const extendedRollRemoveButton = root.querySelector("[data-extended-roll-remove]");
+                const extendedRollNewFields = root.querySelector("[data-extended-roll-new-fields]");
+                const extendedRollProgress = root.querySelector("[data-extended-roll-progress]");
+                const extendedRollName = root.querySelector('input[name="extendedRollName"]');
+                const extendedRollTarget = root.querySelector('input[name="extendedRollTarget"]');
+                const updateExtendedRollFields = () => {
+                    if (!extendedRollFields || !extendedRollToggle) return;
+                    const enabled = extendedRollToggle.checked;
+                    const selectedId = extendedRollHistorySelect?.value ?? "new";
+                    const existing = extendedRollHistory.find(entry => entry.id === selectedId);
+                    const creatingNew = !existing;
+
+                    extendedRollFields.hidden = !enabled;
+                    if (extendedRollHistorySelect) extendedRollHistorySelect.disabled = !enabled;
+                    if (extendedRollRemoveButton) extendedRollRemoveButton.hidden = !enabled || !existing;
+                    if (extendedRollNewFields) extendedRollNewFields.hidden = !enabled || !creatingNew;
+                    if (extendedRollName) {
+                        extendedRollName.disabled = !enabled || !creatingNew;
+                        extendedRollName.required = enabled && creatingNew;
+                    }
+                    if (extendedRollTarget) {
+                        extendedRollTarget.disabled = !enabled || !creatingNew;
+                        extendedRollTarget.required = enabled && creatingNew;
+                    }
+                    if (extendedRollProgress) {
+                        extendedRollProgress.hidden = !enabled || !existing;
+                        extendedRollProgress.textContent = existing
+                            ? `${existing.name}: ${existing.successes}/${existing.target} Target Amount.`
+                            : "";
+                    }
+                };
+                extendedRollToggle?.addEventListener("change", updateExtendedRollFields);
+                extendedRollHistorySelect?.addEventListener("change", updateExtendedRollFields);
+                extendedRollRemoveButton?.addEventListener("click", async clickEvent => {
+                    clickEvent.preventDefault();
+                    clickEvent.stopPropagation();
+                    if (!actor || (!game.user.isGM && !actor.isOwner) || extendedRollRemoveButton.disabled) return;
+
+                    const selectedId = String(extendedRollHistorySelect?.value ?? "");
+                    const selectedEntry = extendedRollHistory.find(entry => entry.id === selectedId);
+                    if (!selectedEntry) return;
+                    const confirmed = await foundry.applications.api.DialogV2.confirm({
+                        classes:["beyond-roll-dialog"],
+                        window:{title:"Remove Extended Roll?"},
+                        content:`<p>Remove <strong>${foundry.utils.escapeHTML(selectedEntry.name)}</strong> (${selectedEntry.successes}/${selectedEntry.target}) from this character's extended roll history?</p>`,
+                        rejectClose:false
+                    });
+                    if (!confirmed) return;
+
+                    extendedRollRemoveButton.disabled = true;
+                    try {
+                        const storedHistory = actor.getFlag("Beyond", "extendedRollHistory");
+                        const currentHistory = Array.isArray(storedHistory) ? storedHistory : [];
+                        const nextHistory = currentHistory.filter(entry => String(entry?.id ?? "") !== selectedId);
+                        if (nextHistory.length === currentHistory.length) {
+                            ui.notifications.warn("That extended roll is no longer in the history.");
+                            return;
+                        }
+                        if (nextHistory.length) await actor.setFlag("Beyond", "extendedRollHistory", nextHistory);
+                        else await actor.unsetFlag("Beyond", "extendedRollHistory");
+
+                        const historyIndex = extendedRollHistory.findIndex(entry => entry.id === selectedId);
+                        if (historyIndex >= 0) extendedRollHistory.splice(historyIndex, 1);
+                        Array.from(extendedRollHistorySelect?.options ?? [])
+                            .find(option => option.value === selectedId)
+                            ?.remove();
+                        if (extendedRollHistorySelect) extendedRollHistorySelect.value = "new";
+                        updateExtendedRollFields();
+                        ui.notifications.info(`Removed ${selectedEntry.name} from extended roll history.`);
+                    } catch (error) {
+                        console.error("Beyond | Could not remove extended roll history entry:", error);
+                        ui.notifications.error("Could not remove this extended roll from history.");
+                    } finally {
+                        extendedRollRemoveButton.disabled = false;
+                    }
+                });
+                updateExtendedRollFields();
 
 
                 // Dice Pool Elements
@@ -1558,6 +1691,37 @@ export async function rollD10Pool({
 
     if (!formData) return null;
 
+    let extendedRollRequest = null;
+    const extendedRollChecked = formData.extendedRoll === true ||
+        ["true", "on", "1"].includes(String(formData.extendedRoll ?? "").toLowerCase());
+    if (allowExtendedRoll && extendedRollChecked) {
+        const selectedHistoryId = String(formData.extendedRollHistoryId ?? "new");
+        if (selectedHistoryId !== "new") {
+            const existing = extendedRollHistory.find(entry => entry.id === selectedHistoryId);
+            if (!existing) {
+                ui.notifications.warn("Choose a valid extended roll from the history.");
+                return null;
+            }
+            extendedRollRequest = {
+                id:existing.id,
+                isNew:false
+            };
+        } else {
+            const name = String(formData.extendedRollName ?? "").trim();
+            const target = Number(formData.extendedRollTarget);
+            if (!name || !Number.isSafeInteger(target) || target < 1) {
+                ui.notifications.warn("Enter a name and a whole-number target amount of at least 1 for the extended roll.");
+                return null;
+            }
+            extendedRollRequest = {
+                id:foundry.utils.randomID(),
+                name,
+                target,
+                isNew:true
+            };
+        }
+    }
+
     if (allowFixedSpiritualityCostToggle && configuredSpiritualityCost > 0) {
         const toggleValue = formData.payFixedSpiritualityCost;
         const shouldPayPowerCost = toggleValue === true || toggleValue === "true" || toggleValue === "on";
@@ -1801,6 +1965,46 @@ export async function rollD10Pool({
         }
         const totalSuccesses = result.successes + determinationDeclared + mythicalAutomaticSuccesses + effectMakerBonusSuccesses + selectedPowerAutomaticSuccesses + advantageousSequenceSuccesses;
 
+        let extendedRollProgress = null;
+        if (extendedRollRequest && actor) {
+            try {
+                const storedHistory = actor.getFlag("Beyond", "extendedRollHistory");
+                const latestHistory = Array.isArray(storedHistory)
+                    ? storedHistory.filter(entry => entry && typeof entry === "object")
+                    : [];
+                let entry;
+                if (extendedRollRequest.isNew) {
+                    entry = {
+                        id:extendedRollRequest.id,
+                        name:extendedRollRequest.name,
+                        target:extendedRollRequest.target,
+                        successes:0,
+                        createdAt:Date.now()
+                    };
+                    latestHistory.push(entry);
+                } else {
+                    entry = latestHistory.find(candidate => String(candidate?.id ?? "") === extendedRollRequest.id);
+                    if (!entry) {
+                        ui.notifications.warn("This extended roll was removed from history before the roll completed, so its progress was not saved.");
+                    }
+                }
+
+                if (entry) {
+                    entry.successes = Math.max(0, Math.trunc(Number(entry.successes) || 0)) + totalSuccesses;
+                    entry.updatedAt = Date.now();
+                    await actor.setFlag("Beyond", "extendedRollHistory", latestHistory);
+                    extendedRollProgress = {
+                        name:String(entry.name ?? extendedRollRequest.name ?? "Extended Roll"),
+                        successes:entry.successes,
+                        target:Number(entry.target ?? extendedRollRequest.target)
+                    };
+                }
+            } catch (error) {
+                console.error("Beyond | Could not save extended roll progress:", error);
+                ui.notifications.error("The roll completed, but its extended roll progress could not be saved.");
+            }
+        }
+
         const integrityRecoverySources = new Map();
         for (const power of selectedPowerModifiers) {
             if (power.integrityRecovery?.enabled !== true) continue;
@@ -1823,6 +2027,8 @@ export async function rollD10Pool({
 
         const escapedSuccessDescription = foundry.utils.escapeHTML(String(successDescription ?? "").trim());
         const escapedPowerDescription = foundry.utils.escapeHTML(String(powerDescription ?? "").trim());
+        const extendedRollCompleted = Boolean(extendedRollProgress &&
+            extendedRollProgress.successes >= extendedRollProgress.target);
 
         const formatModifier = value =>
             `${value < 0 ? "−" : "+"}${Math.abs(value)}`;
@@ -2041,6 +2247,20 @@ export async function rollD10Pool({
                         <span>Successes</span>
                     </div>
 
+                    ${extendedRollProgress ? `
+                        <div class="beyond-roll-extended-result">
+                            <strong>${foundry.utils.escapeHTML(extendedRollProgress.name)}</strong>
+                            <span>${extendedRollProgress.successes}/${extendedRollProgress.target} Target Amount</span>
+                        </div>
+                    ` : ""}
+
+                    ${extendedRollCompleted ? `
+                        <div class="beyond-roll-extended-completion">
+                            <span>Target reached</span>
+                            <button type="button" data-remove-completed-extended-roll>Remove from History</button>
+                        </div>
+                    ` : ""}
+
                     ${escapedPowerDescription ? `
                         <details class="beyond-roll-power-description">
                             <summary>Ability Description</summary>
@@ -2131,7 +2351,18 @@ export async function rollD10Pool({
                     </div>
 
                 </div>
-            `
+            `,
+            ...(extendedRollCompleted ? {
+                flags:{
+                    Beyond:{
+                        extendedRoll:{
+                            actorUuid:actor?.uuid,
+                            entryId:extendedRollRequest?.id,
+                            completed:true
+                        }
+                    }
+                }
+            } : {})
         };
 
         if (actor) {
@@ -2247,6 +2478,7 @@ export async function rollD10Pool({
             spiritualitySpent,
             spiritualityCost,
             determinationDeclared,
+            extendedRollProgress,
             pool: dicePool,
             mythicDice:mythicDiceData.dice,
             mythicExplodingDice:mythicDiceData.explodingDice,

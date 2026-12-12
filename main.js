@@ -15,6 +15,7 @@ import {initializeDamageImmunitySocket} from "./modules/actor/damageImmunities.j
 import {initializeInventoryCombatSocket} from "./modules/actor/inventoryCombat.js";
 import {initializeLastingEffectCombatHook} from "./modules/actor/lastingEffects.js";
 import {initializeRoundEndCardHook} from "./modules/actor/roundEndCards.js";
+import {initializeExtendedRollChatActions} from "./modules/rolls/extendedRolls.js";
 
 console.log("Beyond | main.js loaded");
 
@@ -66,6 +67,7 @@ Hooks.once("init", () => {
         initializeInventoryCombatSocket();
         initializeLastingEffectCombatHook();
         initializeRoundEndCardHook();
+        initializeExtendedRollChatActions();
         if (!game.user.isGM) return;
 
         const actorItems = Array.from(game.actors ?? [])
