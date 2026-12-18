@@ -71,7 +71,8 @@ import {
     getEffectiveBeyonderPowerSpiritualityCost,
     getBeyonderPowerAbilityModifiers,
     getBeyonderPowerAttributeModifiers,
-    getEffectiveBeyonderPowerVersion
+    getEffectiveBeyonderPowerVersion,
+    NEW_RESOURCE_VALUES_FLAG
 } from "../models/beyonderPower.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
@@ -725,6 +726,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     spiritualityCost:getEffectiveBeyonderPowerSpiritualityCost(item.system, currentSequence),
                     pathwayName:item.system.pathwayName,
                     description:item.system.description,
+                    newResource:activeVersion.newResource,
                     activeVersionSequence:activeVersion.sequence,
                     activeVersionLabel:activeVersion.isUpgrade
                         ? `S.${activeVersion.sequence}`
@@ -765,6 +767,42 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 };
             })
             .sort((a, b) => b.sequence - a.sequence || a.name.localeCompare(b.name));
+
+        const savedNewResourceAmounts = {
+            ...(this.actor.getFlag("Beyond", NEW_RESOURCE_VALUES_FLAG) ?? {}),
+            ...(this._newResourceAmounts ?? {})
+        };
+        context.newResources = context.beyonderPowers
+            .map(power => {
+                const resource = power.newResource;
+                if (!String(resource?.name ?? "").trim()) return null;
+
+                const minimum = Math.max(0, Math.trunc(Number(resource.minimum) || 0));
+                const maximum = Math.max(minimum, Math.trunc(Number(resource.maximum) || 0));
+                const storedAmount = Object.hasOwn(savedNewResourceAmounts, power.id)
+                    ? Number(savedNewResourceAmounts[power.id])
+                    : minimum;
+                const current = Math.min(maximum, Math.max(minimum,
+                    Math.trunc(Number.isFinite(storedAmount) ? storedAmount : minimum)));
+                return {
+                    itemId:power.id,
+                    name:resource.name,
+                    powerName:power.name,
+                    minimum,
+                    maximum,
+                    current,
+                    showPlus:maximum > 10,
+                    plusActive:current > 10,
+                    plusDisabled:!context.editable || current >= maximum,
+                    dots:Array.from({length:Math.min(10, maximum)}, (_, index) => ({
+                        value:index + 1,
+                        active:index + 1 <= current,
+                        belowMinimum:index + 1 < minimum,
+                        editable:context.editable && index + 1 >= minimum
+                    }))
+                };
+            })
+            .filter(Boolean);
 
             const favoritePowers = context.beyonderPowers.filter(power => power.isFavorite);
 
@@ -2798,6 +2836,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     <p>Remove the ${foundry.utils.escapeHTML(pathwayName)} Pathway from this character?</p>
                     <p>This clears its Sequence, digestion, attribute increases and caps, ingegrity and spirituality.</p>
                     <p>Attribute scores above their initial cap will be lowered to those caps.</p>
+                    <p>Dangerous Knowledges above 3 will be lowered to 3.</p>
                     <label>
                         <input type="checkbox" name="removeAutoPowers">
                         <span>Also remove its ${powerCount} auto-granted Power${powerCount === 1 ? "" : "s"}</span>
@@ -2848,6 +2887,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             }
         }
 
+        const loweredDangerousKnowledges = [];
+        for (const [name, ability] of Object.entries(this.actor.system.abilities?.knowledges ?? {})) {
+            if (!ability?.dangerous || Number(ability.value) <= 3) continue;
+            update[`system.abilities.knowledges.${name}.value`] = 3;
+            loweredDangerousKnowledges.push(name);
+        }
+
         try {
             this._saveScrollPosition();
             await this.actor.update(update);
@@ -2868,7 +2914,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 }
             }
 
-            ui.notifications.info(`${pathwayName} removed from ${this.actor.name}.`);
+            const knowledgeMessage = loweredDangerousKnowledges.length
+                ? ` Dangerous Knowledges lowered to 3: ${loweredDangerousKnowledges.join(", ")}.`
+                : "";
+            ui.notifications.info(`${pathwayName} removed from ${this.actor.name}.${knowledgeMessage}`);
         } catch (error) {
             console.error("Beyond | Could not remove Pathway", error);
             ui.notifications.error("Could not fully remove the Pathway. Check the console for details.");
@@ -3864,6 +3913,82 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
+    async _onNewResourceDotClick(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const entry = button.closest("[data-new-resource-id]");
+        const amountInput = entry?.querySelector("[data-new-resource-current]");
+        const current = Math.trunc(Number(amountInput?.value) || 0);
+        const requested = button.hasAttribute("data-new-resource-plus")
+            ? current + 1
+            : Number(button.dataset.newResourceDot);
+        if (!Number.isInteger(requested)) return;
+        await this._setNewResourceAmount(entry, requested);
+    }
+
+    async _onNewResourceCurrentChange(event) {
+        if (!this.isEditable) return;
+        const input = event.currentTarget;
+        const requested = Number(input.value);
+        const entry = input.closest("[data-new-resource-id]");
+        await this._setNewResourceAmount(entry, requested);
+    }
+
+    async _setNewResourceAmount(entry, requested) {
+        if (!this.isEditable || !entry) return;
+        const itemId = String(entry.dataset.newResourceId ?? "");
+        const power = this.actor.items.get(itemId);
+        if (power?.type !== "BeyonderPower") return;
+
+        const sequence = this.actor.system.pathway?.sequence?.number;
+        const resource = getEffectiveBeyonderPowerVersion(power.system, sequence).newResource;
+        if (!String(resource?.name ?? "").trim()) return;
+
+        const minimum = Math.max(0, Math.trunc(Number(resource.minimum) || 0));
+        const maximum = Math.max(minimum, Math.trunc(Number(resource.maximum) || 0));
+        const parsed = Number(requested);
+        const value = Number.isFinite(parsed)
+            ? Math.min(maximum, Math.max(minimum, Math.trunc(parsed)))
+            : minimum;
+
+        this._saveScrollPosition();
+        const amountInput = entry.querySelector("[data-new-resource-current]");
+        if (amountInput) amountInput.value = String(value);
+        entry.querySelectorAll("[data-new-resource-dot]").forEach(dot => {
+            const dotValue = Number(dot.dataset.newResourceDot);
+            dot.classList.toggle("active", dotValue <= value);
+            dot.disabled = !this.isEditable || dotValue < minimum;
+        });
+        const plus = entry.querySelector("[data-new-resource-plus]");
+        if (plus) {
+            plus.classList.toggle("active", value > 10);
+            plus.disabled = !this.isEditable || value >= maximum;
+        }
+        const track = entry.querySelector(".new-resource-track");
+        if (track) track.setAttribute("aria-label", `${resource.name}: ${value} of ${maximum}`);
+
+        this._newResourceAmounts ??= {...(this.actor.getFlag("Beyond", NEW_RESOURCE_VALUES_FLAG) ?? {})};
+        this._newResourceAmounts[itemId] = value;
+        try {
+            await this._updateActorWithoutSheetRender({
+                [`flags.Beyond.${NEW_RESOURCE_VALUES_FLAG}`]:{...this._newResourceAmounts}
+            });
+            if (!this._pendingFastActorUpdate) this._newResourceAmounts = null;
+        } catch (error) {
+            console.error("Beyond | Could not update a New Resource amount", error);
+            this._newResourceAmounts = {...(this.actor.getFlag("Beyond", NEW_RESOURCE_VALUES_FLAG) ?? {})};
+            const restored = Object.hasOwn(this._newResourceAmounts, itemId)
+                ? Math.min(maximum, Math.max(minimum, Math.trunc(Number(this._newResourceAmounts[itemId]) || minimum)))
+                : minimum;
+            if (amountInput) amountInput.value = String(restored);
+            entry.querySelectorAll("[data-new-resource-dot]").forEach(dot => {
+                dot.classList.toggle("active", Number(dot.dataset.newResourceDot) <= restored);
+            });
+            if (plus) plus.classList.toggle("active", restored > 10);
+            ui.notifications.error("Could not save this resource amount.");
+        }
+    }
+
     async _onSpiritualityBackgroundDraw(event) {
         event.preventDefault();
         event.stopPropagation();
@@ -4767,6 +4892,24 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
         this.element.querySelector("[data-crafting-cancel]")?.addEventListener("click", event => {
             void this._onCancelCrafting(event);
+        });
+
+        this.element.querySelectorAll("[data-new-resource-dot]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onNewResourceDotClick(event);
+            });
+        });
+        this.element.querySelectorAll("[data-new-resource-plus]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onNewResourceDotClick(event);
+            });
+        });
+        this.element.querySelectorAll("[data-new-resource-current]").forEach(input => {
+            input.addEventListener("change", event => void this._onNewResourceCurrentChange(event));
         });
 
         this.element.querySelectorAll("[data-spirituality-background-draw]").forEach(spiritualityDrawButton => {

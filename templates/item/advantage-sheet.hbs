@@ -163,6 +163,25 @@
                 </details>
                 {{/if}}
 
+                {{#if modifierSections.attackModifiers}}
+                <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="advantage-attack-modifiers">
+                    <summary>Attack Modifiers <button type="button" class="modifier-section-remove" title="Remove Attack Modifiers" data-advantage-modifier-section-action="remove" data-advantage-modifier-type="attackModifiers" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>These modifiers apply to weapon attack and damage rolls.</p>
+                    <div class="attack-modifier-tracks">
+                        {{#each attackModifiers as |setting track|}}
+                            <section class="attack-modifier-track">
+                                <h4>{{track}}</h4>
+                                <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{setting.modifier}}" data-advantage-attack-modifier="modifier" data-advantage-attack-track="{{track}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{setting.difficultyReduction}}" data-advantage-attack-modifier="difficultyReduction" data-advantage-attack-track="{{track}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{setting.automaticSuccesses}}" data-advantage-attack-modifier="automaticSuccesses" data-advantage-attack-track="{{track}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                <label class="beyonder-power-ability-default"><input type="checkbox" data-advantage-attack-modifier="activeByDefault" data-advantage-attack-track="{{track}}" {{#if setting.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{setting.description}}" data-advantage-attack-modifier="description" data-advantage-attack-track="{{track}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                            </section>
+                        {{/each}}
+                    </div>
+                </details>
+                {{/if}}
+
                 {{#if modifierSections.damageImmunities}}
                 <details class="beyonder-power-modifier-subsection damage-immunity-settings" data-view-state-key="advantage-damage-immunities">
                     <summary>Damage Immunities <button type="button" class="modifier-section-remove" title="Remove Damage Immunities modifier" data-advantage-modifier-section-action="remove" data-advantage-modifier-type="damageImmunities" {{#unless editable}}disabled{{/unless}}>×</button></summary>

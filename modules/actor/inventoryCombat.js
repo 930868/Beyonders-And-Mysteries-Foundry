@@ -161,7 +161,7 @@ async function rollAttack(attacker, weapon, target, options, index) {
         targetActor:target,
         targetAdjacent:actorsAreAdjacent(attacker, target),
         untrained:safeCount(ability.value) === 0,
-        relevantPowers:getActorRollModifiers(attacker, abilityKey, attributeKey),
+        relevantPowers:getActorRollModifiers(attacker, abilityKey, attributeKey, "attack"),
         attributeSelector:{
             selected:attributeKey,
             options:[{
@@ -412,6 +412,8 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
         actor:attacker,
         maxPool:100,
         allowDifficultyEdit:false,
+        rollContext:"weaponDamage",
+        relevantPowers:getActorRollModifiers(attacker, null, null, "damage"),
         successDescription:"Each success adds one damage level before Armor and Stamina resistance."
     });
     if (!damageRoll) return {cancelled:true, attempted:true};

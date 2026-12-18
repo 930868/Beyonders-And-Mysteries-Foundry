@@ -653,6 +653,38 @@
                 <button type="button" class="determination-roll-button" data-determination-roll {{#unless editable}}disabled{{/unless}} {{#unless determination.canRoll}}disabled{{/unless}}>Roll Determination</button>
             </div>
             </div>
+            {{#if newResources.length}}
+                <section class="new-resource-section">
+                    <h2>Extra Resources</h2>
+                    <div class="new-resource-list">
+                        {{#each newResources as |resource|}}
+                            <article class="new-resource-entry" data-new-resource-id="{{resource.itemId}}" data-new-resource-minimum="{{resource.minimum}}" data-new-resource-maximum="{{resource.maximum}}">
+                                <header class="new-resource-entry-header">
+                                    <strong>{{resource.name}}</strong>
+                                    <small>From {{resource.powerName}}</small>
+                                </header>
+                                <div class="new-resource-entry-controls">
+                                    <div class="new-resource-track" aria-label="{{resource.name}}: {{resource.current}} of {{resource.maximum}}">
+                                        {{#each resource.dots as |dot|}}
+                                            <button type="button" class="new-resource-dot {{#if dot.active}}active{{/if}} {{#if dot.belowMinimum}}below-minimum{{/if}}" data-new-resource-dot="{{dot.value}}" title="{{../name}} {{dot.value}}" {{#unless dot.editable}}disabled{{/unless}}></button>
+                                        {{/each}}
+                                        {{#if resource.showPlus}}
+                                            <button type="button" class="new-resource-dot new-resource-plus {{#if resource.plusActive}}active{{/if}}" data-new-resource-plus title="Increase {{resource.name}} above 10" aria-label="Increase {{resource.name}} by one" {{#if resource.plusDisabled}}disabled{{/if}}>+</button>
+                                        {{/if}}
+                                    </div>
+                                    <label class="new-resource-current-field">
+                                        <span>Current</span>
+                                        <span class="new-resource-current-control">
+                                            <input type="number" min="{{resource.minimum}}" max="{{resource.maximum}}" step="1" value="{{resource.current}}" data-new-resource-current {{#unless @root.editable}}disabled{{/unless}}>
+                                            <span>/ {{resource.maximum}}</span>
+                                        </span>
+                                    </label>
+                                </div>
+                            </article>
+                        {{/each}}
+                    </div>
+                </section>
+            {{/if}}
         </div>
 
 

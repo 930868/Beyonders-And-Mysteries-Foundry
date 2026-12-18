@@ -1,4 +1,5 @@
 import {DAMAGE_IMMUNITY_EFFECTS, DAMAGE_TYPE_OPTIONS, getEffectiveBeyonderPowerVersion, normalizeDamageImmunities} from "../models/beyonderPower.js";
+import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
 
 const DAMAGE_IMMUNITY_SOCKET = "system.Beyond";
 const pendingDamageImmunityRequests = new Map();
@@ -34,6 +35,26 @@ function readActorDamageImmunities(actor, damageType) {
                 index:index + 1,
                 name:String(item.name ?? "Damage Immunity"),
                 sourceType:item.type === "BeyonderPower" ? "Power" : (item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage"),
+                damageType,
+                effect,
+                effectLabel:DAMAGE_IMMUNITY_EFFECTS[effect],
+                amount:Math.max(1, Math.min(100, safeCount(rule.amount) || 1)),
+                changeTo:DAMAGE_TYPE_OPTIONS.some(option => option.value === rule.changeTo) ? rule.changeTo : "bashing",
+                description:String(rule.description ?? "").trim()
+            });
+        });
+    }
+
+    for (const {item, resource, tied, index:tiedIndex} of getActiveNewResourceTiedModifiers(actor)) {
+        if (tied.modifierType !== "damageImmunities") continue;
+        const rules = normalizeDamageImmunities(tied.damageImmunities)[damageType]?.rules ?? [];
+        rules.forEach((rule, index) => {
+            const effect = Object.hasOwn(DAMAGE_IMMUNITY_EFFECTS, rule.effect) ? rule.effect : "reduce";
+            candidates.push({
+                id:`${item.id}:new-resource-tied:${tiedIndex}:${damageType}:${index}`,
+                index:index + 1,
+                name:`${item.name} · ${resource.name}`,
+                sourceType:"Power Resource",
                 damageType,
                 effect,
                 effectLabel:DAMAGE_IMMUNITY_EFFECTS[effect],

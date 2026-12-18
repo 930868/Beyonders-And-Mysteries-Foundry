@@ -2,8 +2,10 @@ import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
     BEYONDER_MODIFIER_TYPES,
+    createAttackModifiersSchema,
     createModifierSchema,
     createDamageImmunitySchema,
+    normalizeAttackModifiers,
     normalizeIntegrityRecovery,
     getBeyonderPowerAbilityModifiers,
     getBeyonderPowerAttributeModifiers
@@ -22,7 +24,7 @@ export function getAdvantageIcon(polarity) {
 }
 
 /** Make enabled Advantages and Disadvantages available as optional roll modifiers. */
-export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null} = {}) {
+export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null, rollType = null} = {}) {
     return Array.from(items ?? [])
         .filter(item => item.type === "Advantage" && item.system?.applicableDuringRoll === true)
         .map(item => {
@@ -31,6 +33,7 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 : null;
             const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, null)
                 .filter(attribute => !attributeKey || attribute.key === attributeKey);
+            const attackSetting = rollType ? normalizeAttackModifiers(item.system.attackModifiers)?.[rollType] : null;
 
             return {
                 id:item.id,
@@ -42,12 +45,18 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 abilityActiveByDefault:abilitySetting?.activeByDefault === true,
                 abilityDescription:abilitySetting?.description ?? "",
                 attributeModifiers,
+                attackModifier:attackSetting?.modifier ?? 0,
+                attackDifficultyReduction:attackSetting?.difficultyReduction ?? 0,
+                attackAutomaticSuccesses:attackSetting?.automaticSuccesses ?? 0,
+                attackActiveByDefault:attackSetting?.activeByDefault === true,
+                attackDescription:attackSetting?.description ?? "",
                 integrityRecovery:normalizeIntegrityRecovery(item.system.integrityRecovery),
                 allowStandaloneIntegrityRecovery:true
             };
         })
         .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
             item.integrityRecovery.enabled === true ||
+            item.attackModifier !== 0 || item.attackDifficultyReduction > 0 || item.attackAutomaticSuccesses > 0 ||
             item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
 }
 
@@ -75,7 +84,9 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             abilityModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ABILITY_OPTIONS)),
             abilityModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
             attributeModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ATTRIBUTE_OPTIONS)),
-            attributeModifiersConfigured:new fields.BooleanField({required:true, initial:false})
+            attributeModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
+            attackModifiers:createAttackModifiersSchema(),
+            attackModifiersConfigured:new fields.BooleanField({required:true, initial:false})
         };
     }
 }

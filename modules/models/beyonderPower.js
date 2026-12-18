@@ -78,10 +78,25 @@ export const DAMAGE_IMMUNITY_EFFECTS = Object.freeze({
 export const BEYONDER_MODIFIER_TYPES = Object.freeze({
     abilities:"Abilities",
     attributes:"Attributes",
+    attackModifiers:"Attack Modifiers",
     integrityRecovery:"Integrity Recovery",
     damageImmunities:"Damage Immunities",
-    endOfRoundCard:"End of Round Card"
+    endOfRoundCard:"End of Round Card",
+    newResource:"New Resource"
 });
+
+export const NEW_RESOURCE_VALUES_FLAG = "powerNewResources";
+export const NEW_RESOURCE_TIED_TARGET_TYPES = Object.freeze({
+    ability:"Ability",
+    attribute:"Attribute"
+});
+export const NEW_RESOURCE_TIED_MODIFIER_TYPES = Object.freeze(
+    Object.fromEntries(Object.entries(BEYONDER_MODIFIER_TYPES).filter(([type]) => type !== "newResource"))
+);
+
+const TIED_ABILITY_CHOICES = Object.fromEntries(
+    BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.value, option.label])
+);
 
 const DAMAGE_TYPE_CHOICES = Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, option.label]));
 
@@ -105,6 +120,159 @@ export function createDamageImmunitySchema() {
         changeTo:new fields.StringField({required:true, choices:DAMAGE_TYPE_CHOICES, initial:"bashing"}),
         description:new fields.StringField({required:true, blank:true, initial:""})
     })]));
+}
+
+export function createDefaultNewResource() {
+    return {
+        name:"",
+        minimum:0,
+        maximum:1,
+        tiedModifiers:[],
+        // Retained to migrate powers that used the original single tied modifier.
+        tiedEnabled:false,
+        tiedThreshold:0,
+        tiedTargetType:"ability",
+        tiedAbility:BEYONDER_POWER_ABILITY_OPTIONS[0].value,
+        tiedAttribute:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value,
+        tiedModifier:0,
+        tiedDifficultyReduction:0,
+        tiedAutomaticSuccesses:0,
+        tiedDoubleDice:false,
+        tiedDescription:""
+    };
+}
+
+export function createDefaultNewResourceTiedModifier() {
+    return {
+        threshold:0,
+        modifierType:"abilities",
+        abilityKey:BEYONDER_POWER_ABILITY_OPTIONS[0].value,
+        attributeKey:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value,
+        modifier:0,
+        difficultyReduction:0,
+        automaticSuccesses:0,
+        doubleDice:false,
+        description:"",
+        attackModifiers:createDefaultAttackModifiers(),
+        integrityRecovery:{enabled:true, bashing:null, lethal:null, aggravated:null, levels:null},
+        damageImmunities:createDefaultDamageImmunities(),
+        endOfRoundCard:"",
+        // Legacy roll-only tied modifier fields are retained for migration.
+        targetType:"ability",
+        ability:BEYONDER_POWER_ABILITY_OPTIONS[0].value,
+        attribute:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value,
+    };
+}
+
+function createNewResourceTiedModifierSchema() {
+    return new fields.SchemaField({
+        threshold:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        modifierType:new fields.StringField({required:true, choices:NEW_RESOURCE_TIED_MODIFIER_TYPES, initial:"abilities"}),
+        abilityKey:new fields.StringField({required:true, initial:BEYONDER_POWER_ABILITY_OPTIONS[0].value, choices:TIED_ABILITY_CHOICES}),
+        attributeKey:new fields.StringField({required:true, initial:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value, choices:ATTRIBUTE_CHOICES}),
+        modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        doubleDice:new fields.BooleanField({required:true, initial:false}),
+        description:new fields.StringField({required:true, blank:true, initial:""}),
+        attackModifiers:createAttackModifiersSchema(),
+        integrityRecovery:createIntegrityRecoveryField(),
+        damageImmunities:new fields.SchemaField(createDamageImmunitySchema()),
+        endOfRoundCard:new fields.StringField({required:true, blank:true, initial:""}),
+        // Legacy roll-only fields are retained for migration.
+        targetType:new fields.StringField({required:true, choices:NEW_RESOURCE_TIED_TARGET_TYPES, initial:"ability"}),
+        ability:new fields.StringField({required:true, choices:TIED_ABILITY_CHOICES, initial:BEYONDER_POWER_ABILITY_OPTIONS[0].value}),
+        attribute:new fields.StringField({required:true, choices:ATTRIBUTE_CHOICES, initial:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value})
+    });
+}
+
+function normalizeNewResourceTiedModifier(source = null) {
+    const defaults = createDefaultNewResourceTiedModifier();
+    const legacyType = source?.targetType === "attribute" ? "attributes" : "abilities";
+    const migratedLegacyAttribute = source?.targetType === "attribute" && source?.modifierType !== "attributes";
+    const modifierType = !migratedLegacyAttribute && Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, source?.modifierType)
+        ? source.modifierType
+        : legacyType;
+    return {
+        threshold:Math.max(0, Math.min(100, Math.trunc(Number(source?.threshold) || 0))),
+        modifierType,
+        abilityKey:TIED_ABILITY_CHOICES[source?.abilityKey] ? source.abilityKey : TIED_ABILITY_CHOICES[source?.ability] ? source.ability : defaults.abilityKey,
+        attributeKey:ATTRIBUTE_CHOICES[source?.attributeKey] ? source.attributeKey : ATTRIBUTE_CHOICES[source?.attribute] ? source.attribute : defaults.attributeKey,
+        modifier:Math.max(-100, Math.min(100, Math.trunc(Number(source?.modifier) || 0))),
+        difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(source?.difficultyReduction) || 0))),
+        automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(source?.automaticSuccesses) || 0))),
+        doubleDice:source?.doubleDice === true,
+        description:String(source?.description ?? "").slice(0, 200),
+        attackModifiers:normalizeAttackModifiers(source?.attackModifiers),
+        integrityRecovery:normalizeIntegrityRecovery({...source?.integrityRecovery, enabled:true}),
+        damageImmunities:normalizeDamageImmunities(source?.damageImmunities),
+        endOfRoundCard:String(source?.endOfRoundCard ?? "").slice(0, 2000),
+        targetType:defaults.targetType,
+        ability:defaults.ability,
+        attribute:defaults.attribute
+    };
+}
+
+export function createNewResourceSchema() {
+    return new fields.SchemaField({
+        name:new fields.StringField({required:true, blank:true, initial:""}),
+        minimum:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        maximum:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:1}),
+        tiedModifiers:new fields.ArrayField(createNewResourceTiedModifierSchema(), {initial:() => []}),
+        // Legacy single tied modifier fields are kept for one-time migration.
+        tiedEnabled:new fields.BooleanField({required:true, initial:false}),
+        tiedThreshold:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        tiedTargetType:new fields.StringField({required:true, choices:NEW_RESOURCE_TIED_TARGET_TYPES, initial:"ability"}),
+        tiedAbility:new fields.StringField({required:true, choices:TIED_ABILITY_CHOICES, initial:BEYONDER_POWER_ABILITY_OPTIONS[0].value}),
+        tiedAttribute:new fields.StringField({required:true, choices:ATTRIBUTE_CHOICES, initial:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value}),
+        tiedModifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        tiedDifficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
+        tiedAutomaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        tiedDoubleDice:new fields.BooleanField({required:true, initial:false}),
+        tiedDescription:new fields.StringField({required:true, blank:true, initial:""})
+    });
+}
+
+export function normalizeNewResource(source = null) {
+    const defaults = createDefaultNewResource();
+    const rawMinimum = source?.minimum === undefined || source?.minimum === null || source?.minimum === ""
+        ? defaults.minimum
+        : Number(source.minimum);
+    const minimum = Math.max(0, Math.min(100, Math.trunc(Number.isFinite(rawMinimum) ? rawMinimum : defaults.minimum)));
+    const rawMaximum = source?.maximum === undefined || source?.maximum === null || source?.maximum === ""
+        ? defaults.maximum
+        : Number(source.maximum);
+    const maximum = Math.max(minimum, Math.max(0, Math.min(100, Math.trunc(Number.isFinite(rawMaximum) ? rawMaximum : defaults.maximum))));
+    const legacyTie = source?.tiedEnabled === true ? {
+        threshold:source.tiedThreshold,
+        targetType:source.tiedTargetType,
+        ability:source.tiedAbility,
+        attribute:source.tiedAttribute,
+        modifier:source.tiedModifier,
+        difficultyReduction:source.tiedDifficultyReduction,
+        automaticSuccesses:source.tiedAutomaticSuccesses,
+        doubleDice:source.tiedDoubleDice,
+        description:source.tiedDescription
+    } : null;
+    const tiedModifierSources = Array.isArray(source?.tiedModifiers) ? [...source.tiedModifiers] : [];
+    if (!tiedModifierSources.length && legacyTie) tiedModifierSources.push(legacyTie);
+    return {
+        ...defaults,
+        name:String(source?.name ?? "").trim().slice(0, 80),
+        minimum,
+        maximum,
+        tiedModifiers:tiedModifierSources.map(normalizeNewResourceTiedModifier),
+        tiedEnabled:false,
+        tiedThreshold:0,
+        tiedTargetType:defaults.tiedTargetType,
+        tiedAbility:defaults.tiedAbility,
+        tiedAttribute:defaults.tiedAttribute,
+        tiedModifier:0,
+        tiedDifficultyReduction:0,
+        tiedAutomaticSuccesses:0,
+        tiedDoubleDice:false,
+        tiedDescription:""
+    };
 }
 
 export function createDefaultDamageImmunities() {
@@ -153,6 +321,17 @@ function getInheritedDamageImmunities(system, selectedUpgrade) {
         .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
 
     return normalizeDamageImmunities(inheritedUpgrade?.damageImmunities ?? system?.damageImmunities);
+}
+
+function getInheritedAttackModifiers(system, selectedUpgrade) {
+    if (!selectedUpgrade) return normalizeAttackModifiers(system?.attackModifiers);
+    if (selectedUpgrade.attackModifiersConfigured === true) {
+        return normalizeAttackModifiers(selectedUpgrade.attackModifiers);
+    }
+    const inheritedUpgrade = (system?.upgrades ?? [])
+        .filter(upgrade => Number(upgrade.sequence) > Number(selectedUpgrade.sequence) && upgrade.attackModifiersConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalizeAttackModifiers(inheritedUpgrade?.attackModifiers ?? system?.attackModifiers);
 }
 
 const PATHWAY_SYMBOL_FILES = Object.freeze({
@@ -205,6 +384,46 @@ function createModifierField() {
         doubleDice:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""})
     });
+}
+
+function createAttackRollModifierField() {
+    return new fields.SchemaField({
+        modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        activeByDefault:new fields.BooleanField({required:true, initial:false}),
+        description:new fields.StringField({required:true, blank:true, initial:""})
+    });
+}
+
+export function createAttackModifiersSchema() {
+    return new fields.SchemaField({
+        attack:createAttackRollModifierField(),
+        damage:createAttackRollModifierField()
+    });
+}
+
+function createDefaultAttackRollModifier() {
+    return {modifier:0, difficultyReduction:0, automaticSuccesses:0, activeByDefault:false, description:""};
+}
+
+export function createDefaultAttackModifiers() {
+    return {attack:createDefaultAttackRollModifier(), damage:createDefaultAttackRollModifier()};
+}
+
+export function normalizeAttackModifiers(source = null) {
+    const defaults = createDefaultAttackModifiers();
+    const normalizeTrack = key => {
+        const setting = source?.[key] ?? defaults[key];
+        return {
+            modifier:Math.max(-100, Math.min(100, Math.trunc(Number(setting.modifier) || 0))),
+            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
+            activeByDefault:setting.activeByDefault === true,
+            description:String(setting.description ?? "").slice(0, 200)
+        };
+    };
+    return {attack:normalizeTrack("attack"), damage:normalizeTrack("damage")};
 }
 
 function createIntegrityRecoveryField() {
@@ -263,6 +482,20 @@ function getInheritedEndOfRoundCard(system, selectedUpgrade) {
     return String(inheritedUpgrade?.endOfRoundCard ?? system?.endOfRoundCard ?? "");
 }
 
+export function getNewResourceForUpgrade(upgrade, allUpgrades = [], baseNewResource = null) {
+    if (upgrade?.newResourceConfigured === true) return normalizeNewResource(upgrade.newResource);
+
+    const inheritedUpgrade = allUpgrades
+        .filter(entry => Number(entry.sequence) > Number(upgrade?.sequence) && entry.newResourceConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalizeNewResource(inheritedUpgrade?.newResource ?? baseNewResource);
+}
+
+function getInheritedNewResource(system, selectedUpgrade) {
+    if (!selectedUpgrade) return normalizeNewResource(system?.newResource);
+    return getNewResourceForUpgrade(selectedUpgrade, system?.upgrades ?? [], system?.newResource);
+}
+
 function createPremadeRollSchema() {
     return new fields.SchemaField({
         name:new fields.StringField({required:true, initial:"", blank:true}),
@@ -319,11 +552,13 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             abilityConfigured:system?.abilityModifiersConfigured === true,
             attributeModifiers:system?.attributeModifiers ?? {},
             attributeConfigured:system?.attributeModifiersConfigured === true,
+            attackModifiers:getInheritedAttackModifiers(system, null),
             spiritualityCostModifier:0,
             preMadeRolls:system?.preMadeRolls ?? [],
             integrityRecovery:getInheritedIntegrityRecovery(system, null),
             damageImmunities:getInheritedDamageImmunities(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
+            newResource:getInheritedNewResource(system, null),
             enhancementDescription:"",
             isUpgrade:false
         };
@@ -339,11 +574,13 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             abilityConfigured:system?.abilityModifiersConfigured === true,
             attributeModifiers:system?.attributeModifiers ?? {},
             attributeConfigured:system?.attributeModifiersConfigured === true,
+            attackModifiers:getInheritedAttackModifiers(system, null),
             spiritualityCostModifier:0,
             preMadeRolls:system?.preMadeRolls ?? [],
             integrityRecovery:getInheritedIntegrityRecovery(system, null),
             damageImmunities:getInheritedDamageImmunities(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
+            newResource:getInheritedNewResource(system, null),
             enhancementDescription:"",
             isUpgrade:false
         };
@@ -364,11 +601,13 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             abilityConfigured:selected.abilityModifiersConfigured === true,
             attributeModifiers:selected.attributeModifiers ?? {},
             attributeConfigured:selected.attributeModifiersConfigured === true,
+            attackModifiers:getInheritedAttackModifiers(system, selected),
             spiritualityCostModifier:Math.trunc(Number(selected.spiritualityCostModifier) || 0),
             preMadeRolls:getInheritedPremadeRolls(system, selected),
             integrityRecovery:getInheritedIntegrityRecovery(system, selected),
             damageImmunities:getInheritedDamageImmunities(system, selected),
             endOfRoundCard:getInheritedEndOfRoundCard(system, selected),
+            newResource:getInheritedNewResource(system, selected),
             enhancementDescription:String(selected.description ?? "").trim(),
             isUpgrade:true
         };
@@ -380,11 +619,13 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
         abilityConfigured:system?.abilityModifiersConfigured === true,
         attributeModifiers:system?.attributeModifiers ?? {},
         attributeConfigured:system?.attributeModifiersConfigured === true,
+        attackModifiers:getInheritedAttackModifiers(system, null),
         spiritualityCostModifier:0,
         preMadeRolls:system?.preMadeRolls ?? [],
         integrityRecovery:getInheritedIntegrityRecovery(system, null),
         damageImmunities:getInheritedDamageImmunities(system, null),
         endOfRoundCard:getInheritedEndOfRoundCard(system, null),
+        newResource:getInheritedNewResource(system, null),
         enhancementDescription:"",
         isUpgrade:false
     };
@@ -456,6 +697,8 @@ export class BeyonderPowerData extends foundry.abstract.TypeDataModel {
             abilityModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
             attributeModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ATTRIBUTE_OPTIONS)),
             attributeModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
+            attackModifiers:createAttackModifiersSchema(),
+            attackModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
             modifierTypes:new fields.ArrayField(new fields.StringField({choices:BEYONDER_MODIFIER_TYPES}), {initial:() => []}),
             modifierTypesConfigured:new fields.BooleanField({required:true, initial:false}),
             integrityRecovery:createIntegrityRecoveryField(),
@@ -463,6 +706,8 @@ export class BeyonderPowerData extends foundry.abstract.TypeDataModel {
             damageImmunities:new fields.SchemaField(createDamageImmunitySchema()),
             damageImmunitiesConfigured:new fields.BooleanField({required:true, initial:false}),
             endOfRoundCard:new fields.StringField({required:true, blank:true, initial:""}),
+            newResource:createNewResourceSchema(),
+            newResourceConfigured:new fields.BooleanField({required:true, initial:false}),
 
             upgrades:new fields.ArrayField(
                 new fields.SchemaField({
@@ -475,6 +720,8 @@ export class BeyonderPowerData extends foundry.abstract.TypeDataModel {
                     abilityModifiersConfigured:new fields.BooleanField({required:true, initial:true}),
                     attributeModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ATTRIBUTE_OPTIONS)),
                     attributeModifiersConfigured:new fields.BooleanField({required:true, initial:true}),
+                    attackModifiers:createAttackModifiersSchema(),
+                    attackModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
                     modifierTypes:new fields.ArrayField(new fields.StringField({choices:BEYONDER_MODIFIER_TYPES}), {initial:() => []}),
                     modifierTypesConfigured:new fields.BooleanField({required:true, initial:false}),
                     integrityRecovery:createIntegrityRecoveryField(),
@@ -482,7 +729,9 @@ export class BeyonderPowerData extends foundry.abstract.TypeDataModel {
                     damageImmunities:new fields.SchemaField(createDamageImmunitySchema()),
                     damageImmunitiesConfigured:new fields.BooleanField({required:true, initial:false}),
                     endOfRoundCard:new fields.StringField({required:true, blank:true, initial:""}),
-                    endOfRoundCardConfigured:new fields.BooleanField({required:true, initial:false})
+                    endOfRoundCardConfigured:new fields.BooleanField({required:true, initial:false}),
+                    newResource:createNewResourceSchema(),
+                    newResourceConfigured:new fields.BooleanField({required:true, initial:false})
                 }),
                 {initial:() => []}
             ),

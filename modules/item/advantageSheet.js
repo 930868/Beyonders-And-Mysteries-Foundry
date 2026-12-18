@@ -11,6 +11,8 @@ import {
     createDefaultAbilityModifiers,
     createDefaultAttributeModifiers,
     createDefaultDamageImmunities,
+    createDefaultAttackModifiers,
+    normalizeAttackModifiers,
     normalizeDamageImmunities,
     normalizeIntegrityRecovery
 } from "../models/beyonderPower.js";
@@ -59,6 +61,10 @@ function getModifierTypes(system) {
     if (system?.modifierTypesConfigured === true) return types;
     if (Object.values(system?.abilityModifiers ?? {}).some(setting => setting?.enabled === true)) types.add("abilities");
     if (Object.values(system?.attributeModifiers ?? {}).some(setting => setting?.enabled === true)) types.add("attributes");
+    const attackModifiers = normalizeAttackModifiers(system?.attackModifiers);
+    if (system?.attackModifiersConfigured === true || Object.values(attackModifiers).some(setting =>
+        setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description
+    )) types.add("attackModifiers");
     if (system?.integrityRecovery?.enabled === true) types.add("integrityRecovery");
     const immunities = normalizeDamageImmunities(system?.damageImmunities);
     if (Object.values(immunities).some(entry => entry.rules.length > 0)) types.add("damageImmunities");
@@ -71,6 +77,7 @@ function makeModifierSectionContext(system) {
     return {
         abilities:types.has("abilities"),
         attributes:types.has("attributes"),
+        attackModifiers:types.has("attackModifiers"),
         integrityRecovery:types.has("integrityRecovery"),
         damageImmunities:types.has("damageImmunities"),
         endOfRoundCard:types.has("endOfRoundCard")
@@ -151,6 +158,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         context.item = this.item;
         context.system = system;
         context.integrityRecovery = normalizeIntegrityRecovery(system.integrityRecovery);
+        context.attackModifiers = normalizeAttackModifiers(system.attackModifiers);
         context.editable = this.isEditable;
         context.polarityOptions = Object.entries(ADVANTAGE_POLARITIES).map(([value, label]) => ({
             value,
@@ -169,7 +177,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         );
         context.modifierSections = makeModifierSectionContext(system);
         context.availableModifierTypes = Object.entries(BEYONDER_MODIFIER_TYPES)
-            .filter(([type]) => !context.modifierSections[type])
+            .filter(([type]) => type !== "newResource" && !context.modifierSections[type])
             .map(([value, label]) => ({value, label}));
         context.availableAbilities = makeAvailableOptions(BEYONDER_POWER_ABILITY_OPTIONS, system.abilityModifiers);
         context.availableAttributes = makeAvailableOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, system.attributeModifiers);
@@ -187,6 +195,9 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         });
         this.element.querySelectorAll("[data-advantage-modifier]").forEach(field => {
             field.addEventListener("change", event => void this._onModifierChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-attack-modifier]").forEach(field => {
+            field.addEventListener("change", event => void this._onAttackModifierChange(event));
         });
         this.element.querySelectorAll("[data-advantage-add-modifier-target]").forEach(field => {
             field.addEventListener("change", event => void this._onModifierTargetChange(event));
@@ -400,7 +411,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const button = event.currentTarget;
         const action = button.dataset.advantageModifierSectionAction;
         const type = button.dataset.advantageModifierType;
-        if (!Object.hasOwn(BEYONDER_MODIFIER_TYPES, type) || !["add", "remove"].includes(action)) return;
+        if (!Object.hasOwn(BEYONDER_MODIFIER_TYPES, type) || type === "newResource" || !["add", "remove"].includes(action)) return;
         if (action === "add") {
             const modifierSection = button.closest(".modifier-builder-shell")?.querySelector(".beyonder-power-modifiers");
             if (modifierSection) modifierSection.open = true;
@@ -426,6 +437,11 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             for (const setting of Object.values(settings)) setting.enabled = false;
             update["system.attributeModifiers"] = settings;
             update["system.attributeModifiersConfigured"] = true;
+        } else if (type === "attackModifiers") {
+            update["system.attackModifiers"] = action === "remove"
+                ? createDefaultAttackModifiers()
+                : normalizeAttackModifiers(this.item.system.attackModifiers);
+            update["system.attackModifiersConfigured"] = true;
         } else if (type === "integrityRecovery") {
             const integrityRecovery = normalizeIntegrityRecovery(this.item.system.integrityRecovery);
             integrityRecovery.enabled = action === "add";
@@ -444,6 +460,41 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         } catch (error) {
             console.error("Beyond | Could not update Advantage / Disadvantage modifier types", error);
             ui.notifications.error("Could not save this modifier section.");
+        }
+    }
+
+    async _onAttackModifierChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const track = field.dataset.advantageAttackTrack;
+        const property = field.dataset.advantageAttackModifier;
+        if (!Object.hasOwn({attack:1, damage:1}, track) ||
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+        let value;
+        if (property === "activeByDefault") value = field.checked;
+        else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else {
+            value = Number(field.value);
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            if (!Number.isInteger(value) || value < minimum || value > maximum) {
+                ui.notifications.warn(`Attack modifier must be a whole number from ${minimum} to ${maximum}.`);
+                field.value = String(normalizeAttackModifiers(this.item.system.attackModifiers)[track][property] ?? 0);
+                return;
+            }
+        }
+        const settings = normalizeAttackModifiers(this.item.system.attackModifiers);
+        settings[track][property] = value;
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.attackModifiers":settings,
+                "system.attackModifiersConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "attackModifiers"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage Attack Modifier", error);
+            ui.notifications.error("Could not save this Attack Modifier.");
         }
     }
 

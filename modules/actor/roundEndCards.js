@@ -1,6 +1,7 @@
 import {getEffectiveBeyonderPowerVersion} from "../models/beyonderPower.js";
 import {getMythicalFormLockedSpirituality} from "./mythicalCreatureForm.js";
 import {getSpiritualityRegenerationPerRound} from "./spiritualityRecovery.js";
+import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
 
 const processedCombatRounds = new Map();
 
@@ -26,6 +27,13 @@ function getActorRoundReminders(actor) {
         content = String(content ?? "").trim();
         if (!content) continue;
         reminders.push({itemName:item.name, content});
+    }
+
+    for (const {item, resource, tied, index} of getActiveNewResourceTiedModifiers(actor)) {
+        if (tied.modifierType !== "endOfRoundCard") continue;
+        const content = String(tied.endOfRoundCard ?? "").trim();
+        if (!content) continue;
+        reminders.push({itemName:item.name + " · " + resource.name + " · Tied " + (index + 1), content});
     }
 
     return reminders;

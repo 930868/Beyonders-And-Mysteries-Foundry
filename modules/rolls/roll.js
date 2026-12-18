@@ -28,6 +28,7 @@ import {
     getMythicalCreatureForm
 } from "../actor/mythicalCreatureForm.js";
 import {applyConfiguredIntegrityRecovery} from "../actor/integrityRecovery.js";
+import {getActorTiedResourceRollModifiers} from "../actor/rollModifiers.js";
 import {getInventoryRollModifiers} from "../models/inventoryItems.js";
 import {normalizeIntegrityRecovery} from "../models/beyonderPower.js";
 
@@ -197,6 +198,11 @@ export async function rollD10Pool({
         }
     }
 
+    relevantPowers = [
+        ...Array.from(relevantPowers ?? []),
+        ...getActorTiedResourceRollModifiers(actor, abilityKey, attributeKey, rollContext)
+    ];
+
     const advantageousSequenceSuccesses = getAdvantageousSequenceSuccesses(actor, {
         isStabilityRoll
     });
@@ -258,6 +264,9 @@ export async function rollD10Pool({
     );
 
     const requestedAttribute = String(attributeSelector?.selected ?? "");
+    const attackRollType = rollContext === "meleeAttack" || rollContext === "rangedAttack"
+        ? "attack"
+        : rollContext === "weaponDamage" ? "damage" : null;
 
     let selectedAttributeOption = attributeOptions.find(
         option => option.value === requestedAttribute
@@ -295,14 +304,23 @@ export async function rollD10Pool({
             const selectedAttributeDifficultyReduction = Math.max(0, Math.min(9, Math.trunc(Number(attributeSetting?.difficultyReduction) || 0)));
             const selectedAttributeAutomaticSuccesses = Math.max(0, Math.min(100, Math.trunc(Number(attributeSetting?.automaticSuccesses) || 0)));
             const doubleDice = attributeSetting?.doubleDice === true;
-            const activeByDefault = (isAbilityRoll && power.abilityActiveByDefault === true) || attributeSetting?.activeByDefault === true;
+            const attackModifier = attackRollType ? Math.trunc(Number(power.attackModifier) || 0) : 0;
+            const attackDifficultyReduction = attackRollType
+                ? Math.max(0, Math.min(9, Math.trunc(Number(power.attackDifficultyReduction) || 0)))
+                : 0;
+            const attackAutomaticSuccesses = attackRollType
+                ? Math.max(0, Math.min(100, Math.trunc(Number(power.attackAutomaticSuccesses) || 0)))
+                : 0;
+            const activeByDefault = power.modifierActiveByDefault === true ||
+                (isAbilityRoll && power.abilityActiveByDefault === true) || attributeSetting?.activeByDefault === true ||
+                (attackRollType !== null && power.attackActiveByDefault === true);
             const selectedAttributeScore = isAbilityRoll
                 ? Math.max(0, Math.trunc(Number(attributeOptions.find(option => option.value === selectedKey)?.attributeValue) || 0))
                 : Math.max(0, Math.trunc(Number(basePool ?? pool) || 0));
             const doubledDice = doubleDice ? selectedAttributeScore : 0;
-            const modifier = abilityModifier + selectedAttributeModifier + doubledDice;
-            const difficultyReduction = abilityDifficultyReduction + selectedAttributeDifficultyReduction;
-            const automaticSuccesses = abilityAutomaticSuccesses + selectedAttributeAutomaticSuccesses;
+            const modifier = abilityModifier + selectedAttributeModifier + doubledDice + attackModifier;
+            const difficultyReduction = abilityDifficultyReduction + selectedAttributeDifficultyReduction + attackDifficultyReduction;
+            const automaticSuccesses = abilityAutomaticSuccesses + selectedAttributeAutomaticSuccesses + attackAutomaticSuccesses;
             const hasApplicableModifier = modifier !== 0 || difficultyReduction > 0 || automaticSuccesses > 0;
             const integrityRecovery = power.integrityRecovery?.enabled === true &&
                 (hasApplicableModifier || power.allowStandaloneIntegrityRecovery === true)
@@ -323,6 +341,15 @@ export async function rollD10Pool({
             if (selectedAttributeDifficultyReduction > 0) difficultySources.push(`${attributeSetting.label} reduces difficulty by ${selectedAttributeDifficultyReduction}`);
             if (abilityAutomaticSuccesses > 0) sources.push(`Ability grants ${abilityAutomaticSuccesses} automatic success${abilityAutomaticSuccesses === 1 ? "" : "es"}`);
             if (selectedAttributeAutomaticSuccesses > 0) sources.push(`${attributeSetting.label} grants ${selectedAttributeAutomaticSuccesses} automatic success${selectedAttributeAutomaticSuccesses === 1 ? "" : "es"}`);
+            if (attackModifier !== 0 || attackDifficultyReduction > 0 || attackAutomaticSuccesses > 0) {
+                if (power.attackDescription) {
+                    sources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} applies when: ${power.attackDescription}`);
+                    applicabilityDescriptions.push(power.attackDescription);
+                }
+                if (attackModifier !== 0) sources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} ${attackModifier < 0 ? "−" : "+"}${Math.abs(attackModifier)} dice`);
+                if (attackDifficultyReduction > 0) difficultySources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} reduces difficulty by ${attackDifficultyReduction}`);
+                if (attackAutomaticSuccesses > 0) sources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} grants ${attackAutomaticSuccesses} automatic success${attackAutomaticSuccesses === 1 ? "" : "es"}`);
+            }
             if (doubledDice > 0) sources.push(`${attributeSetting.label} Double the Dice adds ${doubledDice} dice`);
             if (integrityRecovery.enabled) sources.push(`Integrity recovery: ${formatIntegrityRecoverySummary(integrityRecovery)}`);
 

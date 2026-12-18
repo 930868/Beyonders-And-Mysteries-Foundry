@@ -244,6 +244,105 @@
         </div>
                 </details>
                 {{/if}}
+                {{#if baseModifierSections.attackModifiers}}
+                <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="base-attack-modifiers">
+                    <summary>Attack Modifiers <button type="button" class="modifier-section-remove" title="Remove Attack Modifiers" data-power-modifier-section-action="remove" data-power-modifier-type="attackModifiers" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>These modifiers apply to weapon attack and damage rolls.</p>
+                    <div class="attack-modifier-tracks">
+                        {{#each baseAttackModifiers as |setting track|}}
+                        <section class="attack-modifier-track">
+                            <h4>{{track}}</h4>
+                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{setting.modifier}}" data-power-field="attackModifierModifier" data-power-attack-track="{{track}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{setting.difficultyReduction}}" data-power-field="attackModifierDifficultyReduction" data-power-attack-track="{{track}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{setting.automaticSuccesses}}" data-power-field="attackModifierAutomaticSuccesses" data-power-attack-track="{{track}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="attackModifierActiveByDefault" data-power-attack-track="{{track}}" data-power-version="base" {{#if setting.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{setting.description}}" data-power-field="attackModifierDescription" data-power-attack-track="{{track}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                        </section>
+                        {{/each}}
+                    </div>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.newResource}}
+                <section class="beyonder-power-new-resource">
+                    <header><strong>New Resource</strong><button type="button" class="modifier-section-remove" title="Remove New Resource modifier" data-power-modifier-section-action="remove" data-power-modifier-type="newResource" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></header>
+                    <div class="new-resource-config-fields">
+                        <label>Resource Name<input type="text" maxlength="80" value="{{baseNewResource.name}}" data-power-field="newResourceName" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Minimum Amount<input type="number" min="0" max="100" step="1" value="{{baseNewResource.minimum}}" data-power-field="newResourceMinimum" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Maximum Amount<input type="number" min="{{baseNewResource.minimum}}" max="100" step="1" value="{{baseNewResource.maximum}}" data-power-field="newResourceMaximum" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                    <div class="new-resource-tied-editor">
+                        <header><strong>Tied Modifiers</strong><button type="button" class="modifier-section-add" data-new-resource-tied-action="add" data-power-version="base" title="Add a tied modifier" {{#unless editable}}disabled{{/unless}}>+</button></header>
+                        {{#each baseNewResource.tiedModifiers as |modifier|}}
+                            <div class="new-resource-tied-entry">
+                                <header><strong>Tied Modifier</strong><button type="button" class="modifier-section-remove" data-new-resource-tied-action="remove" data-power-tied-index="{{modifier.index}}" data-power-version="base" title="Remove this tied modifier" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                                <div class="new-resource-tied-fields">
+                                    <label>Active when resource is above<input type="number" min="0" max="100" step="1" value="{{modifier.threshold}}" data-power-field="newResourceTiedThreshold" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    <label>Modifier Type<select data-power-field="newResourceTiedModifierType" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each modifier.modifierTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                    {{#if modifier.isAbilities}}
+                                        <label>Ability<select data-power-field="newResourceTiedAbilityKey" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each modifier.abilityOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{modifier.modifier}}" data-power-field="newResourceTiedModifier" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{modifier.difficultyReduction}}" data-power-field="newResourceTiedDifficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{modifier.automaticSuccesses}}" data-power-field="newResourceTiedAutomaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.description}}" data-power-field="newResourceTiedDescription" data-power-tied-index="{{modifier.index}}" data-power-version="base" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    {{/if}}
+                                    {{#if modifier.isAttributes}}
+                                        <label>Attribute<select data-power-field="newResourceTiedAttributeKey" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each modifier.attributeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{modifier.modifier}}" data-power-field="newResourceTiedModifier" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{modifier.difficultyReduction}}" data-power-field="newResourceTiedDifficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{modifier.automaticSuccesses}}" data-power-field="newResourceTiedAutomaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label class="new-resource-tied-double"><input type="checkbox" data-power-field="newResourceTiedDoubleDice" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#if modifier.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Double the Dice</span></label>
+                                        <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.description}}" data-power-field="newResourceTiedDescription" data-power-tied-index="{{modifier.index}}" data-power-version="base" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    {{/if}}
+                                    {{#if modifier.isAttackModifiers}}
+                                        <div class="attack-modifier-tracks">
+                                            {{#each modifier.attackModifiers as |setting track|}}
+                                                <section class="attack-modifier-track"><h4>{{track}}</h4>
+                                                    <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{setting.modifier}}" data-power-field="newResourceTiedAttackModifier" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{setting.difficultyReduction}}" data-power-field="newResourceTiedAttackDifficultyReduction" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{setting.automaticSuccesses}}" data-power-field="newResourceTiedAttackAutomaticSuccesses" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="newResourceTiedAttackActiveByDefault" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#if setting.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                    <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{setting.description}}" data-power-field="newResourceTiedAttackDescription" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                </section>
+                                            {{/each}}
+                                        </div>
+                                    {{/if}}
+                                    {{#if modifier.isIntegrityRecovery}}
+                                        <div class="integrity-recovery-levels">
+                                            <label>Bashing<input type="number" min="0" max="100" step="1" value="{{modifier.integrityRecovery.bashing}}" placeholder="Choose when used" data-power-field="newResourceTiedIntegrityRecoveryBashing" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Lethal<input type="number" min="0" max="100" step="1" value="{{modifier.integrityRecovery.lethal}}" placeholder="Choose when used" data-power-field="newResourceTiedIntegrityRecoveryLethal" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Aggravated<input type="number" min="0" max="100" step="1" value="{{modifier.integrityRecovery.aggravated}}" placeholder="Choose when used" data-power-field="newResourceTiedIntegrityRecoveryAggravated" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    {{/if}}
+                                    {{#if modifier.isEndOfRoundCard}}
+                                        <label class="new-resource-tied-description">Reminder content<textarea rows="3" maxlength="2000" data-power-field="newResourceTiedEndOfRoundCard" data-power-tied-index="{{modifier.index}}" data-power-version="base" placeholder="Text to post at the end of each combat round." {{#unless @root.editable}}disabled{{/unless}}>{{modifier.endOfRoundCard}}</textarea></label>
+                                    {{/if}}
+                                    {{#if modifier.isDamageImmunities}}
+                                        <div class="damage-immunity-types">
+                                            {{#each modifier.damageImmunityTypes as |immunity|}}
+                                                <section class="damage-immunity-type">
+                                                    <header><h4>{{immunity.label}}</h4><button type="button" data-power-damage-immunity-action="add" data-power-tied-index="{{../index}}" data-power-damage-type="{{immunity.value}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>+</button></header>
+                                                    {{#each immunity.rules as |rule|}}
+                                                        <div class="damage-immunity-rule">
+                                                            <div class="damage-immunity-fields">
+                                                                <label>Effect<select data-power-field="damageImmunityEffect" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each rule.effectOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                                                {{#if rule.isReduce}}<label>Levels reduced<input type="number" min="1" max="100" step="1" value="{{rule.amount}}" data-power-field="damageImmunityAmount" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}
+                                                                {{#if rule.isChange}}<label>Change to<select data-power-field="damageImmunityChangeTo" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each rule.damageTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>{{/if}}
+                                                                <label class="beyonder-power-modifier-description">Applies when<input type="text" maxlength="200" value="{{rule.description}}" data-power-field="damageImmunityDescription" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            </div>
+                                                            <button type="button" class="damage-immunity-remove" data-power-damage-immunity-action="remove" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                                        </div>
+                                                    {{/each}}
+                                                    {{#unless immunity.rules.length}}<p class="damage-immunity-empty">No rules configured.</p>{{/unless}}
+                                                </section>
+                                            {{/each}}
+                                        </div>
+                                    {{/if}}
+                                </div>
+                            </div>
+                        {{/each}}
+                    </div>
+                </section>
+                {{/if}}
                 {{#if baseModifierSections.integrityRecovery}}
                 <div class="beyonder-power-integrity-recovery">
                     <header><strong>Integrity Recovery</strong><button type="button" class="modifier-section-remove" title="Remove Integrity Recovery modifier" data-power-modifier-section-action="remove" data-power-modifier-type="integrityRecovery" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></header>
@@ -574,6 +673,105 @@
                                 {{/each}}
                             </div>
                                     </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.attackModifiers}}
+                                    <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="upgrade-{{upgrade.index}}-attack-modifiers">
+                                        <summary>Attack Modifiers <button type="button" class="modifier-section-remove" title="Remove Attack Modifiers" data-power-modifier-section-action="remove" data-power-modifier-type="attackModifiers" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>These modifiers apply to weapon attack and damage rolls.</p>
+                                        <div class="attack-modifier-tracks">
+                                            {{#each upgrade.attackModifiers as |setting track|}}
+                                            <section class="attack-modifier-track">
+                                                <h4>{{track}}</h4>
+                                                <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{setting.modifier}}" data-power-field="attackModifierModifier" data-power-attack-track="{{track}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{setting.difficultyReduction}}" data-power-field="attackModifierDifficultyReduction" data-power-attack-track="{{track}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{setting.automaticSuccesses}}" data-power-field="attackModifierAutomaticSuccesses" data-power-attack-track="{{track}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="attackModifierActiveByDefault" data-power-attack-track="{{track}}" data-power-version="{{upgrade.index}}" {{#if setting.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{setting.description}}" data-power-field="attackModifierDescription" data-power-attack-track="{{track}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            </section>
+                                            {{/each}}
+                                        </div>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.newResource}}
+                                    <section class="beyonder-power-new-resource">
+                                        <header><strong>New Resource</strong><button type="button" class="modifier-section-remove" title="Remove New Resource modifier" data-power-modifier-section-action="remove" data-power-modifier-type="newResource" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                                        <div class="new-resource-config-fields">
+                                            <label>Resource Name<input type="text" maxlength="80" value="{{upgrade.newResource.name}}" data-power-field="newResourceName" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Minimum Amount<input type="number" min="0" max="100" step="1" value="{{upgrade.newResource.minimum}}" data-power-field="newResourceMinimum" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Maximum Amount<input type="number" min="{{upgrade.newResource.minimum}}" max="100" step="1" value="{{upgrade.newResource.maximum}}" data-power-field="newResourceMaximum" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                        <div class="new-resource-tied-editor">
+                                            <header><strong>Tied Modifiers</strong><button type="button" class="modifier-section-add" data-new-resource-tied-action="add" data-power-version="{{upgrade.index}}" title="Add a tied modifier" {{#unless @root.editable}}disabled{{/unless}}>+</button></header>
+                                            {{#each upgrade.newResource.tiedModifiers as |modifier|}}
+                                                <div class="new-resource-tied-entry">
+                                                    <header><strong>Tied Modifier</strong><button type="button" class="modifier-section-remove" data-new-resource-tied-action="remove" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" title="Remove this tied modifier" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                                                    <div class="new-resource-tied-fields">
+                                                        <label>Active when resource is above<input type="number" min="0" max="100" step="1" value="{{modifier.threshold}}" data-power-field="newResourceTiedThreshold" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        <label>Modifier Type<select data-power-field="newResourceTiedModifierType" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}>{{#each modifier.modifierTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                                        {{#if modifier.isAbilities}}
+                                                            <label>Ability<select data-power-field="newResourceTiedAbilityKey" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}>{{#each modifier.abilityOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{modifier.modifier}}" data-power-field="newResourceTiedModifier" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{modifier.difficultyReduction}}" data-power-field="newResourceTiedDifficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{modifier.automaticSuccesses}}" data-power-field="newResourceTiedAutomaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.description}}" data-power-field="newResourceTiedDescription" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        {{/if}}
+                                                        {{#if modifier.isAttributes}}
+                                                            <label>Attribute<select data-power-field="newResourceTiedAttributeKey" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}>{{#each modifier.attributeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{modifier.modifier}}" data-power-field="newResourceTiedModifier" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{modifier.difficultyReduction}}" data-power-field="newResourceTiedDifficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{modifier.automaticSuccesses}}" data-power-field="newResourceTiedAutomaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label class="new-resource-tied-double"><input type="checkbox" data-power-field="newResourceTiedDoubleDice" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#if modifier.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Double the Dice</span></label>
+                                                            <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.description}}" data-power-field="newResourceTiedDescription" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        {{/if}}
+                                                        {{#if modifier.isAttackModifiers}}
+                                                            <div class="attack-modifier-tracks">
+                                                                {{#each modifier.attackModifiers as |setting track|}}
+                                                                    <section class="attack-modifier-track"><h4>{{track}}</h4>
+                                                                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{setting.modifier}}" data-power-field="newResourceTiedAttackModifier" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{setting.difficultyReduction}}" data-power-field="newResourceTiedAttackDifficultyReduction" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{setting.automaticSuccesses}}" data-power-field="newResourceTiedAttackAutomaticSuccesses" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                        <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="newResourceTiedAttackActiveByDefault" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="{{../../index}}" {{#if setting.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                                        <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{setting.description}}" data-power-field="newResourceTiedAttackDescription" data-power-attack-track="{{track}}" data-power-tied-index="{{modifier.index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                    </section>
+                                                                {{/each}}
+                                                            </div>
+                                                        {{/if}}
+                                                        {{#if modifier.isIntegrityRecovery}}
+                                                            <div class="integrity-recovery-levels">
+                                                                <label>Bashing<input type="number" min="0" max="100" step="1" value="{{modifier.integrityRecovery.bashing}}" placeholder="Choose when used" data-power-field="newResourceTiedIntegrityRecoveryBashing" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                <label>Lethal<input type="number" min="0" max="100" step="1" value="{{modifier.integrityRecovery.lethal}}" placeholder="Choose when used" data-power-field="newResourceTiedIntegrityRecoveryLethal" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                <label>Aggravated<input type="number" min="0" max="100" step="1" value="{{modifier.integrityRecovery.aggravated}}" placeholder="Choose when used" data-power-field="newResourceTiedIntegrityRecoveryAggravated" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            </div>
+                                                        {{/if}}
+                                                        {{#if modifier.isEndOfRoundCard}}
+                                                            <label class="new-resource-tied-description">Reminder content<textarea rows="3" maxlength="2000" data-power-field="newResourceTiedEndOfRoundCard" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" placeholder="Text to post at the end of each combat round." {{#unless @root.editable}}disabled{{/unless}}>{{modifier.endOfRoundCard}}</textarea></label>
+                                                        {{/if}}
+                                                        {{#if modifier.isDamageImmunities}}
+                                                            <div class="damage-immunity-types">
+                                                                {{#each modifier.damageImmunityTypes as |immunity|}}
+                                                                    <section class="damage-immunity-type">
+                                                                        <header><h4>{{immunity.label}}</h4><button type="button" data-power-damage-immunity-action="add" data-power-tied-index="{{../index}}" data-power-damage-type="{{immunity.value}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}>+</button></header>
+                                                                        {{#each immunity.rules as |rule|}}
+                                                                            <div class="damage-immunity-rule">
+                                                                                <div class="damage-immunity-fields">
+                                                                                    <label>Effect<select data-power-field="damageImmunityEffect" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{../../../index}}" {{#unless @root.editable}}disabled{{/unless}}>{{#each rule.effectOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                                                                    {{#if rule.isReduce}}<label>Levels reduced<input type="number" min="1" max="100" step="1" value="{{rule.amount}}" data-power-field="damageImmunityAmount" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{../../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}
+                                                                                    {{#if rule.isChange}}<label>Change to<select data-power-field="damageImmunityChangeTo" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{../../../index}}" {{#unless @root.editable}}disabled{{/unless}}>{{#each rule.damageTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>{{/if}}
+                                                                                    <label class="beyonder-power-modifier-description">Applies when<input type="text" maxlength="200" value="{{rule.description}}" data-power-field="damageImmunityDescription" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{../../../index}}" placeholder="Short description" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                                </div>
+                                                                                <button type="button" class="damage-immunity-remove" data-power-damage-immunity-action="remove" data-power-tied-index="{{../../index}}" data-power-damage-type="{{immunity.value}}" data-power-damage-rule-index="{{rule.index}}" data-power-version="{{../../../index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                                                            </div>
+                                                                        {{/each}}
+                                                                        {{#unless immunity.rules.length}}<p class="damage-immunity-empty">No rules configured.</p>{{/unless}}
+                                                                    </section>
+                                                                {{/each}}
+                                                            </div>
+                                                        {{/if}}
+                                                    </div>
+                                                </div>
+                                            {{/each}}
+                                        </div>
+                                    </section>
                                     {{/if}}
                                     {{#if upgrade.modifierSections.integrityRecovery}}
                                     <div class="beyonder-power-integrity-recovery">
