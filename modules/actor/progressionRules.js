@@ -33,13 +33,25 @@ function getRemainingIntegrity(actor) {
         Math.max(0, Math.trunc(Number(damage.aggravated) || 0)));
 }
 
+/** Bashing pain reduces the wound penalty only when every marked Integrity point is Bashing. */
+export function getBashingPainReduction(actor) {
+    const damage = actor?.system?.health?.damage ?? {};
+    const bashing = Math.max(0, Math.trunc(Number(damage.bashing) || 0));
+    const lethal = Math.max(0, Math.trunc(Number(damage.lethal) || 0));
+    const aggravated = Math.max(0, Math.trunc(Number(damage.aggravated) || 0));
+    const totalFilled = bashing + lethal + aggravated;
+    return totalFilled > 0 && bashing === totalFilled ? 1 : 0;
+}
+
 /** Wound penalty shared by the sheet, initiative, weapon rolls and other actions. */
 export function getIntegrityPenalty(actor, stateOverride = null) {
     const free = getRemainingIntegrity(actor);
     if (free === null) return 0;
     const state = stateOverride ?? actor?.getFlag?.("Beyond", INTEGRITY_STATE_FLAG) ?? {};
     const aggravated = Math.max(0, Math.trunc(Number(actor?.system?.health?.damage?.aggravated) || 0));
-    if (free === 0 && (state.onTheBrink !== true || aggravated > 0)) return 0;
+    const usesOnTheBrinkRules = actor?.type !== "Antagonist" || actor.system?.antagonist?.namedThreat !== false;
+    const consciousAtZero = state.awakeAfterBashing === true || (usesOnTheBrinkRules && state.onTheBrink === true);
+    if (free === 0 && (!consciousAtZero || aggravated > 0)) return 0;
 
     let penalty = free >= 5 ? 0 :
         free === 4 ? -1 :
@@ -49,10 +61,8 @@ export function getIntegrityPenalty(actor, stateOverride = null) {
     if (penalty === 0) return 0;
 
     const damage = actor?.system?.health?.damage ?? {};
-    const bashing = Math.max(0, Math.trunc(Number(damage.bashing) || 0));
-    const lethal = Math.max(0, Math.trunc(Number(damage.lethal) || 0));
     const aggravatedDamage = Math.max(0, Math.trunc(Number(damage.aggravated) || 0));
-    if (bashing > 0 && lethal === 0 && aggravated === 0) penalty += 1;
+    penalty += getBashingPainReduction(actor);
 
     const magnitude = Math.abs(penalty);
     const suppressed = Math.max(0, Math.trunc(Number(state.suppressedDice) || 0));
@@ -80,7 +90,7 @@ function collectConditionIgnoreLevels(actor) {
         if (item.type === "BeyonderPower") {
             const version = getEffectiveBeyonderPowerVersion(item.system, sequence);
             entries = normalizeIgnoreConditions(version.ignoreConditions);
-        } else if (item.type === "Advantage") {
+        } else if (item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement") {
             entries = normalizeIgnoreConditions(item.system?.ignoreConditions);
         }
         for (const entry of entries) {
@@ -243,7 +253,9 @@ export function getConditionActionBlockReason(actor, action = "action") {
     const integrityState = actor?.getFlag?.("Beyond", INTEGRITY_STATE_FLAG) ?? {};
     const ignoredLevels = collectConditionIgnoreLevels(actor);
     const hasAggravatedIntegrity = Math.max(0, Math.trunc(Number(actor?.system?.health?.damage?.aggravated) || 0)) > 0;
-    if (integrityState.incapacitated === true || (getRemainingIntegrity(actor) === 0 && (integrityState.onTheBrink !== true || hasAggravatedIntegrity))) {
+    const usesOnTheBrinkRules = actor?.type !== "Antagonist" || actor.system?.antagonist?.namedThreat !== false;
+    const consciousAtZero = integrityState.awakeAfterBashing === true || (usesOnTheBrinkRules && integrityState.onTheBrink === true);
+    if (integrityState.incapacitated === true || (getRemainingIntegrity(actor) === 0 && (!consciousAtZero || hasAggravatedIntegrity))) {
         return "Incapacitated characters cannot act or react.";
     }
     if (conditionActive(actor, "physical.petrified", physical.petrified, ignoredLevels)) return "Petrified characters cannot act or react.";

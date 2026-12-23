@@ -184,6 +184,30 @@ export function getMythicalFormLockedSpirituality(actor) {
     return Math.min(maximum, restingLock + formSpending);
 }
 
+/** Remove one point from the Spirituality lock, starting with active form spending. */
+export async function reduceMythicalFormLockedSpirituality(actor, amount = 1) {
+    if (!actor) return false;
+    const reduction = Math.max(0, Math.trunc(Number(amount) || 0));
+    if (!reduction) return false;
+
+    const form = getMythicalCreatureForm(actor);
+    const formSpending = Math.max(0, Math.trunc(Number(form?.spiritualitySpent) || 0));
+    if (form && formSpending > 0) {
+        await actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
+            ...form,
+            spiritualitySpent:Math.max(0, formSpending - reduction)
+        });
+        return true;
+    }
+
+    const restingLock = Math.max(0, Math.trunc(Number(actor.getFlag?.("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG)) || 0));
+    if (!restingLock) return false;
+    const nextLock = Math.max(0, restingLock - reduction);
+    if (nextLock) await actor.setFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG, nextLock);
+    else await actor.unsetFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG);
+    return true;
+}
+
 export async function recordMythicalFormSpiritualitySpend(actor, amount) {
     const form = getMythicalCreatureForm(actor);
     const spent = Math.max(0, Math.trunc(Number(amount) || 0));

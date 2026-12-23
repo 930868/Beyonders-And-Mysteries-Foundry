@@ -13,6 +13,7 @@ import {
     getEffectiveBeyonderPowerVersion
 } from "../models/beyonderPower.js";
 import {escapeHTML} from "../utils.js";
+import {getIntegrityPenalty} from "./progressionRules.js";
 
 function makeId() {
     return globalThis.foundry?.utils?.randomID?.() ?? `antagonist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -184,7 +185,7 @@ export class AntagonistSheet extends BeyonderSheet {
             ui.notifications.warn("Choose a valid Attribute for this roll.");
             return;
         }
-        const physicalPenalty = attributeOption.category === "physical" ? Number(this._conditionPenalty) || 0 : 0;
+        const physicalPenalty = attributeOption.category === "physical" ? getIntegrityPenalty(this.actor) : 0;
         const attributeBonus = Number(ability.bonus) || 0;
         const untrained = Number(ability.value) === 0;
         const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
@@ -635,6 +636,32 @@ export class AntagonistSheet extends BeyonderSheet {
             event.currentTarget.value = String(value);
             this._saveScrollPosition();
             await this._updateActorWithoutSheetRender({"system.antagonist.blockDefenseDice":value});
+        });
+        this.element.querySelector("[data-antagonist-named-threat]")?.addEventListener("change", async event => {
+            if (!this.isEditable) return;
+            const namedThreat = event.currentTarget.checked;
+            const damage = this.actor.system.health?.damage ?? {};
+            const maximum = Math.max(0, Math.trunc(Number(this.actor.system.health?.integrity?.max) || 0));
+            const filled = [damage.bashing, damage.lethal, damage.aggravated]
+                .reduce((total, amount) => total + Math.max(0, Math.trunc(Number(amount) || 0)), 0);
+            const atZeroIntegrity = maximum > 0 && filled >= maximum;
+            const aggravated = Math.max(0, Math.trunc(Number(damage.aggravated) || 0));
+            const state = this.actor.getFlag("Beyond", "integrityState") ?? {};
+            this._saveScrollPosition();
+            try {
+                await this.actor.update({"system.antagonist.namedThreat":namedThreat});
+                if (atZeroIntegrity && aggravated === 0) {
+                    await this.actor.setFlag("Beyond", "integrityState", {
+                        ...state,
+                        onTheBrink:false,
+                        awakeAfterBashing:false,
+                        incapacitated:!namedThreat
+                    });
+                }
+            } catch (error) {
+                console.error("Beyond | Could not update Antagonist threat status", error);
+                ui.notifications.error("Could not save the Named Threat setting.");
+            }
         });
         const autoGrantToggle = this.element.querySelector("[data-antagonist-auto-grant]");
         autoGrantToggle?.addEventListener("change", async event => {

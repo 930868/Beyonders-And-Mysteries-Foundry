@@ -29,6 +29,7 @@ import {
     advanceMythicalFormRound,
     getMythicalCreatureForm,
     getMythicalFormLockedSpirituality,
+    reduceMythicalFormLockedSpirituality,
     getMythicalFormIntegrity,
     getMythicalFormStageLimit,
     getMythicalFormTokenSizeOptions,
@@ -49,7 +50,9 @@ import {
     getIntegrityState,
     getStayConsciousRollInfo,
     rollStayConscious,
-    rollWoundPainSuppression
+    rollWoundPainSuppression,
+    clearWoundPainSuppression,
+    usesOnTheBrinkRules
 } from "./integrityConsequences.js";
 import {resolveIncomingDamage} from "./damageImmunities.js";
 import {postEffectDurationSceneReminder} from "./roundEndCards.js";
@@ -124,6 +127,14 @@ function countSelectedAnchors(formData, entries, maximum, prefix) {
         const value = formData?.[`${prefix}${entry.id}`];
         return value === true || value === "true" || value === "on" || value === "1";
     }).length);
+}
+
+function getBackgroundDotFillRating(actor, name) {
+    const background = actor?.system?.backgrounds?.[name] ?? {};
+    const baseRating = Math.max(0, Math.min(5, Math.trunc(Number(background.value) || 0)));
+    if (name === "spirituality") return baseRating;
+    const legendaryLevels = Math.max(0, Math.min(5, Math.trunc(Number(background.legendary) || 0)));
+    return legendaryLevels > 0 ? 5 + legendaryLevels : baseRating;
 }
 
 const ABILITY_ATTRIBUTE_OPTIONS = [
@@ -371,7 +382,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         classes: ["beyond", "beyonder"],
         position: {width: 950, height: 900},
         window: {
-            ...super.DEFAULT_OPTIONS.window,
             title: "",
             resizable: true,
             minimizable: true
@@ -431,6 +441,20 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     _updateDotLine(path, score) {
         const value = Math.max(0, Math.trunc(Number(score) || 0));
+        const backgroundMatch = path.match(/^system\.backgrounds\.([^.]+)\.(?:value|legendary)$/);
+        if (backgroundMatch) {
+            const backgroundName = backgroundMatch[1];
+            const isSpirituality = backgroundName === "spirituality";
+            const sequencePoints = isSpirituality ? getSpiritualityRecovery(this.actor).sequencePoints : 0;
+            this.element.querySelectorAll(`.background-dot input[data-path^="system.backgrounds.${backgroundName}."]`).forEach(input => {
+                const level = Number(input.value);
+                input.checked = isSpirituality
+                    ? (level <= 5 ? level <= value : level <= sequencePoints)
+                    : level <= value;
+                input.closest(".background-dot")?.classList.toggle("sequence-spirituality-level", isSpirituality && level <= sequencePoints);
+            });
+            return;
+        }
         let changedInput = null;
         this.element.querySelectorAll(".attribute-dot input, .ability-dot input, .background-dot input").forEach(input => {
             if (input.dataset.path !== path) return;
@@ -671,7 +695,22 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ? null
             : Number(transgressionRaw);
         const transgressionOverflow = Math.max(0, Math.trunc(Number(progressionDetermination.transgressions?.overflow) || 0));
-        const ruptureMarks = Math.max(0, Math.trunc(Number(progressionDetermination.transgressions?.ruptureMarks) || 0));
+        const transgressionMarks = Array.from(this.actor.items ?? [])
+            .filter(item => item.type === "Transgression")
+            .map(item => ({
+                id:item.id,
+                name:String(item.name ?? "Transgression"),
+                image:String(item.img ?? "icons/svg/radiation.svg"),
+                description:String(item.system?.description ?? "").trim()
+            }));
+        const derangementMarks = Array.from(this.actor.items ?? [])
+            .filter(item => item.type === "Derangement")
+            .map(item => ({
+                id:item.id,
+                name:String(item.name ?? "Derangement"),
+                image:String(item.img ?? "icons/svg/skull.svg"),
+                description:String(item.system?.description ?? "").trim()
+            }));
         const stabilityStages = ["Lucid", "Tense", "Shaken", "Fragmented", "Fragmented", "Dissociated", "Dissociated", "Collapse"];
         const transgressionStage = transgressionValue === null ? "None" :
             transgressionValue === 0 ? "Clear" :
@@ -736,7 +775,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 Number.isInteger(Number(pathwaySystem.sequence?.number)) && Number(pathwaySystem.sequence.number) > 0,
             transgressions:transgressionValue,
             transgressionOverflow,
-            ruptureMarks,
+            transgressionMarks,
+            derangementMarks,
             hasTransgressions:transgressionValue !== null,
             canApplyRupture:transgressionValue === 10,
             canRollImminentRupture:transgressionValue === 9 && !imminentRuptureUsed,
@@ -895,7 +935,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const resourceSources = [
             ...context.beyonderPowers.map(power => ({itemId:power.id, sourceName:power.name, resource:power.newResource})),
             ...this.actor.items
-                .filter(item => item.type === "Advantage")
+                .filter(item => item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement")
                 .map(item => ({itemId:item.id, sourceName:item.name, resource:normalizeNewResource(item.system?.newResource)}))
         ];
         context.newResources = resourceSources
@@ -1144,16 +1184,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         const freeIntegrity = Math.max(0, integrity.max - bashing - lethal - aggravated);
         const integrityState = getIntegrityState(this.actor);
-        const onTheBrink = integrityState.onTheBrink && freeIntegrity === 0 && aggravated === 0;
-        const awaitingConsciousnessRoll = freeIntegrity === 0 && aggravated === 0 && !onTheBrink && !integrityState.incapacitated;
-        const incapacitated = freeIntegrity === 0 && !onTheBrink && !awaitingConsciousnessRoll;
-        const bashingPainReduction = bashing > 0 && lethal === 0 && aggravated === 0 ? 1 : 0;
-        const integrityPenaltyLabel = (magnitude, suffix = "") => {
-            const base = Math.max(0, magnitude - bashingPainReduction);
-            const suppressible = Math.max(0, base - aggravated);
-            const current = Math.max(0, base - Math.min(integrityState.suppressedDice, suppressible));
-            return `${current ? `−${current}d physical` : "no wound dice"}${suffix ? `, ${suffix}` : ""}`;
-        };
+        const brinkRulesApply = usesOnTheBrinkRules(this.actor);
+        const onTheBrink = brinkRulesApply && integrityState.onTheBrink && freeIntegrity === 0 && aggravated === 0;
+        const awakeAfterBashing = integrityState.awakeAfterBashing && freeIntegrity === 0 && aggravated === 0;
+        const awaitingConsciousnessRoll = brinkRulesApply && freeIntegrity === 0 && aggravated === 0 && !onTheBrink && !integrityState.brinkRollFailed;
+        const incapacitated = freeIntegrity === 0 && !onTheBrink && !awakeAfterBashing && !awaitingConsciousnessRoll;
+        const currentWoundPenalty = Math.abs(getIntegrityPenalty(this.actor));
+        const currentPenaltyLabel = currentWoundPenalty
+            ? `−${currentWoundPenalty} ${currentWoundPenalty === 1 ? "die" : "dice"} on physical rolls`
+            : "no physical dice penalty";
 
         context.integrityConditions = {
             unharmed: freeIntegrity >= 5,
@@ -1163,12 +1202,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             crippled: freeIntegrity === 1,
             incapacitated,
             awaitingConsciousnessRoll,
+            awakeAfterBashing,
             zeroIntegrity:freeIntegrity === 0,
             onTheBrink,
-            bruisedPenalty:integrityPenaltyLabel(1),
-            woundedPenalty:integrityPenaltyLabel(2),
-            badlyWoundedPenalty:integrityPenaltyLabel(3, "no running"),
-            crippledPenalty:integrityPenaltyLabel(5, "1 action")
+            currentPenaltyLabel,
+            bruisedPenalty:"−1 die on physical rolls",
+            woundedPenalty:"−2 dice on physical rolls",
+            badlyWoundedPenalty:"−3 dice on physical rolls; no running or jumping actions",
+            crippledPenalty:"−5 dice on physical rolls; a single action per turn"
         };
         const consciousnessRoll = getStayConsciousRollInfo(this.actor);
         context.integrityConsciousness = {
@@ -1177,16 +1218,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             successfulRollsLabel:`${consciousnessRoll.successfulRolls} successful roll${consciousnessRoll.successfulRolls === 1 ? "" : "s"} this scene`,
             disabled:!context.editable
         };
-        const currentWoundPenalty = Math.abs(getIntegrityPenalty(this.actor));
-        const currentInjuryPenalty = Math.max(0, (freeIntegrity >= 5 ? 0 : freeIntegrity === 4 ? 1 : freeIntegrity === 3 ? 2 : freeIntegrity === 2 ? 3 : 5) - bashingPainReduction);
         context.integritySuppression = {
-            visible:Math.max(0, currentInjuryPenalty - aggravated) > 0 && !incapacitated && !awaitingConsciousnessRoll,
+            visible:(currentWoundPenalty > 0 || integrityState.suppressedDice > 0) && !incapacitated && !awaitingConsciousnessRoll,
             used:integrityState.suppressionUsed,
+            active:integrityState.suppressionUsed && integrityState.suppressedDice > 0,
             onTheBrink,
             incapacitated,
-            currentPenaltyLabel:currentWoundPenalty ? `−${currentWoundPenalty}d physical` : "no wound dice",
+            currentPenaltyLabel,
             difficulty:freeIntegrity <= 1 ? 8 : freeIntegrity === 2 ? 7 : 6,
-            disabled:!context.editable || integrityState.suppressionUsed
+            disabled:!context.editable || (integrityState.suppressionUsed && integrityState.suppressedDice <= 0)
         };
         this._integrityAdjustmentAmounts ??= {bashing:0, lethal:0, aggravated:0};
         context.integrityDamageControls = [
@@ -1205,8 +1245,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
 
         context.conditionPenalty = getIntegrityPenalty(this.actor);
-
-        this._conditionPenalty = context.conditionPenalty;
 
 
         /* ============================================
@@ -1301,6 +1339,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             .map(([name, background]) => ({
                 name,
                 isSpirituality:name === "spirituality",
+                rating:name === "spirituality"
+                    ? spiritualityRecovery.rating
+                    : Math.max(0, Math.min(10, background.legendary > 0 ? 5 + background.legendary : background.value)),
                 label: {
                     allies: "Allies",
                     contacts: "Contacts",
@@ -1313,14 +1354,16 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 }[name] ?? name,
                 valueDots: Array.from({length: 5}, (_, i) => ({
                     value: i + 1,
-                    checked: background.value >= i + 1,
+                    checked: (background.legendary > 0 && name !== "spirituality" ? 5 : background.value) >= i + 1,
+                    sequenceBased:name === "spirituality" && spiritualityRecovery.sequencePoints >= i + 1,
                     editable: context.editable && !context.backgroundLocked
                 })),
                 legendaryDots: Array.from({length: 5}, (_, i) => ({
-                    value: i + 1,
+                    value: i + 6,
                     checked:name === "spirituality"
                         ? spiritualityRecovery.sequencePoints >= i + 6
                         : background.legendary >= i + 1,
+                    sequenceBased:name === "spirituality" && spiritualityRecovery.sequencePoints >= i + 6,
                     editable:context.editable && !context.backgroundLocked && name !== "spirituality"
                 }))
             }));
@@ -1567,6 +1610,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 value: i + 1,
                 checked: i < spiritualityValue,
                 aggravated:i >= spiritualityAvailableMax,
+                locked:i >= spiritualityAvailableMax,
                 editable: context.editable && i < spiritualityAvailableMax
             }))
         };
@@ -1997,7 +2041,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         const attributeValue = Math.max(0, Math.trunc(Number(attributeRecord.value) || 0));
         const abilityBonus = Math.trunc(Number(abilityRecord.bonus) || 0);
-        const conditionPenalty = attributeOption.category === "physical" ? Math.trunc(Number(this._conditionPenalty) || 0) : 0;
+        const conditionPenalty = attributeOption.category === "physical" ? getIntegrityPenalty(this.actor) : 0;
         const untrained = abilityValue === 0;
         const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
         const selectedAttribute = {value:attributeOption.value, label:attributeOption.label, attributeValue, sheetBonus:abilityBonus + conditionPenalty + untrainedPenalty};
@@ -3604,7 +3648,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             baseLabel = "Ability Rating";
             bonusLabel = "Ability Bonus";
             const conditionPenalty = attributeOption.category === "physical"
-                ? Number(this._conditionPenalty) || 0
+                ? getIntegrityPenalty(this.actor)
                 : 0;
             const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
             sheetBonus = (Number(abilityRecord.bonus) || 0) + conditionPenalty + untrainedPenalty;
@@ -3622,7 +3666,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             baseLabel = `Attribute: ${attributeOption.label}`;
             attributeKey = attributeOption.key;
             const conditionPenalty = attributeOption.category === "physical"
-                ? Number(this._conditionPenalty) || 0
+                ? getIntegrityPenalty(this.actor)
                 : 0;
             sheetBonus = (Number(attributeRecord.bonus) || 0) + conditionPenalty;
             bonusLabel = "Attribute Bonus";
@@ -3789,7 +3833,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 "system.determination.transgressions.value":nextCount,
                 "system.determination.transgressions.residuePending":nextCount > 0,
                 "system.determination.transgressions.overflow":Math.max(0, overflow - nextCount),
-                "system.determination.transgressions.ruptureMarks":Math.min(999, Math.max(0, Math.trunc(Number(this.actor.system.determination?.transgressions?.ruptureMarks) || 0)) + 1),
                 "system.determination.control.value":nextControl
             });
             ui.notifications.warn(nextControl >= 4
@@ -4257,7 +4300,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const sequence = this.actor.system.pathway?.sequence?.number;
         const resource = item?.type === "BeyonderPower"
             ? getEffectiveBeyonderPowerVersion(item.system, sequence).newResource
-            : item?.type === "Advantage" ? normalizeNewResource(item.system?.newResource) : null;
+            : ["Advantage", "Transgression", "Derangement"].includes(item?.type)
+                ? normalizeNewResource(item.system?.newResource)
+                : null;
         if (!String(resource?.name ?? "").trim()) return;
 
         const minimum = Math.max(0, Math.trunc(Number(resource.minimum) || 0));
@@ -4397,6 +4442,44 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
 
     async _onDropItem(event, item) {
+        if (item.type === "Transgression" && event.target?.closest?.("[data-transgression-drop]")) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!this.isEditable) return null;
+
+            this._saveScrollPosition();
+            const alreadyOwned = item.parent?.uuid === this.actor.uuid;
+            if (alreadyOwned) return item;
+            try {
+                const addedItem = await super._onDropItem(event, item);
+                if (addedItem) ui.notifications.info(`${item.name} added to Transgression Marks.`);
+                return addedItem;
+            } catch (error) {
+                console.error("Beyond | Could not add dropped Transgression", error);
+                ui.notifications.error(`Could not add ${item.name} to Transgression Marks.`);
+                return null;
+            }
+        }
+
+        if (item.type === "Derangement" && event.target?.closest?.("[data-derangement-drop]")) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!this.isEditable) return null;
+
+            this._saveScrollPosition();
+            const alreadyOwned = item.parent?.uuid === this.actor.uuid;
+            if (alreadyOwned) return item;
+            try {
+                const addedItem = await super._onDropItem(event, item);
+                if (addedItem) ui.notifications.info(`${item.name} added to Derangements.`);
+                return addedItem;
+            } catch (error) {
+                console.error("Beyond | Could not add dropped Derangement", error);
+                ui.notifications.error(`Could not add ${item.name} to Derangements.`);
+                return null;
+            }
+        }
+
         if (INVENTORY_ITEM_TYPES.has(item.type)) {
             // ActorSheetV2 creates a copy of world and compendium Items on the Actor.
             // Keep the existing behavior for embedded Items, which Foundry can sort.
@@ -4847,6 +4930,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (!this.isEditable) return;
         this._saveScrollPosition();
         await rollWoundPainSuppression(this.actor);
+    }
+
+    async _onClearWoundPainSuppression(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+        await clearWoundPainSuppression(this.actor);
     }
 
     async _onStayConsciousRoll(event) {
@@ -5446,14 +5537,35 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
                 this._saveScrollPosition();
                 const nextValue = Number(event.currentTarget.value);
-                this._updateDotLine(path, nextValue);
+                const backgroundMatch = path.match(/^system\.backgrounds\.([^.]+)\.(value|legendary)$/);
+                let update = {[path]:nextValue};
+                let displayValue = nextValue;
+                if (backgroundMatch) {
+                    const [, backgroundName, track] = backgroundMatch;
+                    if (backgroundName === "spirituality") {
+                        if (track === "value") displayValue = nextValue;
+                    } else {
+                        const rating = Math.max(0, Math.min(10, nextValue));
+                        update = {
+                            [`system.backgrounds.${backgroundName}.value`]:Math.min(5, rating),
+                            [`system.backgrounds.${backgroundName}.legendary`]:Math.max(0, rating - 5)
+                        };
+                        displayValue = rating;
+                    }
+                }
+                this._updateDotLine(path, displayValue);
                 try {
-                    await this._updateActorWithoutSheetRender({[path]:nextValue});
-                    // A fast document update can trigger a render with an older sheet context.
-                    // Reapply the clicked value after it completes so the dots stay responsive.
-                    this._updateDotLine(path, nextValue);
+                    // Background values feed other prepared sheet content (notably Spirituality
+                    // recovery), so render the refreshed context as soon as the edit is saved.
+                    await this.actor.update(update);
+                    const confirmedDisplayValue = backgroundMatch
+                        ? getBackgroundDotFillRating(this.actor, backgroundMatch[1])
+                        : nextValue;
+                    this._updateDotLine(path, confirmedDisplayValue);
                 } catch (error) {
-                    const currentValue = Number(foundry.utils.getProperty(this.actor, path)) || 0;
+                    const currentValue = backgroundMatch
+                        ? getBackgroundDotFillRating(this.actor, backgroundMatch[1])
+                        : Number(foundry.utils.getProperty(this.actor, path)) || 0;
                     this._updateDotLine(path, currentValue);
                     console.error("Beyond | Could not update trait dots", error);
                     ui.notifications.error("Could not save this trait value.");
@@ -5505,12 +5617,26 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
                 const input = dot.querySelector("input");
                 const path = input.dataset.path;
-                this._updateDotLine(path, 0);
+                const backgroundMatch = path.match(/^system\.backgrounds\.([^.]+)\.(value|legendary)$/);
+                const update = backgroundMatch
+                    ? backgroundMatch[1] === "spirituality"
+                        ? {[path]:0}
+                        : {
+                            [`system.backgrounds.${backgroundMatch[1]}.value`]:0,
+                            [`system.backgrounds.${backgroundMatch[1]}.legendary`]:0
+                        }
+                    : {[path]:0};
+                const optimisticValue = 0;
+                this._updateDotLine(path, optimisticValue);
                 try {
-                    await this._updateActorWithoutSheetRender({[path]:0});
-                    this._updateDotLine(path, 0);
+                    await this.actor.update(update);
+                    this._updateDotLine(path, backgroundMatch
+                        ? getBackgroundDotFillRating(this.actor, backgroundMatch[1])
+                        : 0);
                 } catch (error) {
-                    this._updateDotLine(path, Number(foundry.utils.getProperty(this.actor, path)) || 0);
+                    this._updateDotLine(path, backgroundMatch
+                        ? getBackgroundDotFillRating(this.actor, backgroundMatch[1])
+                        : Number(foundry.utils.getProperty(this.actor, path)) || 0);
                     console.error("Beyond | Could not reset Background dots", error);
                     ui.notifications.error("Could not reset this Background.");
                 }
@@ -5864,6 +5990,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             void this._onWoundPainSuppression(event);
         });
 
+        this.element.querySelector("[data-suppress-wound-pain]")?.addEventListener("contextmenu", event => {
+            void this._onClearWoundPainSuppression(event);
+        });
+
         this.element.querySelector("[data-stay-conscious-roll]")?.addEventListener("click", event => {
             void this._onStayConsciousRoll(event);
         });
@@ -5969,6 +6099,20 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     "system.pathway.spirituality.value": newValue
                 });
             });
+
+            box.addEventListener("contextmenu", async event => {
+                if (!this.isEditable || event.currentTarget.dataset.locked !== "true") return;
+                event.preventDefault();
+                event.stopPropagation();
+                this._saveScrollPosition();
+                try {
+                    const removed = await reduceMythicalFormLockedSpirituality(this.actor, 1);
+                    if (removed) ui.notifications.info("One locked Spirituality point was removed.");
+                } catch (error) {
+                    console.error("Beyond | Could not remove locked Spirituality", error);
+                    ui.notifications.error("Could not remove the locked Spirituality point.");
+                }
+            });
         });
 
 
@@ -6044,6 +6188,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 this._saveScrollPosition();
 
                 if (track === "max") {
+                    if (event.currentTarget.classList.contains("penalized")) {
+                        const stability = getStabilityValue(this.actor);
+                        if (stability <= 0) return;
+                        await this.actor.update({
+                            "system.determination.stability.value":stability - 1,
+                            ...(stability >= 7 ? {"system.determination.stability.collapseApplied":false} : {})
+                        });
+                        return;
+                    }
                     if (locked) return;
 
                     await this.actor.update({
@@ -6167,6 +6320,58 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             });
         });
 
+        this.element.querySelectorAll("[data-open-transgression]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                this.actor.items.get(event.currentTarget.dataset.openTransgression)?.sheet?.render(true);
+            });
+        });
+
+        this.element.querySelectorAll("[data-remove-transgression]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const item = this.actor.items.get(event.currentTarget.dataset.removeTransgression);
+                if (!item || item.type !== "Transgression" || !this.isEditable) return;
+
+                this._saveScrollPosition();
+                try {
+                    await this.actor.deleteEmbeddedDocuments("Item", [item.id]);
+                    ui.notifications.info(`${item.name} removed from Transgression Marks.`);
+                } catch (error) {
+                    console.error("Beyond | Could not remove Transgression", error);
+                    ui.notifications.error("Could not remove this Transgression mark.");
+                }
+            });
+        });
+
+        this.element.querySelectorAll("[data-open-derangement]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                this.actor.items.get(event.currentTarget.dataset.openDerangement)?.sheet?.render(true);
+            });
+        });
+
+        this.element.querySelectorAll("[data-remove-derangement]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const item = this.actor.items.get(event.currentTarget.dataset.removeDerangement);
+                if (!item || item.type !== "Derangement" || !this.isEditable) return;
+
+                this._saveScrollPosition();
+                try {
+                    await this.actor.deleteEmbeddedDocuments("Item", [item.id]);
+                    ui.notifications.info(`${item.name} removed from Derangements.`);
+                } catch (error) {
+                    console.error("Beyond | Could not remove Derangement", error);
+                    ui.notifications.error("Could not remove this Derangement.");
+                }
+            });
+        });
+
 
         /* ============================================
            ATTRIBUTE AND ABILITY ROLLS
@@ -6206,7 +6411,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
                 if (type === "attribute") {
                     const conditionPenalty = category === "physical"
-                        ? Number(this._conditionPenalty) || 0
+                        ? getIntegrityPenalty(this.actor)
                         : 0;
 
                     attributeKey = name;
@@ -6301,7 +6506,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                             const attributeValue = Number(attributeRecord?.value) || 0;
 
                             const conditionPenalty = attribute.category === "physical"
-                                ? Number(this._conditionPenalty) || 0
+                                ? getIntegrityPenalty(this.actor)
                                 : 0;
 
                             // Untrained Skills receive -1. Talents receive no penalty.

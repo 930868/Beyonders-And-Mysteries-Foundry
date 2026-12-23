@@ -5,6 +5,7 @@
             <input type="text" maxlength="100" value="{{item.name}}" data-advantage-field="name" {{#unless editable}}disabled{{/unless}}>
         </label>
 
+        {{#unless isModifierMark}}
         <div class="advantage-item-type-row">
             <img class="advantage-type-icon" src="{{item.img}}" alt="{{system.polarity}} icon">
             <div class="advantage-item-fields">
@@ -23,6 +24,7 @@
             </div>
         </div>
         <small class="advantage-points-note">Disadvantages have a negative point cost.</small>
+        {{/unless}}
     </header>
 
     <label class="beyonder-power-description">
@@ -30,11 +32,13 @@
         <textarea rows="4" maxlength="2000" data-advantage-field="description" {{#unless editable}}disabled{{/unless}}>{{system.description}}</textarea>
     </label>
 
+    {{#unless isModifierMark}}
     <label class="advantage-roll-toggle">
         <input type="checkbox" data-advantage-field="applicableDuringRoll" {{#if system.applicableDuringRoll}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
         <span>Applicable during rolls</span>
     </label>
     <p class="advantage-roll-help">When enabled, configured modifiers appear as optional choices on matching rolls.</p>
+    {{/unless}}
 
     <section class="beyonder-power-version">
         <header class="beyonder-power-version-header">

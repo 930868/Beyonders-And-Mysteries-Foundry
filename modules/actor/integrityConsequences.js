@@ -23,10 +23,17 @@ export function getIntegrityState(actor) {
         suppressedDice:safeCount(stored.suppressedDice),
         relievedThisScene:stored.relievedThisScene === true,
         onTheBrink:stored.onTheBrink === true,
+        awakeAfterBashing:stored.awakeAfterBashing === true,
         incapacitated:stored.incapacitated === true,
+        brinkRollFailed:stored.brinkRollFailed === true,
         brinkRollsThisScene:safeCount(stored.brinkRollsThisScene),
         brinkDamageTotal:safeCount(stored.brinkDamageTotal)
     };
+}
+
+/** Player characters and named Antagonists use the On the Brink rule. */
+export function usesOnTheBrinkRules(actor) {
+    return actor?.type !== "Antagonist" || actor.system?.antagonist?.namedThreat !== false;
 }
 
 function getDamage(actor) {
@@ -70,8 +77,8 @@ export function getStayConsciousRollInfo(actor) {
     const state = getIntegrityState(actor);
     const damage = getDamage(actor);
     const maximum = getIntegrityMaximum(actor);
-    const available = maximum > 0 && getFreeIntegrity(actor, damage, maximum) === 0 &&
-        damage.aggravated === 0 && !state.incapacitated;
+    const available = usesOnTheBrinkRules(actor) && maximum > 0 && getFreeIntegrity(actor, damage, maximum) === 0 &&
+        damage.aggravated === 0 && !state.brinkRollFailed;
     const baseDifficulty = getStayConsciousBaseDifficulty(actor);
     return {
         available,
@@ -137,7 +144,7 @@ export async function rollStayConscious(actor) {
     if (pendingBrinkRolls.has(actorKey)) return null;
     const rollInfo = getStayConsciousRollInfo(actor);
     if (!rollInfo.available) {
-        if (getDamage(actor).aggravated > 0 && getFreeIntegrity(actor) === 0) {
+        if (getFreeIntegrity(actor) === 0 && (!usesOnTheBrinkRules(actor) || getDamage(actor).aggravated > 0)) {
             await setIntegrityState(actor, {onTheBrink:false, incapacitated:true});
         }
         return null;
@@ -175,7 +182,9 @@ export async function rollStayConscious(actor) {
             attributeKey:"stamina",
             abilityKey:"skills.Survival",
             rollContext:"onTheBrink",
-            untrained:survivalValue === 0,
+            // The book's example has Survival 0 and rolls the Stamina pool
+            // unchanged; this special roll does not use the untrained Skill penalty.
+            ignoreUntrainedSkillPenalty:true,
             attributeSelector:{
                 selected:"stamina",
                 options:[{
@@ -197,6 +206,8 @@ export async function rollStayConscious(actor) {
             brinkRollsThisScene:state.brinkRollsThisScene + (successes > 0 ? 1 : 0),
             brinkDamageTotal:countDamage(damage),
             onTheBrink:successes > 0,
+            awakeAfterBashing:false,
+            brinkRollFailed:successes === 0,
             incapacitated:successes === 0
         };
 
@@ -247,23 +258,45 @@ async function handleIntegrityHealthUpdate(actor, changed) {
     const free = getFreeIntegrity(actor, damage, maximum);
 
     if (free > 0) {
-        if (state.onTheBrink || state.incapacitated) {
+        if (state.onTheBrink || state.awakeAfterBashing || state.incapacitated) {
             await actor.setFlag("Beyond", INTEGRITY_STATE_FLAG, {
                 ...state,
                 onTheBrink:false,
+                awakeAfterBashing:false,
+                brinkRollFailed:false,
                 incapacitated:false
             });
         }
         return;
     }
 
-    if (damage.aggravated === 0 && state.onTheBrink && countDamage(damage) > state.brinkDamageTotal) {
-        // The character must test again immediately after each new damage level.
-        await actor.setFlag("Beyond", INTEGRITY_STATE_FLAG, {
-            ...state,
-            brinkDamageTotal:countDamage(damage)
-        });
-        await rollStayConscious(actor);
+    if (!usesOnTheBrinkRules(actor)) {
+        if (!state.incapacitated || state.onTheBrink) {
+            await actor.setFlag("Beyond", INTEGRITY_STATE_FLAG, {
+                ...state,
+                onTheBrink:false,
+                awakeAfterBashing:false,
+                incapacitated:true
+            });
+        }
+        return;
+    }
+
+    const newDamageLevels = countDamage(damage) - state.brinkDamageTotal;
+    if (damage.aggravated === 0 && state.onTheBrink && newDamageLevels > 0) {
+        // A multi-level hit calls for one check per level, until a failure drops the character.
+        for (let level = 1; level <= newDamageLevels; level++) {
+            const currentState = getIntegrityState(actor);
+            if (!currentState.onTheBrink || currentState.incapacitated || getDamage(actor).aggravated > 0) break;
+            await setIntegrityState(actor, {
+                ...currentState,
+                brinkDamageTotal:state.brinkDamageTotal + level
+            });
+            const result = await rollStayConscious(actor);
+            if (!result) break;
+            const resolvedState = getIntegrityState(actor);
+            if (!resolvedState.onTheBrink || resolvedState.incapacitated) break;
+        }
         return;
     }
 
@@ -292,7 +325,7 @@ export async function rollWoundPainSuppression(actor) {
         return null;
     }
     const free = getFreeIntegrity(actor);
-    if (free === 0 && !state.onTheBrink) {
+    if (free === 0 && !state.onTheBrink && !state.awakeAfterBashing) {
         ui.notifications.warn("An Incapacitated character cannot suppress wound pain.");
         return null;
     }
@@ -349,6 +382,19 @@ export async function rollWoundPainSuppression(actor) {
     return result;
 }
 
+/** Restore wound pain after a successful suppression roll without refreshing its once-per-scene use. */
+export async function clearWoundPainSuppression(actor) {
+    const state = getIntegrityState(actor);
+    if (!state.suppressionUsed || state.suppressedDice <= 0) return false;
+
+    await actor.setFlag("Beyond", INTEGRITY_STATE_FLAG, {
+        ...state,
+        suppressedDice:0
+    });
+    ui.notifications.info("Wound pain suppression ended. The suppression roll remains used for this scene.");
+    return true;
+}
+
 /** Apply scene-end costs and clear per-scene suppression and escalation. */
 export async function finishIntegrityScene(actor) {
     const state = getIntegrityState(actor);
@@ -364,7 +410,10 @@ export async function finishIntegrityScene(actor) {
         suppressedDice:0,
         relievedThisScene:false,
         brinkRollsThisScene:0,
-        ...(wakesFromBashing ? {incapacitated:false, onTheBrink:true} : {})
+        ...(wakesFromBashing ? usesOnTheBrinkRules(actor)
+            ? {incapacitated:false, onTheBrink:true, awakeAfterBashing:false, brinkRollFailed:false}
+            : {incapacitated:false, onTheBrink:false, awakeAfterBashing:true, brinkRollFailed:false}
+            : {})
     });
     if (gainsExhaustion) {
         await actor.update({"system.conditions.physical.exhausted":exhausted + 1});
@@ -397,12 +446,17 @@ export function initializeIntegrityConsequences() {
         });
     });
 
-    Hooks.on("combatTurnChange", async combat => {
-        const combatant = combat?.combatant ?? combat?.turns?.[Number(combat?.turn) || 0];
+    Hooks.on("combatTurnChange", async (combat, prior, current) => {
+        const currentTurn = current?.combatant ? current : current?.turns?.[Number(current?.turn) || 0];
+        const combatant = currentTurn?.combatant ??
+            (currentTurn?.actor ? currentTurn : null) ??
+            combat?.combatant ??
+            combat?.combatants?.get?.(currentTurn?.combatantId ?? combat?.combatantId) ??
+            combat?.turns?.[Number(combat?.turn) || 0];
         const actor = combatant?.actor;
         if (!actor || !isResponsibleOwner(actor)) return;
         const state = getIntegrityState(actor);
-        if (!state.onTheBrink || getFreeIntegrity(actor) !== 0 || getDamage(actor).aggravated > 0) return;
+        if (!usesOnTheBrinkRules(actor) || !state.onTheBrink || getFreeIntegrity(actor) !== 0 || getDamage(actor).aggravated > 0) return;
         try {
             await rollStayConscious(actor);
         } catch (error) {

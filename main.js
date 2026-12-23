@@ -6,7 +6,7 @@ import {PathwayItemData} from "./modules/models/pathwayItem.js";
 import {PathwayItemSheet} from "./modules/item/pathwayItemSheet.js";
 import {BeyonderPowerData, getPathwaySymbolIcon} from "./modules/models/beyonderPower.js";
 import {BeyonderPowerSheet} from "./modules/item/beyonderPowerSheet.js";
-import {AdvantageData, getAdvantageIcon} from "./modules/models/advantage.js";
+import {AdvantageData, TransgressionData, DerangementData, getAdvantageIcon} from "./modules/models/advantage.js";
 import {AdvantageSheet} from "./modules/item/advantageSheet.js";
 import {WeaponData, ArmorData, OtherItemData, ContainerData} from "./modules/models/inventoryItems.js";
 import {InventoryItemSheet} from "./modules/item/inventoryItemSheet.js";
@@ -121,6 +121,8 @@ Hooks.once("init", () => {
         Pathway: PathwayItemData,
         BeyonderPower: BeyonderPowerData,
         Advantage: AdvantageData,
+        Transgression: TransgressionData,
+        Derangement: DerangementData,
         Weapon: WeaponData,
         Armor: ArmorData,
         Other: OtherItemData,
@@ -131,6 +133,8 @@ Hooks.once("init", () => {
         Pathway:"Pathway",
         BeyonderPower:"Beyonder Power",
         Advantage:"Advantage",
+        Transgression:"Transgression",
+        Derangement:"Derangement",
         Weapon:"Weapon",
         Armor:"Armor / Shield",
         Other:"Other Inventory Item",
@@ -141,6 +145,8 @@ Hooks.once("init", () => {
         Pathway:"fa-solid fa-route",
         BeyonderPower:"fa-solid fa-bolt",
         Advantage:"fa-solid fa-arrow-up",
+        Transgression:"fa-solid fa-burst",
+        Derangement:"fa-solid fa-brain",
         Weapon:"fa-solid fa-khanda",
         Armor:"fa-solid fa-shield-halved",
         Other:"fa-solid fa-box-open",
@@ -190,7 +196,7 @@ Hooks.once("init", () => {
         game.system.id,
         AdvantageSheet,
         {
-            types:["Advantage"],
+            types:["Advantage", "Transgression", "Derangement"],
             makeDefault:true
         }
     );

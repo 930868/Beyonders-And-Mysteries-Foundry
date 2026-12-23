@@ -120,7 +120,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
     };
 
     get title() {
-        return this.item.name || "Advantage / Disadvantage";
+        return this.item.name || (this.item.type === "Transgression" ? "Transgression" : this.item.type === "Derangement" ? "Derangement" : "Advantage / Disadvantage");
     }
 
     _saveScrollPosition() {
@@ -133,6 +133,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
 
         context.item = this.item;
         context.system = system;
+        context.isModifierMark = ["Transgression", "Derangement"].includes(this.item.type);
         context.integrityRecovery = normalizeIntegrityRecovery(system.integrityRecovery);
         context.attackModifiers = normalizeAttackModifiers(system.attackModifiers);
         context.unspecifiedRoll = normalizeUnspecifiedRollModifier(system.unspecifiedRoll);

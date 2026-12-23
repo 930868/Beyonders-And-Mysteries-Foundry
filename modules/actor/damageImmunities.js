@@ -15,7 +15,7 @@ function readActorDamageImmunities(actor, damageType) {
         let settings;
         if (item.type === "BeyonderPower") {
             settings = getEffectiveBeyonderPowerVersion(item.system, currentSequence).damageImmunities;
-        } else if (item.type === "Advantage") {
+        } else if (item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement") {
             settings = item.system?.damageImmunities;
         } else continue;
 
@@ -26,7 +26,10 @@ function readActorDamageImmunities(actor, damageType) {
                 id:`${item.id}:${damageType}:${index}`,
                 index:index + 1,
                 name:String(item.name ?? "Damage Immunity"),
-                sourceType:item.type === "BeyonderPower" ? "Power" : (item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage"),
+                sourceType:item.type === "BeyonderPower" ? "Power" : item.type === "Transgression"
+                    ? "Transgression"
+                    : item.type === "Derangement" ? "Derangement"
+                        : (item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage"),
                 damageType,
                 effect,
                 effectLabel:DAMAGE_IMMUNITY_EFFECTS[effect],
@@ -46,8 +49,12 @@ function readActorDamageImmunities(actor, damageType) {
                 id:`${item.id}:new-resource-tied:${tiedIndex}:${damageType}:${index}`,
                 index:index + 1,
                 name:`${item.name} · ${resource.name}`,
-                sourceType:item.type === "Advantage"
-                    ? (item.system?.polarity === "disadvantage" ? "Disadvantage Resource" : "Advantage Resource")
+                sourceType:item.type === "Transgression"
+                    ? "Transgression Resource"
+                    : item.type === "Derangement"
+                        ? "Derangement Resource"
+                    : item.type === "Advantage"
+                        ? (item.system?.polarity === "disadvantage" ? "Disadvantage Resource" : "Advantage Resource")
                     : "Power Resource",
                 damageType,
                 effect,

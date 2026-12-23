@@ -106,6 +106,7 @@ export class AntagonistData extends BeyonderData {
             ...schema,
             attributes:new fields.EmbeddedDataField(AntagonistAttributesDM),
             antagonist:new fields.SchemaField({
+                namedThreat:new fields.BooleanField({required:true, initial:true}),
                 attacks:new fields.ArrayField(makeAttackRollSchema(), {initial:[]}),
                 rolls:new fields.ArrayField(makeDefinedRollSchema(), {initial:[]}),
                 blockDefenseDice:new fields.NumberField({required:true, integer:true, initial:0, min:0, max:100})

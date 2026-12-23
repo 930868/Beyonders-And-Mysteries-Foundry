@@ -38,7 +38,7 @@ export function getAdvantageIcon(polarity) {
 /** Make enabled Advantages and Disadvantages available as optional roll modifiers. */
 export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null, rollType = null, rollCategory = null} = {}) {
     return Array.from(items ?? [])
-        .filter(item => item.type === "Advantage" && item.system?.applicableDuringRoll === true)
+        .filter(item => ["Advantage", "Transgression", "Derangement"].includes(item.type) && item.system?.applicableDuringRoll === true)
         .map(item => {
             const version = getEffectiveBeyonderPowerVersion(item.system, null);
             const abilitySetting = abilityKey
@@ -56,7 +56,11 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
             return {
                 id:item.id,
                 name:item.name,
-                sourceCategory:item.system.polarity === "disadvantage" ? "disadvantage" : "advantage",
+                sourceCategory:item.type === "Transgression"
+                    ? "transgression"
+                    : item.type === "Derangement"
+                        ? "derangement"
+                        : item.system.polarity === "disadvantage" ? "disadvantage" : "advantage",
                 abilityModifier:abilitySetting?.modifier ?? 0,
                 abilityDifficultyReduction:abilitySetting?.difficultyReduction ?? 0,
                 abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
@@ -133,3 +137,17 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
         };
     }
 }
+
+/** Transgressions use the same modifier builder as Advantages but have no point polarity. */
+export class TransgressionData extends AdvantageData {
+    static defineSchema() {
+        const schema = super.defineSchema();
+        delete schema.polarity;
+        delete schema.points;
+        schema.applicableDuringRoll = new fields.BooleanField({required:true, initial:true});
+        return schema;
+    }
+}
+
+/** Derangements share the same flexible modifier builder and have no point polarity. */
+export class DerangementData extends TransgressionData {}

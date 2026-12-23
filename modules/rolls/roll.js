@@ -173,6 +173,7 @@ export async function rollD10Pool({
     attributeKey = null,
     abilityValue = null,
     untrained = false,
+    ignoreUntrainedSkillPenalty = false,
     relevantPowers = [],
     label = "Dice Roll",
     actor = null,
@@ -262,7 +263,7 @@ export async function rollD10Pool({
         ? Math.max(0, Math.trunc(Number(abilityValue) || 0))
         : null;
 
-    const showUntrained = isAbilityRoll &&
+    const showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll &&
         (untrained || initialAbilityValue === 0);
 
     // Attribute choices contain the Attribute's actual score,
@@ -534,7 +535,7 @@ export async function rollD10Pool({
             return {
                 id:String(power.id ?? power.name ?? ""),
                 name:String(power.name ?? "Beyonder Power"),
-                category:["advantage", "disadvantage", "equipment"].includes(power.sourceCategory)
+                category:["advantage", "disadvantage", "equipment", "transgression"].includes(power.sourceCategory)
                     ? power.sourceCategory
                     : "power",
                 modifier,
@@ -779,7 +780,7 @@ export async function rollD10Pool({
             });
         }
 
-        if (isAbilityRoll && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0) {
+        if (isAbilityRoll && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0 && !ignoreUntrainedSkillPenalty) {
             effects.push({source:"Untrained Skill", description:"−1 die for using a Skill without points."});
         }
 
@@ -857,6 +858,8 @@ export async function rollD10Pool({
             power:"Power",
             advantage:"Advantage",
             disadvantage:"Disadvantage",
+            transgression:"Transgression",
+            derangement:"Derangement",
             equipment:"Equipment"
         };
         for (const power of powerOptions.filter(option => selectedPowerIds.has(option.id))) {
@@ -1064,6 +1067,8 @@ export async function rollD10Pool({
             {key:"power", label:"Powers"},
             {key:"advantage", label:"Advantages"},
             {key:"disadvantage", label:"Disadvantages"},
+            {key:"transgression", label:"Transgression Marks"},
+            {key:"derangement", label:"Derangements"},
             {key:"equipment", label:"Equipment"}
         ];
         const groups = categories.map(category => ({
@@ -1087,7 +1092,7 @@ export async function rollD10Pool({
         ? `
             <details class="beyond-roll-powers">
                 <summary>
-                    <strong>Applicable Powers, Advantages &amp; Disadvantages</strong>
+                    <strong>Applicable Powers, Advantages, Disadvantages, Transgression Marks &amp; Derangements</strong>
                     <small data-selected-power-count>${powerOptions.filter(power => power.activeByDefault).length} selected</small>
                 </summary>
                 <div class="beyond-roll-power-options" data-power-options-list>

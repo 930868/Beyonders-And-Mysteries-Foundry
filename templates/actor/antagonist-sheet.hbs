@@ -67,6 +67,10 @@
             <section class="antagonist-resources">
                 <div class="antagonist-resource-card antagonist-integrity-card">
                     <h2>Integrity</h2>
+                    <label class="antagonist-named-threat" title="Player characters and named threats can roll to stay conscious at zero Integrity. Henchmen and extras drop at zero.">
+                        <input type="checkbox" data-antagonist-named-threat {{#if system.antagonist.namedThreat}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                        Named threat (On the Brink)
+                    </label>
                     <label class="antagonist-max-field">Maximum
                         <input type="number" name="system.health.integrity.max" min="0" max="20" step="1" value="{{system.health.integrity.max}}" {{#unless editable}}disabled{{/unless}}>
                     </label>
@@ -84,28 +88,29 @@
                             </div>
                         {{/each}}
                     </section>
-                    <div class="integrity-condition-list antagonist-integrity-states">
-                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.unharmed}}active{{/if}}"></span><span class="condition-points">5+</span><span class="condition-name">Unharmed</span><span class="condition-penalty">no penalty</span></div>
-                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.bruised}}active{{/if}}"></span><span class="condition-points">4</span><span class="condition-name">Bruised</span><span class="condition-penalty">−1d physical</span></div>
-                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.wounded}}active{{/if}}"></span><span class="condition-points">3</span><span class="condition-name">Wounded</span><span class="condition-penalty">−2d physical</span></div>
-                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.badlyWounded}}active{{/if}}"></span><span class="condition-points">2</span><span class="condition-name">Badly Wounded</span><span class="condition-penalty">−3d, no running</span></div>
-                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.crippled}}active{{/if}}"></span><span class="condition-points">1</span><span class="condition-name">Crippled</span><span class="condition-penalty">−5d, 1 action</span></div>
-                        {{#if integrityConditions.onTheBrink}}<div class="integrity-condition antagonist-brink-condition"><span class="condition-marker severe active"></span><span class="condition-points">0</span><span class="condition-name">On the Brink</span><span class="condition-penalty">conscious, roll each turn</span></div>{{/if}}
-                        {{#if integrityConditions.awaitingConsciousnessRoll}}<div class="integrity-condition antagonist-brink-condition"><span class="condition-marker severe active"></span><span class="condition-points">0</span><span class="condition-name">At 0 Integrity</span><span class="condition-penalty">roll to stay conscious</span></div>{{/if}}
-                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.incapacitated}}active{{/if}}"></span><span class="condition-points">0</span><span class="condition-name">Incapacitated</span><span class="condition-penalty">unconscious</span></div>
-                    </div>
+                    {{#if integritySuppression.visible}}
+                        <div class="integrity-suppression-control antagonist-integrity-action">
+                            <span>{{integritySuppression.currentPenaltyLabel}} · Difficulty {{integritySuppression.difficulty}}</span>
+                            <button type="button" data-suppress-wound-pain aria-label="{{#if integritySuppression.active}}Pain suppressed; right-click to restore the penalty{{else}}Suppress Pain{{/if}}" data-tooltip="{{#if integritySuppression.active}}Right-click to restore wound pain{{else}}Roll to suppress wound pain; right-click after a success to restore it{{/if}}" {{#if integritySuppression.disabled}}disabled{{/if}}>{{#if integritySuppression.active}}Pain Suppressed{{else}}Suppress Pain{{/if}}</button>
+                        </div>
+                    {{/if}}
                     {{#if integrityConsciousness.visible}}
                         <div class="integrity-consciousness-control antagonist-integrity-action">
                             <span>{{integrityConsciousness.successfulRollsLabel}} · Difficulty {{integrityConsciousness.difficulty}}</span>
                             <button type="button" data-stay-conscious-roll {{#if integrityConsciousness.disabled}}disabled{{/if}}>Roll to Stay Conscious</button>
                         </div>
                     {{/if}}
-                    {{#if integritySuppression.visible}}
-                        <div class="integrity-suppression-control antagonist-integrity-action">
-                            <span>{{integritySuppression.currentPenaltyLabel}} · Difficulty {{integritySuppression.difficulty}}</span>
-                            <button type="button" data-suppress-wound-pain {{#if integritySuppression.disabled}}disabled{{/if}}>Suppress Pain</button>
-                        </div>
-                    {{/if}}
+                    <div class="integrity-condition-list antagonist-integrity-states">
+                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.unharmed}}active{{/if}}"></span><span class="condition-points">5+</span><span class="condition-name">Unharmed</span><span class="condition-penalty">no penalty</span></div>
+                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.bruised}}active{{/if}}"></span><span class="condition-points">4</span><span class="condition-name">Bruised</span><span class="condition-penalty">{{#if integrityConditions.bruised}}{{integrityConditions.currentPenaltyLabel}}{{else}}{{integrityConditions.bruisedPenalty}}{{/if}}</span></div>
+                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.wounded}}active{{/if}}"></span><span class="condition-points">3</span><span class="condition-name">Wounded</span><span class="condition-penalty">{{#if integrityConditions.wounded}}{{integrityConditions.currentPenaltyLabel}}{{else}}{{integrityConditions.woundedPenalty}}{{/if}}</span></div>
+                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.badlyWounded}}active{{/if}}"></span><span class="condition-points">2</span><span class="condition-name">Badly Wounded</span><span class="condition-penalty">{{#if integrityConditions.badlyWounded}}{{integrityConditions.currentPenaltyLabel}}; no running or jumping actions{{else}}{{integrityConditions.badlyWoundedPenalty}}{{/if}}</span></div>
+                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.crippled}}active{{/if}}"></span><span class="condition-points">1</span><span class="condition-name">Crippled</span><span class="condition-penalty">{{#if integrityConditions.crippled}}{{integrityConditions.currentPenaltyLabel}}; a single action per turn{{else}}{{integrityConditions.crippledPenalty}}{{/if}}</span></div>
+                        {{#if integrityConditions.onTheBrink}}<div class="integrity-condition antagonist-brink-condition"><span class="condition-marker severe active"></span><span class="condition-points">0</span><span class="condition-name">On the Brink</span><span class="condition-penalty">{{integrityConditions.currentPenaltyLabel}}; a single action per turn; roll each turn</span></div>{{/if}}
+                        {{#if integrityConditions.awakeAfterBashing}}<div class="integrity-condition antagonist-brink-condition"><span class="condition-marker severe active"></span><span class="condition-points">0</span><span class="condition-name">Conscious after Bashing</span><span class="condition-penalty">{{integrityConditions.currentPenaltyLabel}}; woke at scene end</span></div>{{/if}}
+                        {{#if integrityConditions.awaitingConsciousnessRoll}}<div class="integrity-condition antagonist-brink-condition"><span class="condition-marker severe active"></span><span class="condition-points">0</span><span class="condition-name">At 0 Integrity</span><span class="condition-penalty">roll to stay conscious</span></div>{{/if}}
+                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.incapacitated}}active{{/if}}"></span><span class="condition-points">0</span><span class="condition-name">Incapacitated</span><span class="condition-penalty">unconscious</span></div>
+                    </div>
                 </div>
 
                 <div class="antagonist-resource-card">

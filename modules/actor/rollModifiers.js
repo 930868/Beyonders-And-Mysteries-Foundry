@@ -74,8 +74,12 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
         const modifier = {
             id,
             name,
-            sourceCategory:item.type === "Advantage"
-                ? (item.system?.polarity === "disadvantage" ? "disadvantage" : "advantage")
+            sourceCategory:item.type === "Transgression"
+                ? "transgression"
+                : item.type === "Derangement"
+                    ? "derangement"
+                : item.type === "Advantage"
+                    ? (item.system?.polarity === "disadvantage" ? "disadvantage" : "advantage")
                 : "power",
             abilityModifier:0,
             abilityDifficultyReduction:0,
@@ -170,11 +174,14 @@ export function getSanityPenaltyModifierSources(actor) {
             const version = getEffectiveBeyonderPowerVersion(item.system, sequence);
             enabled = version.reduceSanityPenalty === true;
             reduction = version.sanityPenaltyReduction;
-        } else if (item.type === "Advantage") {
+        } else if (item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement") {
             enabled = Array.isArray(item.system?.modifierTypes) &&
                 item.system.modifierTypes.includes("reduceSanityPenalty");
             reduction = item.system?.sanityPenaltyReduction;
-            sourceType = item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage";
+            sourceType = item.type === "Transgression"
+                ? "Transgression"
+                : item.type === "Derangement" ? "Derangement"
+                    : item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage";
         }
         if (!enabled) continue;
         const id = String(item.id);
@@ -196,8 +203,12 @@ export function getSanityPenaltyModifierSources(actor) {
             id,
             item,
             name:String(item.name ?? "Power"),
-            sourceType:item.type === "Advantage"
-                ? (item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage")
+            sourceType:item.type === "Transgression"
+                ? "Transgression"
+                : item.type === "Derangement"
+                    ? "Derangement"
+                : item.type === "Advantage"
+                    ? (item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage")
                 : "Power",
             image:String(item.img ?? ""),
             description:String(item.system?.description ?? "").trim(),
@@ -224,7 +235,7 @@ export function getDigestionTarget(actor) {
             reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(
                 Number(getEffectiveBeyonderPowerVersion(item.system, sequence).digestionTargetReduction) || 0
             )));
-        } else if (item.type === "Advantage" &&
+        } else if ((item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement") &&
             (item.system?.modifierTypes?.includes("reduceDigestionTarget") ||
                 item.system?.digestionTargetReductionConfigured === true)) {
             reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(item.system?.digestionTargetReduction) || 0)));
@@ -247,9 +258,13 @@ export function getActorOnTheBrinkRollModifiers(actor) {
         let sourceCategory = "power";
         if (item.type === "BeyonderPower") {
             setting = getEffectiveBeyonderPowerVersion(item.system, sequence).onTheBrinkModifier;
-        } else if (item.type === "Advantage") {
+        } else if (item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement") {
             setting = item.system?.onTheBrinkModifier;
-            sourceCategory = item.system?.polarity === "disadvantage" ? "disadvantage" : "advantage";
+            sourceCategory = item.type === "Transgression"
+                ? "transgression"
+                : item.type === "Derangement"
+                    ? "derangement"
+                : item.system?.polarity === "disadvantage" ? "disadvantage" : "advantage";
         }
         const onTheBrinkModifier = normalizeOnTheBrinkModifier(setting);
         if (!onTheBrinkModifier.extraDice && !onTheBrinkModifier.difficultyReduction && !onTheBrinkModifier.automaticSuccesses) continue;

@@ -19,7 +19,7 @@ function getActorRoundReminders(actor) {
         let content = "";
         if (item.type === "BeyonderPower") {
             content = getEffectiveBeyonderPowerVersion(item.system, currentSequence).endOfRoundCard;
-        } else if (item.type === "Advantage") {
+        } else if (item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement") {
             content = item.system?.endOfRoundCard;
         }
         content = String(content ?? "").trim();

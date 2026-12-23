@@ -10,7 +10,7 @@ export function getActiveNewResourceTiedModifiers(actor) {
     for (const item of Array.from(actor.items ?? [])) {
         const resource = item.type === "BeyonderPower"
             ? getEffectiveBeyonderPowerVersion(item.system, sequence).newResource
-            : item.type === "Advantage" ? normalizeNewResource(item.system?.newResource) : null;
+            : ["Advantage", "Transgression", "Derangement"].includes(item.type) ? normalizeNewResource(item.system?.newResource) : null;
         if (!String(resource?.name ?? "").trim()) continue;
 
         const rawAmount = Object.hasOwn(amounts, item.id) ? Number(amounts[item.id]) : resource.minimum;

@@ -1054,6 +1054,20 @@ h3 {
     border-color: #c3a067;
 }
 
+.beyonder-sheet .background-dot.sequence-spirituality-level span {
+    border-color:#8963BA;
+    border-style:solid;
+}
+
+.beyonder-sheet .background-dot.sequence-spirituality-level input:checked + span {
+    border-color:#8963BA;
+}
+
+.beyonder-sheet .background-legendary-dot.sequence-spirituality-level input:checked + span {
+    background:#8963BA;
+    border-color:#8963BA;
+}
+
 
 /* ============================================
    14. INTEGRITY DAMAGE TRACK
@@ -6429,6 +6443,20 @@ h3 {
 
 .antagonist-sheet .antagonist-max-field { width:100%; }
 .antagonist-sheet .antagonist-max-field input { margin-left:auto; }
+
+.antagonist-named-threat {
+    display:flex;
+    align-items:center;
+    gap:7px;
+    margin:0 0 6px;
+    color:#a0896f;
+    font-size:11px;
+}
+
+.antagonist-named-threat input[type="checkbox"] {
+    flex:0 0 auto;
+    margin:0;
+}
 
 .antagonist-integrity-card {
     padding-top:22px;

@@ -94,7 +94,6 @@ export class HealthDM extends foundry.abstract.DataModel {
                 woundlevel: new fields.StringField({...valueString}),
                 woundpenalty: new fields.NumberField({...bonusInteger})
             }),
-
             unharmed: new fields.SchemaField({
                 value: new fields.NumberField({...healthValue}),
                 total: new fields.NumberField({...healthValue}),
@@ -236,8 +235,7 @@ export class DeterminationDM extends foundry.abstract.DataModel {
             transgressions: new fields.SchemaField({
                 value: new fields.NumberField({required: true, nullable: true, integer: true, initial: null, min: 0, max: 10}),
                 residuePending: new fields.BooleanField({required: true, initial: false}),
-                overflow: new fields.NumberField({required: true, integer: true, initial: 0, min: 0, max: 999}),
-                ruptureMarks: new fields.NumberField({required: true, integer: true, initial: 0, min: 0, max: 999})
+                overflow: new fields.NumberField({required: true, integer: true, initial: 0, min: 0, max: 999})
             }),
             locked: new foundry.data.fields.BooleanField({initial: true})
         };

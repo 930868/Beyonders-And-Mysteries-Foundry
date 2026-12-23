@@ -331,10 +331,12 @@
                                 <!-- Basic Levels -->
                                 <div class="background-basic-dots">
                                     {{#each background.valueDots as |dot|}}
-                                        <label class="attribute-dot background-dot">
+                                        <label class="attribute-dot background-dot {{#if dot.sequenceBased}}sequence-spirituality-level{{/if}}">
                                             <input type="checkbox"
                                                 data-path="system.backgrounds.{{background.name}}.value"
                                                 value="{{dot.value}}"
+                                                aria-label="{{background.label}} background level {{dot.value}}"
+                                                title="{{background.label}} level {{dot.value}}"
                                                 {{#if dot.checked}}checked{{/if}}
                                                 {{#unless dot.editable}}disabled{{/unless}}>
                                             <span></span>
@@ -345,10 +347,12 @@
                                     <!-- Legendary Levels -->
                                     <div class="background-legendary-dots">
                                         {{#each background.legendaryDots as |dot|}}
-                                            <label class="attribute-dot background-dot background-legendary-dot">
+                                            <label class="attribute-dot background-dot background-legendary-dot {{#if dot.sequenceBased}}sequence-spirituality-level{{/if}}">
                                                 <input type="checkbox"
                                                     data-path="system.backgrounds.{{background.name}}.legendary"
                                                     value="{{dot.value}}"
+                                                    aria-label="{{background.label}} background level {{dot.value}}"
+                                                    title="{{background.label}} level {{dot.value}}"
                                                     {{#if dot.checked}}checked{{/if}}
                                                     {{#unless dot.editable}}disabled{{/unless}}>
                                                 <span>{{#if dot.checked}}✦{{else}}✧{{/if}}</span>
@@ -405,35 +409,35 @@
                             <span class="condition-marker normal {{#if integrityConditions.bruised}}active{{/if}}"></span>
                             <span class="condition-points">4</span>
                             <span class="condition-name">Bruised</span>
-                            <span class="condition-penalty">−1d physical</span>
+                            <span class="condition-penalty">{{#if integrityConditions.bruised}}{{integrityConditions.currentPenaltyLabel}}{{else}}{{integrityConditions.bruisedPenalty}}{{/if}}</span>
                         </div>
 
                         <div class="integrity-condition">
                             <span class="condition-marker normal {{#if integrityConditions.wounded}}active{{/if}}"></span>
                             <span class="condition-points">3</span>
                             <span class="condition-name">Wounded</span>
-                            <span class="condition-penalty">−2d physical</span>
+                            <span class="condition-penalty">{{#if integrityConditions.wounded}}{{integrityConditions.currentPenaltyLabel}}{{else}}{{integrityConditions.woundedPenalty}}{{/if}}</span>
                         </div>
 
                         <div class="integrity-condition">
                             <span class="condition-marker severe {{#if integrityConditions.badlyWounded}}active{{/if}}"></span>
                             <span class="condition-points">2</span>
                             <span class="condition-name">Badly Wounded</span>
-                            <span class="condition-penalty">−3d, no running</span>
+                            <span class="condition-penalty">{{#if integrityConditions.badlyWounded}}{{integrityConditions.currentPenaltyLabel}}; no running or jumping actions{{else}}{{integrityConditions.badlyWoundedPenalty}}{{/if}}</span>
                         </div>
 
                         <div class="integrity-condition">
                             <span class="condition-marker severe {{#if integrityConditions.crippled}}active{{/if}}"></span>
                             <span class="condition-points">1</span>
                             <span class="condition-name">Crippled</span>
-                            <span class="condition-penalty">−5d, 1 action</span>
+                            <span class="condition-penalty">{{#if integrityConditions.crippled}}{{integrityConditions.currentPenaltyLabel}}; a single action per turn{{else}}{{integrityConditions.crippledPenalty}}{{/if}}</span>
                         </div>
 
                         <div class="integrity-condition">
-                            <span class="condition-marker severe {{#if integrityConditions.incapacitated}}active{{/if}}"></span>
+                            <span class="condition-marker severe {{#if integrityConditions.onTheBrink}}active{{/if}} {{#if integrityConditions.awakeAfterBashing}}active{{/if}} {{#if integrityConditions.awaitingConsciousnessRoll}}active{{/if}} {{#if integrityConditions.incapacitated}}active{{/if}}"></span>
                             <span class="condition-points">0</span>
-                            <span class="condition-name">Incapacitated</span>
-                            <span class="condition-penalty">unconscious</span>
+                            <span class="condition-name">{{#if integrityConditions.onTheBrink}}On the Brink{{else if integrityConditions.awakeAfterBashing}}Conscious after Bashing{{else if integrityConditions.awaitingConsciousnessRoll}}At 0 Integrity{{else}}Incapacitated{{/if}}</span>
+                            <span class="condition-penalty">{{#if integrityConditions.onTheBrink}}{{integrityConditions.currentPenaltyLabel}}; a single action per turn; roll again each turn{{else if integrityConditions.awakeAfterBashing}}{{integrityConditions.currentPenaltyLabel}}; woke at scene end{{else if integrityConditions.awaitingConsciousnessRoll}}roll to stay conscious{{else}}unconscious{{/if}}</span>
                         </div>
 
                     </div>
@@ -451,6 +455,18 @@
                         </div>
                     {{/each}}
                 </section>
+                {{#if integritySuppression.visible}}
+                    <div class="integrity-suppression-control">
+                        <span>{{integritySuppression.currentPenaltyLabel}} · Difficulty {{integritySuppression.difficulty}}</span>
+                        <button type="button" data-suppress-wound-pain aria-label="{{#if integritySuppression.active}}Pain suppressed; right-click to restore the penalty{{else}}Suppress Pain{{/if}}" data-tooltip="{{#if integritySuppression.active}}Right-click to restore wound pain{{else}}Roll to suppress wound pain; right-click after a success to restore it{{/if}}" {{#if integritySuppression.disabled}}disabled{{/if}}>{{#if integritySuppression.active}}Pain Suppressed{{else}}Suppress Pain{{/if}}</button>
+                    </div>
+                {{/if}}
+                {{#if integrityConsciousness.visible}}
+                    <div class="integrity-consciousness-control">
+                        <span>{{integrityConsciousness.successfulRollsLabel}} · Difficulty {{integrityConsciousness.difficulty}}</span>
+                        <button type="button" data-stay-conscious-roll {{#if integrityConsciousness.disabled}}disabled{{/if}}>Roll to Stay Conscious</button>
+                    </div>
+                {{/if}}
                 </div>
                 <div class="integrity-condition-panels">
                     <aside class="condition-panel physical-condition-panel">
@@ -560,8 +576,9 @@
                             type="button"
                             class="spirituality-box {{#if box.checked}}filled{{/if}} {{#if box.aggravated}}aggravated{{/if}}"
                             data-value="{{box.value}}"
-                            title="Spirituality {{box.value}}"
-                            {{#unless box.editable}}disabled{{/unless}}>
+                            data-locked="{{box.locked}}"
+                            title="{{#if box.locked}}Locked Spirituality {{box.value}} · Right-click to remove one locked point{{else}}Spirituality {{box.value}}{{/if}}"
+                            {{#unless @root.editable}}disabled{{/unless}}>
                         </button>
                     {{/each}}
 
@@ -610,7 +627,8 @@
                         {{#each determination.maxBoxes as |box|}}
                             <div class="determination-box max-box {{#if box.checked}}active{{/if}} {{#if box.penalized}}penalized{{/if}}"
                                 data-track="max"
-                                data-value="{{box.value}}">
+                                data-value="{{box.value}}"
+                                title="{{#if box.penalized}}Reduced by Sanity Penalty · Right-click to remove one penalty{{else}}Maximum Determination {{box.value}}{{/if}}">
                             </div>
                         {{/each}}
                     </div>
@@ -902,7 +920,6 @@
                             <button type="button" class="progression-digestion-lock" data-digestion-lock-toggle aria-label="{{#if progressionPage.digestionMaxLocked}}Unlock{{else}}Lock{{/if}} maximum Digestion" data-tooltip="{{#if progressionPage.digestionMaxLocked}}Unlock to edit the maximum Digestion target{{else}}Lock the maximum Digestion target{{/if}}" {{#unless editable}}disabled{{/unless}}>
                                 <img class="lock-icon" src="systems/Beyond/assets/icons/{{#if progressionPage.digestionMaxLocked}}lock-closed{{else}}lock-open{{/if}}.svg" alt="">
                             </button>
-                            <span class="progression-digestion-max-note">Effective maximum: {{progressionPage.digestionTarget}}</span>
                         </div>
                         <span class="progression-field-state progression-digestion-current" data-digestion-value>{{progressionPage.digestion}} / {{progressionPage.digestionTarget}}</span>
                         <div class="progression-digestion-display">
@@ -922,7 +939,6 @@
                     <section class="progression-field progression-transgressions-field">
                         <h3 class="progression-subsection-heading">Transgressions</h3>
                         <span class="progression-field-state">{{#if progressionPage.hasTransgressions}}{{progressionPage.transgressions}} · {{progressionPage.transgressionStage}}{{else}}None yet{{/if}} / 10</span>
-                        <small class="progression-rupture-marks">Permanent Rupture marks: {{progressionPage.ruptureMarks}}</small>
                         <div class="progression-box-stepper">
                             <button type="button" data-progression-adjust="transgressions" data-delta="-1" aria-label="Decrease Transgressions" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canDecreaseTransgressions}}disabled{{/unless}}>−</button>
                             <div class="progression-boxes progression-boxes-square" aria-label="Transgressions track">
@@ -1019,6 +1035,52 @@
                 </div>
 
             </section>
+            <div class="pathway-traits-grid">
+                <section class="pathway-trait-field" data-transgression-drop aria-label="Transgression Marks">
+                    <header>
+                        <h3>Transgression Marks</h3>
+                        <span>Drag Transgression items here.</span>
+                    </header>
+                    {{#if progressionPage.transgressionMarks.length}}
+                        <div class="pathway-trait-list">
+                            {{#each progressionPage.transgressionMarks as |mark|}}
+                                <details class="pathway-trait-card" data-view-state-key="transgression-mark-{{mark.id}}">
+                                    <summary><span><strong>{{mark.name}}</strong><small>Transgression Mark</small></span></summary>
+                                    <div class="pathway-trait-card-content">
+                                        {{#if mark.description}}<p>{{mark.description}}</p>{{else}}<p class="empty">No description.</p>{{/if}}
+                                        <div class="pathway-trait-card-actions">
+                                            <button type="button" data-open-transgression="{{mark.id}}">Open Item</button>
+                                            <button type="button" data-remove-transgression="{{mark.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove from Character</button>
+                                        </div>
+                                    </div>
+                                </details>
+                            {{/each}}
+                        </div>
+                    {{/if}}
+                </section>
+                <section class="pathway-trait-field" data-derangement-drop aria-label="Derangements">
+                    <header>
+                        <h3>Derangements</h3>
+                        <span>Drag Derangement items here.</span>
+                    </header>
+                    {{#if progressionPage.derangementMarks.length}}
+                        <div class="pathway-trait-list">
+                            {{#each progressionPage.derangementMarks as |mark|}}
+                                <details class="pathway-trait-card" data-view-state-key="derangement-{{mark.id}}">
+                                    <summary><span><strong>{{mark.name}}</strong><small>Derangement</small></span></summary>
+                                    <div class="pathway-trait-card-content">
+                                        {{#if mark.description}}<p>{{mark.description}}</p>{{else}}<p class="empty">No description.</p>{{/if}}
+                                        <div class="pathway-trait-card-actions">
+                                            <button type="button" data-open-derangement="{{mark.id}}">Open Item</button>
+                                            <button type="button" data-remove-derangement="{{mark.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove from Character</button>
+                                        </div>
+                                    </div>
+                                </details>
+                            {{/each}}
+                        </div>
+                    {{/if}}
+                </section>
+            </div>
         </div>
         <div class="sheet-page beyonder-powers-page" data-page="beyonder" hidden>
             <details class="effect-maker beyonder-power-list" data-effect-maker data-view-state-key="effect-maker">
@@ -1604,7 +1666,7 @@
                             <button type="button" data-crafting-start="mystical" {{#unless editable}}disabled{{/unless}}>Start Mystical Task</button>
                         </section>
                     </div>
-                    <p class="crafting-task-locked-note">Mystical items spend their Spirituality target in installments, limited by the normal per-roll investment cap. Potions, talismans, and rituals are Narrator-led roleplay and do not use an automatic crafting roll.</p>
+                    <p class="crafting-task-locked-note">Mystical items spend their Spirituality target in installments, limited by the normal per-roll investment cap.</p>
                 {{/if}}
             </section>
             </div>
