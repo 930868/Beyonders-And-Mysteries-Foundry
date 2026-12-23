@@ -17,7 +17,6 @@ export class AttributesDM extends foundry.abstract.DataModel {
                 value: new fields.NumberField({...baseInt, initial: 1, min: 0, max:10}),
                 bonus: new fields.NumberField({...baseInt, initial: 0}),
                 max: new fields.NumberField({...baseInt, initial: 5, min: 0, max: 10}),
-                max: new fields.NumberField({...baseInt, initial: 5, min: 0, max: 10}),
                 baseCap: new fields.NumberField({...baseInt, initial: 5, min: 0, max: 10}),
                 cap: new fields.NumberField({...baseInt, initial: 5, min: 0, max: 10}),
 
@@ -215,10 +214,17 @@ export class DeterminationDM extends foundry.abstract.DataModel {
                         difficulty: new fields.NumberField({required: true, integer: true, min: 3, max: 10, initial: 6}),
                         exposure: new fields.NumberField({required: true, integer: true, min: 1, initial: 1}),
                         pool: new fields.NumberField({required: true, integer: true, min: 0, initial: 0}),
-                        successes: new fields.NumberField({required: true, integer: true, min: 0, initial: 0}),
+                        successes: new fields.NumberField({required: true, integer: true, initial: 0}),
+                        ones: new fields.NumberField({required: true, integer: true, min: 0, initial: 0}),
+                        catastrophic: new fields.BooleanField({required: true, initial: false}),
                         passed: new fields.BooleanField({required: true, initial: false}),
                         outcome: new fields.StringField({required: true, initial: ""}),
                         outcomeAmount: new fields.NumberField({required: true, integer: true, min: 0, max: 10, initial: 0}),
+                        sceneId: new fields.StringField({required: true, initial: ""}),
+                        outcomes: new fields.ArrayField(new fields.SchemaField({
+                            type:new fields.StringField({required:true, initial:""}),
+                            amount:new fields.NumberField({required:true, integer:true, min:0, max:20, initial:0})
+                        }), {initial:[]}),
                         timestamp: new fields.NumberField({required: true, integer: true, min: 0, initial: 0})
                     }),
                     {initial: []}
@@ -230,7 +236,8 @@ export class DeterminationDM extends foundry.abstract.DataModel {
             transgressions: new fields.SchemaField({
                 value: new fields.NumberField({required: true, nullable: true, integer: true, initial: null, min: 0, max: 10}),
                 residuePending: new fields.BooleanField({required: true, initial: false}),
-                overflow: new fields.NumberField({required: true, integer: true, initial: 0, min: 0, max: 999})
+                overflow: new fields.NumberField({required: true, integer: true, initial: 0, min: 0, max: 999}),
+                ruptureMarks: new fields.NumberField({required: true, integer: true, initial: 0, min: 0, max: 999})
             }),
             locked: new foundry.data.fields.BooleanField({initial: true})
         };
@@ -310,11 +317,20 @@ export class PathwayDM extends foundry.abstract.DataModel {
 
             actingMethod: new fields.StringField({initial: ""}),
             anchors: new fields.StringField({initial: ""}),
+            anchorEntries: new fields.ArrayField(
+                new fields.SchemaField({
+                    id:new fields.StringField({required:true, initial:""}),
+                    name:new fields.StringField({required:true, blank:true, initial:""})
+                }),
+                {initial:[]}
+            ),
 
             sequence: new fields.SchemaField({
                 number: new fields.NumberField({required: true, nullable: true, integer: true, initial: null, max: 9, min: 0}),
                 name: new fields.StringField({}),
-                digestion: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0, max: 100}),
+                digestion: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0}),
+                digestionMax: new fields.NumberField({required: true, nullable: false, integer: true, initial: 100, min: 0}),
+                digestionMaxLocked: new fields.BooleanField({required: true, initial: true}),
                 digestionOverflow: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0, max: 19}),
                 sequencePoints: new fields.NumberField({required: true, nullable: false, integer: true, initial: 1, min: 1, max: 10})
             }),

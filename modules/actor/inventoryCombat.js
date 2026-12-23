@@ -6,19 +6,12 @@ import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
 } from "../models/beyonderPower.js";
-import {getConditionActionBlockReason, getIntegrityPenalty} from "./progressionRules.js";
+import {getConditionActionBlockReason, getIntegrityPenalty, isConditionIgnored} from "./progressionRules.js";
 import {getActorRollModifiers} from "./rollModifiers.js";
+import {escapeHTML as escape, safeCount} from "../utils.js";
 
 const INVENTORY_COMBAT_SOCKET = "system.Beyond";
 const DAMAGE_TYPE_LABELS = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated"};
-
-function safeCount(value) {
-    return Math.max(0, Math.trunc(Number(value) || 0));
-}
-
-function escape(value) {
-    return foundry.utils.escapeHTML(String(value ?? ""));
-}
 
 function getAttribute(actor, key) {
     const option = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(candidate => candidate.value === key);
@@ -51,6 +44,47 @@ function actorsAreAdjacent(first, second) {
     const gapX = Math.abs(firstCenter.x - secondCenter.x) / gridSize - (firstWidth + secondWidth) / 2;
     const gapY = Math.abs(firstCenter.y - secondCenter.y) / gridSize - (firstHeight + secondHeight) / 2;
     return gapX <= 0.001 && gapY <= 0.001 && (gapX > -0.001 || gapY > -0.001);
+}
+
+function weaponRangeDistance(range) {
+    const text = String(range ?? "").trim();
+    const match = text.match(/(\d+(?:\.\d+)?)\s*(km|kilometers?|m|meters?|ft|feet|mi|miles?)?/i);
+    if (!match) return null;
+    let distance = Number(match[1]);
+    if (!match[2]) return Number.isFinite(distance) && distance >= 0 ? distance : null;
+    const unit = String(match[2] ?? "").toLowerCase();
+    if (unit.startsWith("km")) distance *= 1000;
+    else if (unit.startsWith("mi")) distance *= 1609.344;
+    else if (unit === "ft" || unit.startsWith("feet")) distance *= 0.3048;
+    const sceneUnit = String(canvas?.scene?.grid?.units ?? "m").toLowerCase();
+    if (sceneUnit.startsWith("km")) distance /= 1000;
+    else if (sceneUnit.startsWith("mi")) distance /= 1609.344;
+    else if (sceneUnit === "ft" || sceneUnit.startsWith("feet")) distance /= 0.3048;
+    return Number.isFinite(distance) && distance >= 0 ? distance : null;
+}
+
+function measureActorDistance(first, second) {
+    const tokens = Array.from(canvas?.tokens?.placeables ?? []);
+    const firstToken = tokens.find(token => token.actor?.uuid === first?.uuid);
+    const secondToken = tokens.find(token => token.actor?.uuid === second?.uuid);
+    if (!firstToken || !secondToken) return null;
+    const center = token => ({
+        x:(Number(token.document.x) || 0) + (Number(token.document.width) || 1) * (Number(canvas?.scene?.grid?.size) || 1) / 2,
+        y:(Number(token.document.y) || 0) + (Number(token.document.height) || 1) * (Number(canvas?.scene?.grid?.size) || 1) / 2
+    });
+    const start = center(firstToken);
+    const end = center(secondToken);
+    try {
+        const measured = canvas.grid.measurePath([start, end]);
+        const distance = Number(measured?.distance);
+        if (Number.isFinite(distance)) return distance;
+    } catch (error) {
+        console.debug("Beyond | Foundry grid distance measurement was unavailable", error);
+    }
+    const size = Number(canvas?.scene?.grid?.size) || 0;
+    const gridDistance = Number(canvas?.scene?.grid?.distance) || 0;
+    if (!size || !gridDistance) return null;
+    return Math.hypot(end.x - start.x, end.y - start.y) / size * gridDistance;
 }
 
 async function chooseAttackOptions(weapon) {
@@ -159,6 +193,7 @@ async function rollAttack(attacker, weapon, target, options, index) {
         abilityKey,
         rollContext:options.ranged || options.throwWeapon ? "rangedAttack" : "meleeAttack",
         targetActor:target,
+        sequenceOpponent:target,
         targetAdjacent:actorsAreAdjacent(attacker, target),
         untrained:safeCount(ability.value) === 0,
         relevantPowers:getActorRollModifiers(attacker, abilityKey, attributeKey, "attack"),
@@ -175,10 +210,18 @@ async function rollAttack(attacker, weapon, target, options, index) {
 }
 
 async function chooseDefense(actor, payload) {
+    const attacker = payload.attackerUuid ? await fromUuid(payload.attackerUuid) : null;
     const actionBlock = getConditionActionBlockReason(actor, "reaction");
     if (actionBlock) return {cancelled:false, successes:0, description:actionBlock};
+    const combat = game.combat?.started ? game.combat : null;
+    const combatant = combat?.combatants?.find(entry => entry.actorId === actor.id);
+    const reactionKey = "inventoryReactionUse";
+    const previousReaction = actor.getFlag("Beyond", reactionKey);
+    if (combatant && previousReaction?.combatId === combat.id && Number(previousReaction.round) === Number(combat.round)) {
+        return {cancelled:false, successes:0, description:"Reaction already spent this round"};
+    }
     const isGrapple = payload.kind === "grapple";
-    const offGuard = actor.system?.conditions?.physical?.offGuard === true;
+    const offGuard = actor.system?.conditions?.physical?.offGuard === true && !isConditionIgnored(actor, "physical.offGuard");
     const strength = safeCount(getAttribute(actor, "strength")?.value);
     const eligibleShields = !isGrapple ? Array.from(actor.items ?? []).filter(item =>
         item.type === "Armor" && item.system?.armorType === "shield" && item.system?.carried !== false &&
@@ -229,6 +272,7 @@ async function chooseDefense(actor, payload) {
     if (defense === "shield" && (!shield || !eligibleShields.some(candidate => candidate.id === shield.id))) {
         return {cancelled:true};
     }
+    if (combatant) await actor.setFlag("Beyond", reactionKey, {combatId:combat.id, round:Number(combat.round) || 0});
     const shieldDice = shield ? safeCount(shield.system.defenseDice) : 0;
     const abilityBonus = Number(ability.bonus) || 0;
     const integrityPenalty = getIntegrityPenalty(actor);
@@ -246,6 +290,7 @@ async function chooseDefense(actor, payload) {
         attributeKey,
         abilityKey,
         rollContext:abilityKey === "talents.Dodge" ? "dodge" : defense === "shield" ? "shieldBlock" : "defense",
+        sequenceOpponent:attacker,
         untrained:safeCount(ability.value) === 0,
         relevantPowers:getActorRollModifiers(actor, abilityKey, attributeKey),
         attributeSelector:{
@@ -318,7 +363,7 @@ async function resolveDamageAtTarget(actor, payload) {
     );
     const armorValue = armor.reduce((total, item) => total + safeCount(item.system?.protection?.[damageType]), 0);
     const armorPiercing = payload.piercing === true ? 1 : 0;
-    const armorApplied = Math.max(0, armorValue - armorPiercing);
+    const armorApplied = Math.max(0, Math.min(3, armorValue) - armorPiercing);
     const afterArmor = Math.max(0, adjustedLevels - armorApplied);
     const resistance = await rollStaminaResistance(actor, afterArmor, payload.weaponName);
     if (resistance.cancelled) return {cancelled:true};
@@ -372,12 +417,27 @@ async function handleTargetRequest(actor, requestType, payload) {
 registerLocalTargetRequestHandler(handleTargetRequest);
 
 async function runSingleAttack(attacker, weapon, target, options, index) {
+    if (options.ranged && !options.throwWeapon) {
+        const maximumRange = weaponRangeDistance(weapon.system.range);
+        const actualRange = measureActorDistance(attacker, target);
+        if (maximumRange !== null && actualRange !== null && actualRange > maximumRange) {
+            return {cancelled:false, attempted:false, summary:`${weapon.name}: target is beyond its ${weapon.system.range} range.`};
+        }
+    }
     const attack = await rollAttack(attacker, weapon, target, options, index);
     if (!attack) return {cancelled:true, attempted:false};
     const attackSuccesses = safeCount(attack.successes);
-    if (!attackSuccesses) return {cancelled:false, attempted:true, summary:`${weapon.name}: no attack successes; the attack misses.`};
+    if (!attackSuccesses) {
+        const catastrophicFirearmFailure = options.ranged && options.abilityKey === "skills.Firearms" && safeCount(attack.ones) > 0;
+        if (catastrophicFirearmFailure && weapon.system.jammed !== true) {
+            await weapon.update({"system.jammed":true});
+            return {cancelled:false, attempted:true, summary:`${weapon.name}: no attack successes; the firearm jammed after a catastrophic failure.`};
+        }
+        return {cancelled:false, attempted:true, summary:`${weapon.name}: no attack successes; the attack misses.`};
+    }
 
     const defense = await resolveDefense(target, {
+        attackerUuid:attacker.uuid,
         attackerName:attacker.name,
         weaponName:weapon.name,
         attackSuccesses,
@@ -413,6 +473,7 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
         maxPool:100,
         allowDifficultyEdit:false,
         rollContext:"weaponDamage",
+        sequenceOpponent:target,
         relevantPowers:getActorRollModifiers(attacker, null, null, "damage"),
         successDescription:"Each success adds one damage level before Armor and Stamina resistance."
     });
@@ -490,15 +551,55 @@ async function resolveSingleUse(weapon) {
     }
 }
 
-/** Resolve a weapon attack against the user's current Foundry target. */
-export async function runWeaponAttack({attacker, weapon} = {}) {
+async function resolveWeaponAttackFlow({attacker, weapon, trackAmmunition}) {
     if (!attacker || !weapon || weapon.type !== "Weapon") return;
     const actionBlock = getConditionActionBlockReason(attacker, "action");
     if (actionBlock) {
         ui.notifications.warn(`${attacker.name} cannot use a weapon: ${actionBlock}`);
         return;
     }
-    if (weapon.system.weaponType === "ranged" && getWeaponShotsRemaining(weapon) <= 0) {
+    if (weapon.system.weaponType === "ranged" && weapon.system.jammed === true) {
+        const dexterity = getAttribute(attacker, "dexterity");
+        const firearms = getAbility(attacker, "skills.Firearms");
+        if (!dexterity || !firearms) {
+            ui.notifications.warn(`${weapon.name} is jammed. Dexterity + Firearms is required to clear it.`);
+            return;
+        }
+        const clearingRoll = await rollD10Pool({
+            basePool:safeCount(firearms.value),
+            abilityValue:safeCount(firearms.value),
+            sheetBonus:(Number(firearms.bonus) || 0) + getIntegrityPenalty(attacker),
+            difficulty:6,
+            label:`Clear Jam: ${weapon.name}`,
+            baseLabel:"Firearms",
+            bonusLabel:"Firearms Bonus",
+            actor:attacker,
+            maxPool:100,
+            allowDifficultyEdit:false,
+            attributeKey:"dexterity",
+            abilityKey:"skills.Firearms",
+            rollContext:"rangedAttack",
+            relevantPowers:getActorRollModifiers(attacker, "skills.Firearms", "dexterity", "attack"),
+            attributeSelector:{
+                selected:"dexterity",
+                options:[{
+                    value:"dexterity",
+                    label:"Dexterity",
+                    attributeValue:safeCount(dexterity.value),
+                    sheetBonus:(Number(firearms.bonus) || 0) + getIntegrityPenalty(attacker)
+                }]
+            }
+        });
+        if (!clearingRoll) return;
+        if (safeCount(clearingRoll.successes) < 1) {
+            ui.notifications.warn(`${weapon.name} is still jammed.`);
+            return;
+        }
+        await weapon.update({"system.jammed":false});
+        ui.notifications.info(`${weapon.name} is unjammed. Use it again to fire.`);
+        return;
+    }
+    if (trackAmmunition && weapon.system.weaponType === "ranged" && getWeaponShotsRemaining(weapon) <= 0) {
         ui.notifications.warn(`${weapon.name} is out of shots and must be reloaded before it can fire.`);
         return;
     }
@@ -520,23 +621,35 @@ export async function runWeaponAttack({attacker, weapon} = {}) {
     const results = [];
     let weaponWasUsed = false;
     for (let index = 0; index < attackOptions.attackCount; index++) {
-        if (attackOptions.ranged && getWeaponShotsRemaining(weapon) <= 0) {
+        if (trackAmmunition && attackOptions.ranged && getWeaponShotsRemaining(weapon) <= 0) {
             results.push(`${weapon.name}: out of shots; reload before firing again.`);
             break;
         }
         const result = await runSingleAttack(attacker, weapon, target, attackOptions, index);
         weaponWasUsed ||= result.attempted === true;
-        if (attackOptions.ranged && result.attempted) await consumeWeaponShot(weapon);
+        if (trackAmmunition && attackOptions.ranged && result.attempted) await consumeWeaponShot(weapon);
         if (result.cancelled) break;
         results.push(result.summary);
     }
-    if (weaponWasUsed) await resolveSingleUse(weapon);
+    if (trackAmmunition && weaponWasUsed) await resolveSingleUse(weapon);
     if (!results.length) return;
 
     await ChatMessage.create({
         speaker:ChatMessage.getSpeaker({actor:attacker}),
         content:`<div class="inventory-combat-summary"><h3>${escape(weapon.name)} vs. ${escape(target.name)}</h3><ul>${results.map(result => `<li>${escape(result).replace(/\r?\n/g, "<br>")}</li>`).join("")}</ul></div>`
     });
+}
+
+/** Resolve a carried weapon against the user's current Foundry target. */
+export async function runWeaponAttack({attacker, weapon} = {}) {
+    if (!attacker || !weapon || weapon.type !== "Weapon") return;
+    return resolveWeaponAttackFlow({attacker, weapon, trackAmmunition:true});
+}
+
+/** Resolve a sheet-only Antagonist weapon using the regular weapon combat pipeline. */
+export async function runAntagonistWeaponAttack({attacker, weapon} = {}) {
+    if (!attacker || !weapon || weapon.type !== "Weapon") return;
+    return resolveWeaponAttackFlow({attacker, weapon, trackAmmunition:true});
 }
 
 /** Receive target-owner defense and damage prompts through Foundry's system socket. */

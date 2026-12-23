@@ -1,0 +1,225 @@
+import {
+    BEYONDER_POWER_ABILITY_OPTIONS,
+    BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+    NEW_RESOURCE_TIED_MODIFIER_TYPES,
+    DAMAGE_TYPE_OPTIONS,
+    DAMAGE_IMMUNITY_EFFECTS,
+    IGNORE_CONDITION_OPTIONS,
+    normalizeDamageImmunities,
+    normalizeIgnoreConditions,
+    normalizeNewResource
+} from "../models/beyonderPower.js";
+
+export const ABILITY_GROUPS = Object.freeze([
+    {key:"talents", label:"Talents"},
+    {key:"skills", label:"Skills"},
+    {key:"knowledges", label:"Knowledges"}
+]);
+
+export const ATTRIBUTE_GROUPS = Object.freeze([
+    {key:"physical", label:"Physical"},
+    {key:"social", label:"Social"},
+    {key:"mental", label:"Mental"}
+]);
+
+export function cloneSheetData(value) {
+    return foundry.utils.deepClone(value ?? {});
+}
+
+/** Prepare selected Ability or Attribute settings for the shared editor templates. */
+export function buildModifierGroups(groups, options, settings, {
+    configured = true,
+    legacyValues = [],
+    legacyModifier = 0,
+    allLabel = "All"
+} = {}) {
+    const legacySet = new Set(legacyValues ?? []);
+    const allSetting = settings?.all;
+    const allGroup = allSetting?.enabled === true ? [{
+        key:"all",
+        label:"All",
+        options:[{
+            fieldKey:"all",
+            label:allLabel,
+            selected:true,
+            activeByDefault:allSetting.activeByDefault === true,
+            modifier:Number(allSetting.modifier) || 0,
+            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(allSetting.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(allSetting.automaticSuccesses) || 0))),
+            doubleDice:allSetting.doubleDice === true,
+            description:String(allSetting.description ?? "")
+        }]
+    }] : [];
+
+    const selectedGroups = groups.map(group => ({
+        key:group.key,
+        label:group.label,
+        options:options
+            .filter(option => group.key === option.category || option.value.startsWith(`${group.key}.`))
+            .map(option => {
+                const setting = settings?.[option.fieldKey] ?? {};
+                const selected = configured ? setting.enabled === true : legacySet.has(option.value);
+                return {
+                    ...option,
+                    selected,
+                    activeByDefault:setting.activeByDefault === true,
+                    modifier:configured
+                        ? Number(setting.modifier) || 0
+                        : (selected ? Number(legacyModifier) || 0 : 0),
+                    difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
+                    automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
+                    doubleDice:setting.doubleDice === true,
+                    description:String(setting.description ?? "")
+                };
+            })
+            .filter(option => option.selected)
+    }));
+
+    return [...allGroup, ...selectedGroups].filter(group => group.options.length > 0);
+}
+
+export function makeModifierSectionContext(types) {
+    const selected = types instanceof Set ? types : new Set(types ?? []);
+    return Object.fromEntries([
+        "abilities", "attributes", "attackModifiers", "unspecifiedRoll", "stabilityRoll",
+        "determinationRoll", "sequenceRoll", "reduceSanityPenalty", "reduceDamagePenalty",
+        "reduceDigestionTarget", "integrityRecovery", "damageImmunities", "ignoreConditions",
+        "onTheBrink", "endOfRoundCard", "newResource"
+    ].map(type => [type, selected.has(type)]));
+}
+
+export function makeAvailableModifierOptions(options, settings, allLabel) {
+    return [
+        ...(settings?.all?.enabled === true ? [] : [{value:"all", label:allLabel}]),
+        ...options
+            .filter(option => settings?.[option.fieldKey]?.enabled !== true)
+            .map(option => ({value:option.fieldKey, label:option.label}))
+    ];
+}
+
+export function buildDamageImmunityOptions(settings) {
+    const normalized = normalizeDamageImmunities(settings);
+    return DAMAGE_TYPE_OPTIONS.map(option => {
+        const typeSettings = normalized[option.value];
+        return {
+            ...option,
+            rules:typeSettings.rules.map((setting, index) => {
+                const effect = Object.hasOwn(DAMAGE_IMMUNITY_EFFECTS, setting.effect) ? setting.effect : "reduce";
+                const changeTo = DAMAGE_TYPE_OPTIONS.some(type => type.value === setting.changeTo) ? setting.changeTo : "bashing";
+                return {
+                    ...setting,
+                    index,
+                    effect,
+                    amount:Math.max(1, Math.min(100, Math.trunc(Number(setting.amount) || 1))),
+                    changeTo,
+                    description:String(setting.description ?? ""),
+                    isReduce:effect === "reduce",
+                    isChange:effect === "change",
+                    effectOptions:Object.entries(DAMAGE_IMMUNITY_EFFECTS).map(([value, label]) => ({value, label, selected:value === effect})),
+                    damageTypeOptions:DAMAGE_TYPE_OPTIONS.map(type => ({...type, selected:type.value === changeTo}))
+                };
+            })
+        };
+    });
+}
+
+/** Apply an add/remove action to a normalized Damage Immunity rule list. */
+export function changeDamageImmunityRules(settings, {damageType, action, ruleIndex = -1} = {}) {
+    if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return null;
+    const normalized = normalizeDamageImmunities(settings);
+    const rules = normalized[damageType].rules;
+    if (action === "add") rules.push({effect:"reduce", amount:1, changeTo:"bashing", description:""});
+    else if (action === "remove" && Number.isInteger(ruleIndex) && rules[ruleIndex]) rules.splice(ruleIndex, 1);
+    else return null;
+    return normalized;
+}
+
+export function buildIgnoreConditionOptions(entries) {
+    const selected = normalizeIgnoreConditions(entries).map((entry, index) => {
+        const option = IGNORE_CONDITION_OPTIONS.find(candidate => candidate.value === entry.condition);
+        return {
+            ...entry,
+            index,
+            label:option?.label ?? entry.condition,
+            category:option?.category ?? "",
+            hasLevels:Boolean(option?.maxLevels),
+            maxLevels:option?.maxLevels ?? 1
+        };
+    });
+    const selectedValues = new Set(selected.map(entry => entry.condition));
+    return {
+        selected,
+        available:IGNORE_CONDITION_OPTIONS.filter(option => !selectedValues.has(option.value)).map(option => ({...option}))
+    };
+}
+
+/** Apply an add/remove action to a normalized Ignore Condition list. */
+export function changeIgnoreConditionEntries(entries, {action, condition, index = -1} = {}) {
+    const normalized = normalizeIgnoreConditions(entries);
+    if (action === "add" && IGNORE_CONDITION_OPTIONS.some(option => option.value === condition) &&
+        !normalized.some(entry => entry.condition === condition)) {
+        normalized.push({condition, levels:1});
+        return normalized;
+    }
+    if (action === "remove" && Number.isInteger(index) && normalized[index]) {
+        normalized.splice(index, 1);
+        return normalized;
+    }
+    return null;
+}
+
+export function setIgnoreConditionLevel(entries, index, value) {
+    const normalized = normalizeIgnoreConditions(entries);
+    const rule = normalized[index];
+    if (!rule) return {settings:normalized, valid:false};
+    const option = IGNORE_CONDITION_OPTIONS.find(candidate => candidate.value === rule.condition);
+    const valid = Boolean(option?.maxLevels) && Number.isInteger(value) && value >= 1 && value <= option.maxLevels;
+    if (valid) rule.levels = value;
+    return {settings:normalized, valid};
+}
+
+export function makeNewResourceContext(value) {
+    const resource = normalizeNewResource(value);
+    return {
+        ...resource,
+        tiedModifiers:resource.tiedModifiers.map((modifier, index) => {
+            const ignoreContext = buildIgnoreConditionOptions(modifier.ignoreConditions);
+            return {
+                ...modifier,
+                index,
+                isAbilities:modifier.modifierType === "abilities",
+                isAttributes:modifier.modifierType === "attributes",
+                isAttackModifiers:modifier.modifierType === "attackModifiers",
+                isUnspecifiedRoll:modifier.modifierType === "unspecifiedRoll",
+                isStabilityRoll:modifier.modifierType === "stabilityRoll",
+                isDeterminationRoll:modifier.modifierType === "determinationRoll",
+                isSequenceRoll:modifier.modifierType === "sequenceRoll",
+                isReduceDigestionTarget:modifier.modifierType === "reduceDigestionTarget",
+                isReduceSanityPenalty:modifier.modifierType === "reduceSanityPenalty",
+                isReduceDamagePenalty:modifier.modifierType === "reduceDamagePenalty",
+                isIntegrityRecovery:modifier.modifierType === "integrityRecovery",
+                isDamageImmunities:modifier.modifierType === "damageImmunities",
+                isIgnoreConditions:modifier.modifierType === "ignoreConditions",
+                isOnTheBrink:modifier.modifierType === "onTheBrink",
+                isEndOfRoundCard:modifier.modifierType === "endOfRoundCard",
+                modifierTypeOptions:Object.entries(NEW_RESOURCE_TIED_MODIFIER_TYPES).map(([type, label]) => ({
+                    value:type,
+                    label,
+                    selected:modifier.modifierType === type
+                })),
+                abilityOptions:[
+                    {value:"all", label:"All Abilities", selected:modifier.abilityKey === "all"},
+                    ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => ({...option, selected:modifier.abilityKey === option.value}))
+                ],
+                attributeOptions:[
+                    {value:"all", label:"All Attributes", selected:modifier.attributeKey === "all"},
+                    ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => ({...option, selected:modifier.attributeKey === option.value}))
+                ],
+                attackTracks:["attack", "damage"].map(track => ({track, ...modifier.attackModifiers[track]})),
+                damageImmunityTypes:buildDamageImmunityOptions(modifier.damageImmunities),
+                ignoreConditions:ignoreContext.selected,
+                availableIgnoreConditions:ignoreContext.available
+            };
+        })
+    };
+}

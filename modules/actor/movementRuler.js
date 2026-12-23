@@ -1,4 +1,4 @@
-import {getConditionMovementMultiplier} from "./progressionRules.js";
+import {getConditionMovementMultiplier, getInventoryMovementCapMeters} from "./progressionRules.js";
 
 const DEXTERITY_MOVEMENT_METERS = [
     0,
@@ -22,7 +22,9 @@ function getMaxMovementMeters(token) {
     if (!Number.isFinite(dexterity)) return null;
 
     const score = Math.max(0, Math.min(10, Math.trunc(dexterity)));
-    return DEXTERITY_MOVEMENT_METERS[score] * getConditionMovementMultiplier(token.actor);
+    const movement = DEXTERITY_MOVEMENT_METERS[score] * getConditionMovementMultiplier(token.actor);
+    const overloadCap = getInventoryMovementCapMeters(token.actor);
+    return overloadCap === null ? movement : Math.min(movement, overloadCap);
 }
 
 function convertSceneDistanceToMeters(distance, units) {

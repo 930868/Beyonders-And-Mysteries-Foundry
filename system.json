@@ -60,6 +60,14 @@
             "banner": "systems/Beyond/assets/CompendiumBanner.png",
             "type": "Item",
             "system": "Beyond"
+        },
+        {
+            "name": "advantages",
+            "label": "Advantages",
+            "path": "./packs/advantages",
+            "banner": "systems/Beyond/assets/CompendiumBanner.png",
+            "type": "Item",
+            "system": "Beyond"
         }
     ],
 

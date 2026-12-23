@@ -1,14 +1,9 @@
+import {getEffectiveConditionLevel, isConditionIgnored} from "./progressionRules.js";
+import {escapeHTML as escape, safeCount} from "../utils.js";
+
 const processedCombatRounds = new Map();
 const LASTING_DAMAGE_FLAG = "lastingEffectDamage";
 const DAMAGE_TYPE_LABELS = {aggravated:"Aggravated", lethal:"Lethal", bashing:"Bashing"};
-
-function safeCount(value) {
-    return Math.max(0, Math.trunc(Number(value) || 0));
-}
-
-function escape(value) {
-    return foundry.utils.escapeHTML(String(value ?? ""));
-}
 
 function renderLastingDamageCard(round, entries) {
     const rows = entries.map(entry => {
@@ -26,9 +21,9 @@ export function prepareLastingEffectRoundDamage(actor) {
     const effects = actor?.system?.conditions?.lastingEffects;
     if (!effects || !actor?.system?.health?.damage) return null;
 
-    const bleeding = Math.max(0, Math.min(4, Math.trunc(Number(effects.bleedingLevel) || 0)));
-    const burningDamage = effects.burning === true ? 2 : 0;
-    const poisonedDamage = effects.poisoned === true ? 1 : 0;
+    const bleeding = Math.max(0, Math.min(4, getEffectiveConditionLevel(actor, "lastingEffects.bleeding", effects.bleedingLevel)));
+    const burningDamage = effects.burning === true && !isConditionIgnored(actor, "lastingEffects.burning") ? 2 : 0;
+    const poisonedDamage = effects.poisoned === true && !isConditionIgnored(actor, "lastingEffects.poisoned") ? 1 : 0;
     const incoming = {
         aggravated:burningDamage && effects.burningMystical === true ? burningDamage : 0,
         lethal:bleeding + poisonedDamage + (burningDamage && effects.burningMystical !== true ? burningDamage : 0)

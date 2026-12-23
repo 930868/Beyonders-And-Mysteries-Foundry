@@ -1,6 +1,21 @@
 import {MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, MYTHICAL_FORM_RECOVERY_FLAG} from "./mythicalCreatureForm.js";
+import {getEffectiveBeyonderPowerVersion, normalizeIgnoreConditions} from "../models/beyonderPower.js";
+import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
 
 export const INTEGRITY_STATE_FLAG = "integrityState";
+const conditionIgnoreCache = new WeakMap();
+
+if (globalThis.Hooks?.on) {
+    Hooks.on("updateActor", actor => conditionIgnoreCache.delete(actor));
+    Hooks.on("updateItem", item => {
+        if (item.parent?.documentName === "Actor") conditionIgnoreCache.delete(item.parent);
+    });
+    for (const hook of ["createItem", "updateItem", "deleteItem"]) {
+        Hooks.on(hook, item => {
+            if (item?.parent) conditionIgnoreCache.delete(item.parent);
+        });
+    }
+}
 
 export function getStabilityValue(actor) {
     return Math.min(7, Math.max(0, Math.trunc(Number(actor?.system?.determination?.stability?.value) || 0)));
@@ -53,6 +68,56 @@ function attributeCategory(attributeKey) {
     return "";
 }
 
+/** Collect passive condition-ignore levels granted by owned Powers and Advantages. */
+function collectConditionIgnoreLevels(actor) {
+    const totals = new Map();
+    if (!actor) return totals;
+    const cached = conditionIgnoreCache.get(actor);
+    if (cached) return cached;
+    const sequence = actor.system?.pathway?.sequence?.number;
+    for (const item of Array.from(actor.items ?? [])) {
+        let entries = [];
+        if (item.type === "BeyonderPower") {
+            const version = getEffectiveBeyonderPowerVersion(item.system, sequence);
+            entries = normalizeIgnoreConditions(version.ignoreConditions);
+        } else if (item.type === "Advantage") {
+            entries = normalizeIgnoreConditions(item.system?.ignoreConditions);
+        }
+        for (const entry of entries) {
+            totals.set(entry.condition, (totals.get(entry.condition) ?? 0) + Math.max(1, Math.trunc(Number(entry.levels) || 1)));
+        }
+    }
+    for (const {tied} of getActiveNewResourceTiedModifiers(actor)) {
+        if (tied.modifierType !== "ignoreConditions") continue;
+        for (const entry of normalizeIgnoreConditions(tied.ignoreConditions)) {
+            totals.set(entry.condition, (totals.get(entry.condition) ?? 0) + Math.max(1, Math.trunc(Number(entry.levels) || 1)));
+        }
+    }
+    conditionIgnoreCache.set(actor, totals);
+    return totals;
+}
+
+/** Count passive condition-ignore levels granted by owned Powers and Advantages. */
+export function getConditionIgnoreLevels(actor, conditionKey) {
+    return collectConditionIgnoreLevels(actor).get(conditionKey) ?? 0;
+}
+
+/** A level condition is suppressed by subtracting ignored levels; other conditions are all-or-nothing. */
+export function getEffectiveConditionLevel(actor, conditionKey, rawLevel) {
+    return Math.max(0, Math.trunc(Number(rawLevel) || 0) - getConditionIgnoreLevels(actor, conditionKey));
+}
+
+export function isConditionIgnored(actor, conditionKey) {
+    return getConditionIgnoreLevels(actor, conditionKey) > 0;
+}
+
+function conditionActive(actor, conditionKey, enabled, ignoredLevels = null) {
+    const ignoreCount = ignoredLevels instanceof Map
+        ? ignoredLevels.get(conditionKey) ?? 0
+        : getConditionIgnoreLevels(actor, conditionKey);
+    return enabled === true && ignoreCount < 1;
+}
+
 /** Numeric effects from active conditions for the current roll context. */
 export function getConditionRollModifiers(actor, {
     abilityKey = null,
@@ -60,7 +125,8 @@ export function getConditionRollModifiers(actor, {
     rollContext = null,
     targetActor = null,
     targetAdjacent = false,
-    isLossOfControlRoll = false
+    isLossOfControlRoll = false,
+    isSequenceRoll = false
 } = {}) {
     const own = actor?.system?.conditions ?? {};
     const physical = own.physical ?? {};
@@ -72,28 +138,34 @@ export function getConditionRollModifiers(actor, {
         abilityKey === "skills.Melee" ? "meleeAttack" :
         abilityKey === "skills.Firearms" ? "rangedAttack" : "general"
     );
+    const ignoredLevels = collectConditionIgnoreLevels(actor);
+    const targetIgnoredLevels = targetActor === actor ? ignoredLevels : collectConditionIgnoreLevels(targetActor);
     const isAttack = context === "meleeAttack" || context === "rangedAttack";
     const isPhysical = attributeCategory(attributeKey) === "physical";
+    const controlRung = Math.max(0, Math.min(4, Math.trunc(Number(actor?.system?.determination?.control?.value) || 0)));
+    const loadOverage = getInventoryLoadOverage(actor);
+    const loadDifficultyPenalty = loadOverage >= 4 ? 2 : loadOverage > 0 ? 1 : 0;
     let dice = 0;
     let difficultyPenalty = 0;
     let difficultyReduction = 0;
+    let automaticFailure = "";
     const effects = [];
 
-    if (mental.frightened === true) {
+    if (conditionActive(actor, "mental.frightened", mental.frightened, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Frightened", description:"−2 dice while the source is visible."});
     }
 
-    if (isPhysical && lastingEffects.poisoned === true) {
+    if (isPhysical && conditionActive(actor, "lastingEffects.poisoned", lastingEffects.poisoned, ignoredLevels)) {
         dice -= 1;
         effects.push({source:"Poisoned", description:"−1 die on Physical rolls while the poison lasts."});
     }
-    if (isPhysical && lastingEffects.sick === true) {
+    if (isPhysical && conditionActive(actor, "lastingEffects.sick", lastingEffects.sick, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Sick", description:"−2 dice on Physical rolls."});
     }
 
-    const exhaustion = Math.max(0, Math.min(3, Math.trunc(Number(physical.exhausted) || 0)));
+    const exhaustion = Math.max(0, Math.min(3, Math.trunc(Number(physical.exhausted) || 0) - (ignoredLevels.get("physical.exhausted") ?? 0)));
     if (exhaustion > 0) {
         const penalty = isPhysical
             ? [-2, -3, -4][exhaustion - 1]
@@ -104,41 +176,64 @@ export function getConditionRollModifiers(actor, {
         }
     }
 
-    if ((isAttack || context === "shieldBlock") && physical.grappled === true) {
+    if ((isAttack || context === "shieldBlock") && conditionActive(actor, "physical.grappled", physical.grappled, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Grappled", description:"−2 dice on actions that require the arms."});
     }
-    if (isAttack && physical.prone === true) {
+    if (isAttack && conditionActive(actor, "physical.prone", physical.prone, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Prone", description:"−2 dice on melee and ranged attacks."});
     }
-    if (context === "dodge" && physical.immobilized === true) {
+    if (context === "dodge" && conditionActive(actor, "physical.immobilized", physical.immobilized, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Immobilized", description:"−2 dice on Dodge."});
     }
-    if ((isAttack || context === "dodge") && physical.blinded === true) {
+    if ((isAttack || context === "dodge") && conditionActive(actor, "physical.blinded", physical.blinded, ignoredLevels)) {
         difficultyPenalty += 3;
         effects.push({source:"Blinded", description:"+3 difficulty on attacks and Dodge."});
     }
 
-    if (isAttack && targetPhysical.paralyzed === true) {
+    if (isAttack && conditionActive(targetActor, "physical.paralyzed", targetPhysical.paralyzed, targetIgnoredLevels)) {
         difficultyReduction += 2;
         effects.push({source:"Paralyzed", description:"Attacks against this target have −2 difficulty."});
     }
-    if (context === "meleeAttack" && targetPhysical.flanked === true) {
+    if (context === "meleeAttack" && conditionActive(targetActor, "physical.flanked", targetPhysical.flanked, targetIgnoredLevels)) {
         difficultyReduction += 1;
         effects.push({source:"Flanked", description:"−1 difficulty on melee attacks against this target."});
     }
-    if (isAttack && targetAdjacent && targetPhysical.prone === true) {
+    if (isAttack && targetAdjacent && conditionActive(targetActor, "physical.prone", targetPhysical.prone, targetIgnoredLevels)) {
         difficultyReduction += 1;
         effects.push({source:"Prone", description:"Adjacent attackers have −1 difficulty."});
     }
-    if (isLossOfControlRoll && lastingEffects.corrupted === true) {
+    if (isLossOfControlRoll && conditionActive(actor, "lastingEffects.corrupted", lastingEffects.corrupted, ignoredLevels)) {
         difficultyPenalty += 1;
         effects.push({source:"Corrupted", description:"+1 difficulty on rolls against Loss of Control."});
     }
 
-    return {dice, difficultyPenalty, difficultyReduction, effects};
+    if (controlRung >= 1 && ["mental", "social"].includes(attributeCategory(attributeKey))) {
+        const penalty = controlRung >= 2 ? 2 : 1;
+        dice -= penalty;
+        effects.push({source:`Loss of Control ${controlRung}`, description:`−${penalty} die${penalty === 1 ? "" : "s"} on mental and social rolls.`});
+    }
+    if (controlRung === 1 && isSequenceRoll) {
+        difficultyPenalty += 1;
+        effects.push({source:"Instability", description:"+1 difficulty on Sequence rolls."});
+    }
+
+    if (loadOverage > 0 && isPhysical) {
+        difficultyPenalty += loadDifficultyPenalty;
+        effects.push({source:"Overloaded Load", description:`Over capacity by ${loadOverage} slots: +${loadDifficultyPenalty} difficulty on Physical rolls.`});
+    }
+    if (loadOverage >= 4 && context === "dodge") {
+        dice -= 1;
+        effects.push({source:"Overloaded Load", description:"−1 die on Dodge while 4–6 slots over capacity."});
+    }
+    if (loadOverage >= 7 && String(attributeKey ?? "").split(".").at(-1) === "dexterity") {
+        automaticFailure = "Over capacity by 7 or more slots: Dexterity rolls automatically fail.";
+        effects.push({source:"Overloaded Load", description:automaticFailure});
+    }
+
+    return {dice, difficultyPenalty, difficultyReduction, automaticFailure, effects};
 }
 
 /** Conditions that prevent a character from taking an action or reacting. */
@@ -146,23 +241,24 @@ export function getConditionActionBlockReason(actor, action = "action") {
     const physical = actor?.system?.conditions?.physical ?? {};
     const mental = actor?.system?.conditions?.mental ?? {};
     const integrityState = actor?.getFlag?.("Beyond", INTEGRITY_STATE_FLAG) ?? {};
+    const ignoredLevels = collectConditionIgnoreLevels(actor);
     const hasAggravatedIntegrity = Math.max(0, Math.trunc(Number(actor?.system?.health?.damage?.aggravated) || 0)) > 0;
     if (integrityState.incapacitated === true || (getRemainingIntegrity(actor) === 0 && (integrityState.onTheBrink !== true || hasAggravatedIntegrity))) {
         return "Incapacitated characters cannot act or react.";
     }
-    if (physical.petrified === true) return "Petrified characters cannot act or react.";
-    if (physical.paralyzed === true) return "Paralyzed characters cannot act or react.";
-    if (physical.stunned === true) return "Stunned characters cannot act or react until they act again.";
-    if (mental.asleep === true) return "Sleeping characters cannot act or react.";
-    if (["action", "beyonderEffect"].includes(action) && mental.apathetic === true) return "Apathetic characters can only react.";
-    if (action === "beyonderEffect" && mental.confused === true) return "Confused characters cannot cast a Beyonder Effect.";
+    if (conditionActive(actor, "physical.petrified", physical.petrified, ignoredLevels)) return "Petrified characters cannot act or react.";
+    if (conditionActive(actor, "physical.paralyzed", physical.paralyzed, ignoredLevels)) return "Paralyzed characters cannot act or react.";
+    if (conditionActive(actor, "physical.stunned", physical.stunned, ignoredLevels)) return "Stunned characters cannot act or react until they act again.";
+    if (conditionActive(actor, "mental.asleep", mental.asleep, ignoredLevels)) return "Sleeping characters cannot act or react.";
+    if (["action", "beyonderEffect"].includes(action) && conditionActive(actor, "mental.apathetic", mental.apathetic, ignoredLevels)) return "Apathetic characters can only react.";
+    if (action === "beyonderEffect" && conditionActive(actor, "mental.confused", mental.confused, ignoredLevels)) return "Confused characters cannot cast a Beyonder Effect.";
     return "";
 }
 
 /** Spirituality usable after Exhaustion reduces the available pool. */
 export function getUsableSpirituality(actor) {
     const current = Math.max(0, Math.trunc(Number(actor?.system?.pathway?.spirituality?.value) || 0));
-    const exhaustion = Math.max(0, Math.min(3, Math.trunc(Number(actor?.system?.conditions?.physical?.exhausted) || 0)));
+    const exhaustion = Math.max(0, Math.min(3, getEffectiveConditionLevel(actor, "physical.exhausted", actor?.system?.conditions?.physical?.exhausted)));
     return Math.max(0, current - exhaustion);
 }
 
@@ -174,22 +270,57 @@ export function getSpiritualityInvestmentLimit(actor) {
 
 export function getConditionMovementMultiplier(actor) {
     const conditions = actor?.system?.conditions?.physical ?? {};
-    if (conditions.grappled === true || conditions.immobilized === true || conditions.paralyzed === true || conditions.petrified === true) return 0;
-    return conditions.slowed === true ? 0.5 : 1;
+    const ignoredLevels = collectConditionIgnoreLevels(actor);
+    if (conditionActive(actor, "physical.grappled", conditions.grappled, ignoredLevels) ||
+        conditionActive(actor, "physical.immobilized", conditions.immobilized, ignoredLevels) ||
+        conditionActive(actor, "physical.paralyzed", conditions.paralyzed, ignoredLevels) ||
+        conditionActive(actor, "physical.petrified", conditions.petrified, ignoredLevels)) return 0;
+    return conditionActive(actor, "physical.slowed", conditions.slowed, ignoredLevels) ? 0.5 : 1;
 }
 
-export function getEffectiveDeterminationMax(actor, baseMaximum = null) {
+/** Load movement is capped at 1.5 metres per round at seven or more slots over capacity. */
+export function getInventoryMovementCapMeters(actor) {
+    return getInventoryLoadOverage(actor) >= 7 ? 1.5 : null;
+}
+
+/** Current Load overage after carried containers add capacity. */
+export function getInventoryLoadOverage(actor) {
+    const items = Array.from(actor?.items ?? []);
+    const strength = Math.max(0, Math.trunc(Number(actor?.system?.attributes?.physical?.strength?.value) || 0));
+    const stamina = Math.max(0, Math.trunc(Number(actor?.system?.attributes?.physical?.stamina?.value) || 0));
+    const carried = items.filter(item => item.system?.carried !== false);
+    const containerCapacity = carried.reduce((total, item) => item.type === "Container"
+        ? total + Math.max(0, Math.trunc(Number(item.system?.slots) || 0))
+        : total, 0);
+    const used = carried.reduce((total, item) => item.type === "Container"
+        ? total
+        : total + Math.max(0, Math.trunc(Number(item.system?.slots) || 0)), 0);
+    return Math.max(0, used - strength - stamina - containerCapacity);
+}
+
+export function getEffectiveDeterminationMax(actor, baseMaximum = null, sanityPenaltyReduction = 0) {
     const base = baseMaximum === null
         ? actor?.system?.determination?.determination?.max
         : baseMaximum;
     const maximum = Math.min(10, Math.max(0, Math.trunc(Number(base) || 0)));
     const stability = getStabilityValue(actor);
-    return Math.max(0, maximum - stability);
+    const reduction = Math.min(stability, Math.max(0, Math.trunc(Number(sanityPenaltyReduction) || 0)));
+    return Math.max(0, maximum - Math.max(0, stability - reduction));
 }
 
-export function getAvailableDeterminationMaximum(actor, baseMaximum = null) {
-    if (getStabilityValue(actor) >= 7 && actor?.system?.determination?.stability?.collapseApplied === true) return 0;
-    return getEffectiveDeterminationMax(actor, baseMaximum);
+/** Collapse is reached at seven Sanity Penalty or when it reduces a positive maximum to zero. */
+export function isSanityCollapse(actor, baseMaximum = null, sanityPenaltyReduction = 0) {
+    const maximum = baseMaximum === null
+        ? Math.max(0, Math.trunc(Number(actor?.system?.determination?.determination?.max) || 0))
+        : Math.max(0, Math.trunc(Number(baseMaximum) || 0));
+    return getStabilityValue(actor) >= 7 ||
+        (maximum > 0 && getEffectiveDeterminationMax(actor, maximum, sanityPenaltyReduction) <= 0);
+}
+
+export function getAvailableDeterminationMaximum(actor, baseMaximum = null, sanityPenaltyReduction = 0) {
+    if (isSanityCollapse(actor, baseMaximum, sanityPenaltyReduction) && actor?.system?.determination?.stability?.collapseApplied === true) return 0;
+    if (Math.max(0, Math.trunc(Number(actor?.system?.determination?.control?.value) || 0)) >= 3) return 0;
+    return getEffectiveDeterminationMax(actor, baseMaximum, sanityPenaltyReduction);
 }
 
 export function getTransgressionValue(actor) {

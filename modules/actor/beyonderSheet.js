@@ -5,9 +5,12 @@ import {grantEligibleBeyonderPowers} from "./beyonderPowerProgression.js";
 import {
     getAvailableDeterminationMaximum,
     getConditionActionBlockReason,
+    isConditionIgnored,
     getEffectiveDeterminationMax,
     getIntegrityPenalty,
     getLossOfControlRollRules,
+    getInventoryLoadOverage,
+    isSanityCollapse,
     getStabilityValue,
     getSpiritualityInvestmentLimit,
     getUsableSpirituality
@@ -38,6 +41,7 @@ import {
     MYTHICAL_FORM_RECOVERY_FLAG
 } from "./mythicalCreatureForm.js";
 import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
+import {getDigestionTarget} from "./rollModifiers.js";
 import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./integrityRecovery.js";
 import {applyDamage, withIntegrityUpdateLock} from "./damageApplication.js";
 import {
@@ -48,6 +52,7 @@ import {
     rollWoundPainSuppression
 } from "./integrityConsequences.js";
 import {resolveIncomingDamage} from "./damageImmunities.js";
+import {postEffectDurationSceneReminder} from "./roundEndCards.js";
 import {reloadWeapon, runWeaponAttack} from "./inventoryCombat.js";
 import {INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
 import {
@@ -72,12 +77,54 @@ import {
     getBeyonderPowerAbilityModifiers,
     getBeyonderPowerAttributeModifiers,
     getEffectiveBeyonderPowerVersion,
+    normalizeNewResource,
     NEW_RESOURCE_VALUES_FLAG
 } from "../models/beyonderPower.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ActorSheetV2} = foundry.applications.sheets;
 const INVENTORY_ITEM_TYPES = new Set(["Weapon", "Armor", "Other", "Container"]);
+
+function getNarrativeSceneKey(actor) {
+    const sceneId = String(canvas?.scene?.id ?? game.scenes?.current?.id ?? "world");
+    const sceneCount = Math.max(0, Math.trunc(Number(actor?.getFlag?.("Beyond", "narrativeSceneCount")) || 0));
+    return `${sceneId}:${sceneCount}`;
+}
+
+function getPathwayAnchorEntries(actor) {
+    const stored = Array.from(actor?.system?.pathway?.anchorEntries ?? [])
+        .map((entry, index) => ({
+            id:String(entry?.id ?? `anchor-${index}`),
+            name:String(entry?.name ?? "").trim()
+        }))
+        .filter(entry => entry.name);
+    if (stored.length) return stored;
+    const legacy = String(actor?.system?.pathway?.anchors ?? "").trim();
+    if (!legacy) return [];
+    return legacy.split(/\r?\n/).map((name, index) => ({id:`legacy-anchor-${index}`, name:name.trim()})).filter(entry => entry.name);
+}
+
+function getActiveAnchorLimit(actor) {
+    const maximumDetermination = Math.max(0, Math.trunc(Number(actor?.system?.determination?.determination?.max) || 0));
+    const humanAnchor = Array.from(actor?.items ?? []).some(item =>
+        item.type === "Advantage" && String(item.name ?? "").trim().toLocaleLowerCase() === "human anchor"
+    ) ? 1 : 0;
+    return Math.ceil(maximumDetermination / 2) + humanAnchor;
+}
+
+function renderAnchorChoices(entries, maximum, prefix) {
+    if (!entries.length) return `<small>No anchors recorded on the Pathway page.</small>`;
+    return `<div class="progression-anchor-choices">${entries.map(entry => `
+        <label><input type="checkbox" name="${prefix}${foundry.utils.escapeHTML(entry.id)}" data-anchor-choice="${prefix}" value="1"><span>${foundry.utils.escapeHTML(entry.name)}</span></label>
+    `).join("")}</div><small>Choose up to ${maximum} active anchor${maximum === 1 ? "" : "s"}.</small>`;
+}
+
+function countSelectedAnchors(formData, entries, maximum, prefix) {
+    return Math.min(maximum, entries.filter(entry => {
+        const value = formData?.[`${prefix}${entry.id}`];
+        return value === true || value === "true" || value === "on" || value === "1";
+    }).length);
+}
 
 const ABILITY_ATTRIBUTE_OPTIONS = [
     {key: "strength", label: "Strength", category: "physical"},
@@ -120,6 +167,20 @@ const MENTAL_CONDITIONS = [
 const EXHAUSTION_DESCRIPTION = "Accumulates levels of Exhaustion from 1 to 3. If checked without a number, it is level 1. Level 1: −2d on physical rolls and −1 to the usable Spirituality pool. Level 2: −3d on physical rolls, −1d on all other rolls, and −2 to the usable pool. Level 3: −4d on physical rolls, −2d on all other rolls, and −3 to the usable pool; cannot run or take a complex action.";
 
 
+const STABILITY_TRIGGER_RULES = [
+    {label:"Witnessing the violent death of a stranger", difficulty:4, effects:[{type:"determinationTemp", amount:1}]},
+    {label:"Witnessing the violent death of an ally, family member, or anchor", difficulty:6, effects:[{type:"stability", amount:1}]},
+    {label:"Suffering mutilation or reaching Crippled", difficulty:6, effects:[{type:"stability", amount:1}]},
+    {label:"Seeing a Beyonder Creature, mystical monster, or undead in action", difficulty:6, effects:[{type:"stability", amount:1}]},
+    {label:"Reading forbidden knowledge unfiltered", difficulty:8, effects:[{type:"stability", amount:1}]},
+    {label:"Using an above-tier Sealed Artifact or breaking its sealing protocol", difficulty:8, effects:[{type:"stability", amount:2}, {type:"transgression", amount:2, always:true}]},
+    {label:"Hearing the Original Creator, a Great Old One, or an unauthorized honorific name", difficulty:8, effects:[{type:"stability", amount:2}]},
+    {label:"Looking directly at a Demigod in Mythical Creature Form", difficulty:8, effects:[{type:"stability", amount:2}]},
+    {label:"Witnessing an Angel or largely conceptual body manifest", difficulty:10, effects:[{type:"stability", amount:3}]},
+    {label:"Projecting into the Cosmos or contemplating an Outer Deity without protection", difficulty:10, effects:[{type:"stability", amount:3}, {type:"determinationMax", amount:1}]},
+    {label:"Contemplating a Sefirah or True God exercising full Authority", difficulty:10, effects:[{type:"stability", amount:7}, {type:"determinationMax", amount:1}], collapseBelowSixSequencePoints:true}
+];
+
 const EFFECT_MAKER_DEFAULT_STATE = {
     attempt:"current",
     spiritualityReduction:0,
@@ -154,9 +215,9 @@ const CRAFTING_TEMPLATES = {
         {key:"custom", label:"Custom template", custom:true}
     ],
     mystical:[
-        {key:"talisman", label:"Simple talisman or elixir", summary:"Difficulty 6 · Target 8 · 2 hours per roll · 3 Spirituality · 1 use", difficulty:6, target:8, timePerRollHours:2, timeLabel:"2 hours", spiritualityTarget:3, uses:"1"},
+        {key:"talisman", label:"Simple talisman or elixir", summary:"Narrator-led roleplay · Difficulty 6 · Target 8 · 2 hours per roll · 3 Spirituality · 1 use", difficulty:6, target:8, timePerRollHours:2, timeLabel:"2 hours", spiritualityTarget:3, uses:"1", roleplay:true},
         {key:"protective", label:"Protective amulet or mystical tool", summary:"Difficulty 6 · Target 12 · 6 hours per roll · 6 Spirituality · 3 uses", difficulty:6, target:12, timePerRollHours:6, timeLabel:"6 hours", spiritualityTarget:6, uses:"3"},
-        {key:"receptacle", label:"Ritual receptacle", summary:"Difficulty 8 · Target 18 · 1 day per roll · 10 Spirituality · Permanent", difficulty:8, target:18, timePerRollHours:24, timeLabel:"1 day", spiritualityTarget:10, uses:"Permanent"},
+        {key:"receptacle", label:"Ritual receptacle", summary:"Narrator-led roleplay · 10 Spirituality · Permanent", roleplay:true},
         {key:"prototype", label:"Mid-Sequence prototype", summary:"Difficulty 8 · Target 24 · 3 days per roll · 15 Spirituality · 1 use", difficulty:8, target:24, timePerRollHours:72, timeLabel:"3 days", spiritualityTarget:15, uses:"1"},
         {key:"sealed", label:"Sealing a Characteristic, Grade 3 or 2", summary:"Difficulty 10 · Target 30 · 1 week per roll · 20 Spirituality · Sealed Artifact", difficulty:10, target:30, timePerRollHours:168, timeLabel:"1 week", spiritualityTarget:20, uses:"Creates a Sealed Artifact Item (added later)"},
         {key:"custom", label:"Custom template", custom:true}
@@ -246,9 +307,15 @@ function getEffectMakerDeterminationLimit(actor) {
     return Math.min(temporaryDetermination, Math.max(0, Math.trunc(Number(getAvailableDeterminationMaximum(actor)) || 0)));
 }
 
-function getDigestionImagePath(value) {
-    const digestion = Math.min(100, Math.max(0, Math.trunc(Number(value) || 0)));
-    const image = digestion < 10 ? "Empty" : String(Math.ceil(digestion / 10) * 10);
+function getDigestionImagePath(value, maximum = 100) {
+    const digestion = Math.max(0, Math.trunc(Number(value) || 0));
+    const digestionTarget = Math.max(0, Math.trunc(Number(maximum) || 0));
+    const percentage = digestionTarget > 0
+        ? digestion / digestionTarget * 100
+        : digestion > 0 ? 100 : 0;
+    const image = percentage < 10
+        ? "Empty"
+        : String(percentage >= 100 ? 100 : Math.floor(percentage / 10) * 10);
     return `systems/Beyond/assets/digestion/${image}.svg`;
 }
 
@@ -278,7 +345,9 @@ function getPathwayTierValue(sequence) {
 function getStabilityOutcomeLabel(entry) {
     const labels = {
         stability:amount => `Stability +${amount}`,
+        stabilityRecovery:amount => `Stability -${amount}`,
         derangement:amount => amount > 0 ? `Derangement x${amount} (add manually)` : "Derangement (add item manually)",
+        transgression:amount => `Transgression +${amount}`,
         determinationMax:amount => `Maximum Determination −${amount}`,
         determinationTemp:amount => `Temporary Determination −${amount}`
     };
@@ -326,10 +395,20 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     _saveScrollPosition() {
         captureSheetViewState(this);
-        const page = this.element.querySelector(".sheet-page:not([hidden])");
-        if (!page?.dataset.page) return;
-        this._savedScrollPositions ??= {};
-        this._savedScrollPositions[page.dataset.page] = page.scrollTop;
+    }
+
+    _showPage(page) {
+        if (!page) return;
+        this._activePage = page;
+        this.element.querySelectorAll(".field-tab").forEach(tab => {
+            tab.classList.toggle("active", tab.dataset.page === page);
+        });
+        this.element.querySelectorAll(".sheet-page").forEach(section => {
+            section.hidden = section.dataset.page !== page;
+        });
+        const footer = this.element.querySelector("[data-interlude-cat-footer]");
+        if (footer) footer.hidden = page !== "interlude";
+        preserveSheetViewState(this);
     }
 
     _updateActorWithoutSheetRender(update) {
@@ -352,36 +431,56 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     _updateDotLine(path, score) {
         const value = Math.max(0, Math.trunc(Number(score) || 0));
+        let changedInput = null;
         this.element.querySelectorAll(".attribute-dot input, .ability-dot input, .background-dot input").forEach(input => {
             if (input.dataset.path !== path) return;
+            changedInput ??= input;
             input.checked = Number(input.value) <= value;
         });
+
+        const categoryElement = changedInput?.closest(".attribute-cat, .ability-category");
+        const totalElement = categoryElement?.querySelector("[data-category-total]");
+        if (totalElement) {
+            const traitScores = new Map();
+            categoryElement.querySelectorAll(".attribute-dot input[data-path], .ability-dot input[data-path]").forEach(input => {
+                const dotValue = input.checked ? Number(input.value) || 0 : 0;
+                traitScores.set(input.dataset.path, Math.max(traitScores.get(input.dataset.path) ?? 0, dotValue));
+            });
+            const startingPoints = categoryElement.classList.contains("attribute-cat") ? 1 : 0;
+            const total = [...traitScores.values()].reduce(
+                (sum, traitScore) => sum + Math.max(0, traitScore - startingPoints),
+                0
+            );
+            totalElement.textContent = `- ${total}`;
+        }
     }
 
-    _updateDigestionDisplay(score) {
-        const digestion = Math.min(100, Math.max(0, Math.trunc(Number(score) || 0)));
+    _updateDigestionDisplay(score, maximum = getDigestionTarget(this.actor)) {
+        const digestion = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(score) || 0)));
+        const digestionTarget = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(maximum) || 0)));
         const section = this.element.querySelector(".progression-digestion-field");
         if (!section) return;
         const image = section.querySelector("[data-digestion-image]");
         const value = section.querySelector("[data-digestion-value]");
         const slider = section.querySelector('[data-progression-field="digestion"]');
         if (image) {
-            image.src = getDigestionImagePath(digestion);
-            image.alt = `Digestion: ${digestion} out of 100`;
+            image.src = getDigestionImagePath(digestion, digestionTarget);
+            image.alt = `Digestion: ${digestion} out of ${digestionTarget}`;
         }
-        if (value) value.textContent = `${digestion} / 100`;
+        if (value) value.textContent = `${digestion} / ${digestionTarget}`;
         if (slider) {
+            slider.max = String(digestionTarget);
             slider.value = String(digestion);
-            slider.style.setProperty("--digestion-fill", `${digestion}%`);
+            slider.style.setProperty("--digestion-fill", `${digestionTarget ? Math.min(100, digestion / digestionTarget * 100) : 0}%`);
         }
         section.querySelectorAll('[data-progression-adjust="digestion"]').forEach(button => {
             const delta = Number(button.dataset.delta);
-            button.disabled = !this.isEditable || (delta < 0 ? digestion <= 0 : digestion >= 100);
+            button.disabled = !this.isEditable || (delta < 0 ? digestion <= 0 : digestion >= digestionTarget);
         });
+        const advanceButton = section.querySelector("[data-advance-pathway]");
         const sequenceNumber = Number(this.actor.system.pathway?.sequence?.number);
         const canAdvance = digestion >= 60 && Boolean(this.actor.system.pathway?.pathway?.name) &&
             Number.isInteger(sequenceNumber) && sequenceNumber > 0;
-        const advanceButton = section.querySelector("[data-advance-pathway]");
         if (advanceButton) advanceButton.disabled = !this.isEditable || !canAdvance;
     }
 
@@ -467,7 +566,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             authorities:pathwaySystem.pathway?.authority,
             icon:pathwayIcon,
             actingMethod:pathwaySystem.actingMethod ?? "",
-            anchors:pathwaySystem.anchors ?? ""
+            anchorEntries:(Array.from(pathwaySystem.anchorEntries ?? []).length
+                ? Array.from(pathwaySystem.anchorEntries).map((entry, index) => ({id:String(entry.id || `anchor-${index}`), name:String(entry.name ?? "")}))
+                : getPathwayAnchorEntries(this.actor).map(entry => ({...entry}))),
+            activeAnchorLimit:getActiveAnchorLimit(this.actor)
         };
         const activeMythicalForm = getMythicalCreatureForm(this.actor);
         let formQuality = String(activeMythicalForm?.quality ?? "");
@@ -554,7 +656,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             lockedSpirituality:getMythicalFormLockedSpirituality(this.actor)
         };
         const progressionDetermination = context.system.determination ?? {};
-        const digestionValue = Math.min(100, Math.max(0, Math.trunc(Number(pathwaySystem.sequence?.digestion) || 0)));
+        const digestionValue = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(pathwaySystem.sequence?.digestion) || 0)));
+        const digestionBaseMax = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(
+            pathwaySystem.sequence?.digestionMax === undefined
+                ? 100
+                : Number(pathwaySystem.sequence.digestionMax) || 0
+        )));
+        const digestionTarget = getDigestionTarget(this.actor);
+        const digestionMaxLocked = pathwaySystem.sequence?.digestionMaxLocked !== false;
         const digestionOverflow = Math.min(19, Math.max(0, Math.trunc(Number(pathwaySystem.sequence?.digestionOverflow) || 0)));
         const stabilityValue = getStabilityValue(this.actor);
         const transgressionRaw = progressionDetermination.transgressions?.value;
@@ -562,6 +671,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ? null
             : Number(transgressionRaw);
         const transgressionOverflow = Math.max(0, Math.trunc(Number(progressionDetermination.transgressions?.overflow) || 0));
+        const ruptureMarks = Math.max(0, Math.trunc(Number(progressionDetermination.transgressions?.ruptureMarks) || 0));
         const stabilityStages = ["Lucid", "Tense", "Shaken", "Fragmented", "Fragmented", "Dissociated", "Dissociated", "Collapse"];
         const transgressionStage = transgressionValue === null ? "None" :
             transgressionValue === 0 ? "Clear" :
@@ -570,8 +680,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             transgressionValue <= 6 ? "Resonance" :
             transgressionValue <= 8 ? "Creator's Voice" :
             transgressionValue === 9 ? "Imminent Rupture" : "Rupture";
-        const collapseApplied = stabilityValue === 7 && progressionDetermination.stability?.collapseApplied === true;
-        const collapsePending = stabilityValue === 7 && !collapseApplied;
+        const imminentRuptureUsed = this.actor.getFlag("Beyond", "imminentRuptureLastSceneKey") === getNarrativeSceneKey(this.actor);
+        const collapseCondition = isSanityCollapse(this.actor);
+        const collapseApplied = collapseCondition && progressionDetermination.stability?.collapseApplied === true;
+        const collapsePending = collapseCondition && !collapseApplied;
         const stabilityEffects = [
             "No Stability penalties.",
             "Effective Determination -1; Stability roll difficulty +1.",
@@ -581,8 +693,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             "Effective Determination -5; mental and social rolls -3 dice; Sequence rolls -1 die.",
             "Effective Determination -6; mental and social rolls -3 dice; Sequence rolls -1 die.",
             collapseApplied
-                ? "Collapse applied: Effective Determination -7; Temporary Determination unavailable; Loss of Control advanced."
-                : "Collapse is ready to apply. Effective Determination is -7; use the button below to advance Loss of Control and make Temporary Determination unavailable."
+                ? "Collapse applied: Temporary Determination is unavailable."
+                : "Collapse applies when Sanity Penalty reaches 7 or reduces effective maximum Determination to zero. Use the button below to apply its effects."
         ];
         let transgressionEffects = transgressionValue === null
             ? "No transgressions recorded."
@@ -610,18 +722,25 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const lossControlRules = getLossOfControlRollRules(this.actor);
         context.progressionPage = {
             digestion:digestionValue,
-            digestionImage:getDigestionImagePath(digestionValue),
+            digestionFill:digestionTarget ? Math.min(100, digestionValue / digestionTarget * 100) : 0,
+            digestionBaseMax,
+            digestionTarget,
+            digestionTargetReduction:Math.max(0, digestionBaseMax - digestionTarget),
+            digestionMaxLocked,
+            digestionMaxInputDisabled:!this.isEditable || digestionMaxLocked,
+            digestionImage:getDigestionImagePath(digestionValue, digestionTarget),
             digestionOverflow,
-            canIncreaseDigestion:digestionValue < 100,
+            canIncreaseDigestion:digestionValue < digestionTarget,
             canDecreaseDigestion:digestionValue > 0,
-            canAdvance:digestionValue >= 60 &&
-                Boolean(pathwaySystem.pathway?.name) &&
-                Number.isInteger(currentSequenceNumber) &&
-                currentSequenceNumber > 0,
+            canAdvance:digestionValue >= 60 && Boolean(pathwaySystem.pathway?.name) &&
+                Number.isInteger(Number(pathwaySystem.sequence?.number)) && Number(pathwaySystem.sequence.number) > 0,
             transgressions:transgressionValue,
             transgressionOverflow,
+            ruptureMarks,
             hasTransgressions:transgressionValue !== null,
             canApplyRupture:transgressionValue === 10,
+            canRollImminentRupture:transgressionValue === 9 && !imminentRuptureUsed,
+            imminentRuptureUsed,
             canIncreaseTransgressions:transgressionValue === null || transgressionValue < 10,
             canDecreaseTransgressions:(transgressionValue !== null && transgressionValue > 0) || transgressionOverflow > 0,
             transgressionBoxes:Array.from({length:10}, (_, index) => ({
@@ -630,8 +749,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             transgressionStage,
             transgressionEffects,
             stability:stabilityValue,
-            stabilityStage:stabilityStages[stabilityValue],
-            stabilityEffects:stabilityEffects[stabilityValue],
+            stabilityStage:collapseCondition ? "Collapse" : stabilityStages[stabilityValue],
+            stabilityEffects:collapseCondition ? stabilityEffects[7] : stabilityEffects[stabilityValue],
             stabilityBoxes:Array.from({length:7}, (_, index) => ({active:stabilityValue >= index + 1})),
             isCollapse:collapseApplied,
             collapsePending,
@@ -645,15 +764,16 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             lossControlDeterminationShortfall:lossControlRules.determinationShortfall,
             lossControlMandatoryFailure:lossControlRules.mandatoryFailure,
             controlRungs:[
-                {number:1, label:"Instability"},
-                {number:2, label:"Destabilization"},
-                {number:3, label:"Mental Pollution"},
-                {number:4, label:"Absolute Loss of Control"}
+                {number:1, label:"Instability", description:"−1 die on Mental and Social rolls; +1 difficulty on Sequence rolls; +1 Transgression at session end."},
+                {number:2, label:"Destabilization", description:"−2 dice on Mental and Social rolls. In tense scenes, a pathway effect may manifest involuntarily; resolve it with the Narrator."},
+                {number:3, label:"Mental Pollution", description:"Temporary Determination is unavailable and the Archetype is suspended. Role driven actions are resolved with the Narrator."},
+                {number:4, label:"Absolute Loss of Control", description:"Resolve the character's fate and control with the Narrator."}
             ].map(rung => ({
                 ...rung,
                 active:controlValue >= rung.number,
                 current:controlValue === rung.number
-            }))
+            })),
+            controlSessionCostAvailable:controlValue === 1
         };
         const stabilityHistory = Array.from(progressionDetermination.stability?.history ?? []);
         const stabilityTriggerMap = new Map();
@@ -772,22 +892,28 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ...(this.actor.getFlag("Beyond", NEW_RESOURCE_VALUES_FLAG) ?? {}),
             ...(this._newResourceAmounts ?? {})
         };
-        context.newResources = context.beyonderPowers
-            .map(power => {
-                const resource = power.newResource;
+        const resourceSources = [
+            ...context.beyonderPowers.map(power => ({itemId:power.id, sourceName:power.name, resource:power.newResource})),
+            ...this.actor.items
+                .filter(item => item.type === "Advantage")
+                .map(item => ({itemId:item.id, sourceName:item.name, resource:normalizeNewResource(item.system?.newResource)}))
+        ];
+        context.newResources = resourceSources
+            .map(source => {
+                const resource = source.resource;
                 if (!String(resource?.name ?? "").trim()) return null;
 
                 const minimum = Math.max(0, Math.trunc(Number(resource.minimum) || 0));
                 const maximum = Math.max(minimum, Math.trunc(Number(resource.maximum) || 0));
-                const storedAmount = Object.hasOwn(savedNewResourceAmounts, power.id)
-                    ? Number(savedNewResourceAmounts[power.id])
+                const storedAmount = Object.hasOwn(savedNewResourceAmounts, source.itemId)
+                    ? Number(savedNewResourceAmounts[source.itemId])
                     : minimum;
                 const current = Math.min(maximum, Math.max(minimum,
                     Math.trunc(Number.isFinite(storedAmount) ? storedAmount : minimum)));
                 return {
-                    itemId:power.id,
+                    itemId:source.itemId,
                     name:resource.name,
-                    powerName:power.name,
+                    sourceName:source.sourceName,
                     minimum,
                     maximum,
                     current,
@@ -857,7 +983,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const effectMakerSpiritualityReduction = this._effectMakerState.spiritualityReduction;
         const effectMakerDifficultyPreview = Math.max(3, effectMakerBaseDifficulty - effectMakerSpiritualityReduction);
         const effectMakerAllocation = this._effectMakerState.allocation;
-        const effectMakerAllocated =
+        const effectMakerAllocationCost =
             Math.max(0, Math.trunc(Number(effectMakerAllocation.damage) || 0)) +
             Math.max(0, Math.trunc(Number(effectMakerAllocation.duration) || 0)) +
             Math.max(0, Math.trunc(Number(effectMakerAllocation.targets) || 0)) +
@@ -865,7 +991,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             Math.max(0, Math.trunc(Number(effectMakerAllocation.bonusDice) || 0)) +
             (Math.max(0, Math.min(3, Math.trunc(Number(effectMakerAllocation.bonusDifficulty) || 0))) * 2) +
             Math.max(0, Math.trunc(Number(effectMakerAllocation.bonusAutomatic) || 0));
-        const availableEffectMakerConditions = getEffectMakerConditionOptions(effectMakerAllocation.conditions);
+        const effectMakerAllocated = effectMakerAllocationCost > 0 ? effectMakerAllocationCost + 1 : 0;
+        const availableEffectMakerConditions = getEffectMakerConditionOptions(effectMakerAllocation.conditions, currentSequenceNumber ?? 9);
         if (availableEffectMakerConditions.length && !availableEffectMakerConditions.some(condition => condition.value === this._effectMakerState.conditionKey)) {
             this._effectMakerState.conditionKey = availableEffectMakerConditions[0].value;
         }
@@ -1091,7 +1218,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
             context.attributeDots[category] = {
                 importance: attributes.importance,
-                categories: context.importanceOptions
+                categories: context.importanceOptions,
+                totalPoints:0
             };
 
             for (const [name, attribute] of Object.entries(attributes)) {
@@ -1115,6 +1243,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         editable: context.editable && !context.attributeLocked
                     }))
                 };
+                context.attributeDots[category].totalPoints += Math.max(
+                    0,
+                    Math.trunc(Number(attribute.value) || 0) - 1
+                );
             }
         }
 
@@ -1128,11 +1260,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         for (const [category, abilities] of Object.entries(context.system.abilities)) {
             if (category === "locked") continue;
 
+            const abilityEntries = Object.entries(abilities)
+                .filter(([name]) => name !== "importance" && name !== "locked");
+
             context.abilityGroups[category] = {
                 importance: abilities.importance,
                 categories: context.importanceOptions,
-                abilities: Object.entries(abilities)
-                    .filter(([name]) => name !== "importance" && name !== "locked")
+                totalPoints:abilityEntries.reduce((total, [, ability]) => total + Math.max(0, Math.trunc(Number(ability.value) || 0)), 0),
+                abilities: abilityEntries
                     .map(([name, ability]) => {
                         const abilityOption = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === `${category}.${name}`);
                         const dangerousLimit = ability.dangerous &&
@@ -1251,7 +1386,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0)
                     )),
                     outOfShots:weaponType === "ranged" && Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0) <= 0,
-                    weaponUseDisabled:!this.isEditable || (weaponType === "ranged" && Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0) <= 0),
+                    jammed:system.jammed === true,
+                    weaponUseDisabled:!this.isEditable || (weaponType === "ranged" && system.jammed !== true && Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0) <= 0),
                     canReload:weaponType === "ranged" && system.reloadSingleUse !== true &&
                         Math.trunc(Number(system.shotsRemaining ?? system.shots) || 0) < Math.max(1, Math.trunc(Number(system.shots) || 1)),
                     weaponProperties:Object.entries(WEAPON_PROPERTIES)
@@ -1287,6 +1423,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const containerCapacity = carriedItems.reduce((total, item) => total + (item.isContainer ? item.containerCapacity : 0), 0);
         const loadCapacity = baseLoadCapacity + containerCapacity;
         const usedSlots = carriedItems.reduce((total, item) => total + (item.isContainer ? 0 : item.slots), 0);
+        const loadOverage = getInventoryLoadOverage(this.actor);
         const wornArmorCount = inventoryItems.filter(item => item.isArmorType && item.carried && item.equipped).length;
         const wornShieldCount = inventoryItems.filter(item => item.isShield && item.carried && item.equipped).length;
         context.load = {
@@ -1298,7 +1435,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             containerCapacity,
             usedSlots,
             remainingSlots:loadCapacity - usedSlots,
-            overloaded:usedSlots > loadCapacity,
+            overloaded:loadOverage > 0,
+            overage:loadOverage,
+            canApplyOverloadExhaustion:loadOverage >= 4 && loadOverage <= 6,
+            overloadDescription:loadOverage <= 0 ? ""
+                : loadOverage <= 3 ? "+1 difficulty on Physical rolls; running is unavailable."
+                : loadOverage <= 6 ? "+2 difficulty on Physical rolls; −1 die on Dodge; gain 1 Exhaustion at the end of a combat scene or long march."
+                : "+2 difficulty on Physical rolls; Dexterity rolls automatically fail; movement is capped at 1.5 m per round.",
             wornArmorCount,
             wornShieldCount,
             hasWornArmor:wornArmorCount > 0,
@@ -1366,7 +1509,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             regularTemplates:CRAFTING_TEMPLATES.regular.map(template => ({
                 ...template,
                 selected:template.key === regularTemplateKey,
-                optionLabel:template.custom ? template.label : `${template.label} · ${template.summary}`
+                optionLabel:template.custom ? template.label : `${template.label} · ${template.examples ? `${template.examples} · ` : ""}${template.summary}`
             })),
             mysticalTemplates:CRAFTING_TEMPLATES.mystical.map(template => ({
                 ...template,
@@ -1384,7 +1527,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 attributeValue:Math.max(0, Math.trunc(Number(this.actor.system.attributes?.[taskAttribute?.category]?.[taskAttribute?.value]?.value) || 0)),
                 difficulty:Math.max(3, Math.min(10, Math.trunc(Number(activeCraftingTask.difficulty) || 6))),
                 target:Math.max(1, Math.trunc(Number(activeCraftingTask.target) || 1)),
-                successes:Math.max(0, Math.trunc(Number(activeCraftingTask.successes) || 0)),
+                successes:Math.trunc(Number(activeCraftingTask.successes) || 0),
                 timePerRollLabel:formatCraftingHours(activeCraftingTask.timePerRollHours),
                 timeSpentLabel:formatCraftingHours(activeCraftingTask.elapsedHours),
                 spiritualityTarget:Math.max(0, Math.trunc(Number(activeCraftingTask.spiritualityTarget) || 0)),
@@ -1689,6 +1832,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (!Object.hasOwn(CRAFTING_TEMPLATES, category)) return;
         const templateKey = this.element.querySelector(`[data-crafting-template="${category}"]`)?.value;
         const template = CRAFTING_TEMPLATES[category].find(option => option.key === templateKey);
+        if (template?.roleplay) {
+            ui.notifications.info(`${template.label} is resolved through roleplay with the Narrator. No automatic crafting roll is made.`);
+            return;
+        }
         const attributeKey = this.element.querySelector('[data-crafting-setup="attribute"]')?.value;
         const abilityKey = this.element.querySelector('[data-crafting-setup="ability"]')?.value;
         const itemName = String(this.element.querySelector('[data-crafting-setup="itemName"]')?.value ?? "").trim().slice(0, 120);
@@ -1920,7 +2067,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
             const latestTask = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
             if (!latestTask || latestTask.id !== task.id) return;
-            const successes = Math.max(0, Math.trunc(Number(result.extendedRollProgress?.successes ?? (Number(task.successes) + Number(result.successes))) || 0));
+            const successes = Math.trunc(Number(result.extendedRollProgress?.successes ?? (Number(task.successes) + Number(result.successes))) || 0);
             const spiritualityInvested = Math.max(0, Math.trunc(Number(task.spiritualityInvested) || 0)) + Math.max(0, Math.trunc(Number(result.spiritualitySpent) || 0));
             const elapsedHours = Math.max(0, Number(task.elapsedHours) || 0) + Math.max(0, Number(task.timePerRollHours) || 0);
             const catastrophicFailure = Number(result.successes) === 0 && Math.max(0, Math.trunc(Number(result.ones) || 0)) > 0;
@@ -2297,37 +2444,53 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (!this.isEditable) return;
 
         const history = Array.from(this.actor.system.determination?.stability?.history ?? []);
-        const triggerMap = new Map();
+        const sceneId = String(canvas?.scene?.id ?? game.scenes?.current?.id ?? "world");
+        const triggerMap = new Map(STABILITY_TRIGGER_RULES.map(rule => [rule.label.toLocaleLowerCase(), {
+            ...rule,
+            name:rule.label,
+            baseDifficulty:Number(rule.difficulty) || 6,
+            exposures:0
+        }]));
         for (const entry of history) {
             const key = String(entry.trigger ?? "").trim().toLocaleLowerCase();
             if (!key) continue;
             const previous = triggerMap.get(key);
             triggerMap.set(key, {
+                ...(previous ?? {effects:[{type:"stability", amount:1}]}),
                 name:String(entry.trigger).trim(),
-                baseDifficulty:Number(entry.baseDifficulty) || 6,
+                baseDifficulty:Number(previous?.baseDifficulty ?? previous?.difficulty ?? entry.baseDifficulty) || 6,
                 exposures:(previous?.exposures ?? 0) + 1
             });
         }
         const triggers = [...triggerMap.values()];
-        const triggerOptions = triggers.map((trigger, index) =>
+        const triggerChoices = triggers.filter(trigger => !history.some(entry =>
+                String(entry.trigger ?? "").trim().toLocaleLowerCase() === trigger.name.toLocaleLowerCase() &&
+                String(entry.sceneId ?? "") === sceneId
+            ));
+        const triggerOptions = triggerChoices.map((trigger, index) =>
             `<option value="${index}">${foundry.utils.escapeHTML(trigger.name)} (Difficulty ${trigger.baseDifficulty}; ${trigger.exposures} exposure${trigger.exposures === 1 ? "" : "s"})</option>`
         ).join("");
         const stabilityPenalty = getStabilityValue(this.actor) === 1 ? 1 : 0;
         const residuePenalty = this.actor.system.determination?.transgressions?.residuePending === true ? 1 : 0;
         const pool = getEffectiveDeterminationMax(this.actor);
+        const anchorEntries = getPathwayAnchorEntries(this.actor);
+        const activeAnchorLimit = getActiveAnchorLimit(this.actor);
         let selectedStabilitySetup = null;
 
-        const resolveStabilitySetup = (choice, newTriggerValue, newDifficultyValue) => {
+        const resolveStabilitySetup = (choice, newTriggerValue, newDifficultyValue, situationalValue = 0) => {
             let trigger;
             let baseDifficulty;
+            let effects;
             if (String(choice) === "new") {
                 trigger = String(newTriggerValue ?? "").trim();
                 baseDifficulty = Number(newDifficultyValue);
+                effects = [{type:"stability", amount:1}];
             } else {
-                const selected = triggers[Number(choice)];
+                const selected = triggerChoices[Number(choice)];
                 if (!selected) return null;
                 trigger = selected.name;
                 baseDifficulty = selected.baseDifficulty;
+                effects = selected.effects;
             }
 
             if (!trigger || !Number.isInteger(baseDifficulty) || baseDifficulty < 3 || baseDifficulty > 10) return null;
@@ -2342,7 +2505,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 baseDifficulty,
                 exposure,
                 habituation,
-                difficultyPenalty:stabilityPenalty + residuePenalty,
+                effects,
+                usedThisScene:history.some(entry =>
+                    String(entry.trigger ?? "").trim().toLocaleLowerCase() === triggerKey &&
+                    String(entry.sceneId ?? "") === sceneId
+                ),
+                difficultyPenalty:stabilityPenalty + residuePenalty + Math.max(-2, Math.min(2, Math.trunc(Number(situationalValue) || 0))),
                 difficulty:baseDifficulty
             };
         };
@@ -2353,7 +2521,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     Trigger category
                     <select name="stabilityTriggerChoice">
                         ${triggerOptions}
-                        <option value="new" ${triggers.length ? "" : "selected"}>New trigger category</option>
+                        <option value="new" ${triggerChoices.length ? "" : "selected"}>New trigger category</option>
                     </select>
                 </label>
                 <div class="stability-roll-new-trigger">
@@ -2370,6 +2538,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     <span>Exposure</span><strong data-stability-exposure>1</strong>
                     <span>Roll difficulty</span><strong data-stability-difficulty>6</strong>
                 </div>
+                <fieldset class="stability-anchor-choices"><legend>Anchors</legend>
+                    ${renderAnchorChoices(anchorEntries, activeAnchorLimit, "stabilityAnchor-")}
+                    <small>Each selected anchor adds one die. Apply the once-per-session limit with the table.</small>
+                </fieldset>
+                <label>Situational adjustment (−2 to +2)
+                    <input type="number" name="stabilitySituation" min="-2" max="2" step="1" value="0">
+                </label>
                 <p>From the third exposure onward, habituation reduces difficulty by 1. All difficulty reductions together are capped at 3, and final difficulty cannot be lower than 3.</p>
             </div>
         `;
@@ -2378,6 +2553,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const result = await rollD10Pool({
             basePool:pool,
             sheetBonus:0,
+            sheetBonusResolver:formData => countSelectedAnchors(formData, anchorEntries, activeAnchorLimit, "stabilityAnchor-"),
             situational:0,
             difficulty:6,
             baseLabel:"Effective Determination",
@@ -2398,8 +2574,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 selectedStabilitySetup = resolveStabilitySetup(
                     formData.stabilityTriggerChoice,
                     formData.stabilityNewTrigger,
-                    formData.stabilityNewDifficulty
+                    formData.stabilityNewDifficulty,
+                    formData.stabilitySituation
                 );
+                if (selectedStabilitySetup?.usedThisScene) {
+                    ui.notifications.warn("You can make only one Stability roll for the same trigger in a scene.");
+                    return Number.NaN;
+                }
                 return selectedStabilitySetup?.difficulty ?? Number.NaN;
             },
             difficultyPenaltyResolver:() => selectedStabilitySetup?.difficultyPenalty ?? 0,
@@ -2409,8 +2590,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 const choice = root.querySelector('[name="stabilityTriggerChoice"]');
                 const newTrigger = root.querySelector('[name="stabilityNewTrigger"]');
                 const newDifficulty = root.querySelector('[name="stabilityNewDifficulty"]');
+                const situation = root.querySelector('[name="stabilitySituation"]');
                 const exposureOutput = root.querySelector("[data-stability-exposure]");
                 const difficultyOutput = root.querySelector("[data-stability-difficulty]");
+                const anchorCheckboxes = [...root.querySelectorAll('[data-anchor-choice="stabilityAnchor-"]')];
+
+                const enforceAnchorLimit = changed => {
+                    const selected = anchorCheckboxes.filter(input => input.checked);
+                    if (selected.length > activeAnchorLimit && changed) changed.checked = false;
+                    const count = anchorCheckboxes.filter(input => input.checked).length;
+                    for (const input of anchorCheckboxes) input.disabled = count >= activeAnchorLimit && !input.checked;
+                };
 
                 const updateSetupPreview = () => {
                     const useNew = choice?.value === "new";
@@ -2426,7 +2616,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     const setup = resolveStabilitySetup(
                         choice?.value,
                         newTrigger?.value,
-                        newDifficulty?.value
+                        newDifficulty?.value,
+                        situation?.value
                     );
                     if (exposureOutput) exposureOutput.textContent = setup ? String(setup.exposure) : "—";
                     const restReduction = this.actor.getFlag("Beyond", "shortRestDeterminationPending") === true ? 1 : 0;
@@ -2440,6 +2631,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 choice?.addEventListener("change", updateSetupPreview);
                 newTrigger?.addEventListener("input", updateSetupPreview);
                 newDifficulty?.addEventListener("input", updateSetupPreview);
+                situation?.addEventListener("input", updateSetupPreview);
+                anchorCheckboxes.forEach(input => input.addEventListener("change", () => enforceAnchorLimit(input)));
+                enforceAnchorLimit(null);
                 updateSetupPreview();
             }
         });
@@ -2451,99 +2645,58 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
 
         const {trigger, baseDifficulty, exposure} = selectedStabilitySetup;
+        if (selectedStabilitySetup.usedThisScene) {
+            ui.notifications.warn("You can make only one Stability roll for the same trigger in a scene.");
+            return;
+        }
 
         const passed = result.successes >= 1;
         let selectedOutcomes = [];
-        let consequenceDialogSubmitted = false;
+        const alwaysTransgressions = (selectedStabilitySetup.effects ?? [])
+            .filter(effect => effect.type === "transgression" && effect.always === true)
+            .reduce((total, effect) => total + Math.max(0, Math.trunc(Number(effect.amount) || 0)), 0);
+        if (alwaysTransgressions) selectedOutcomes.push({type:"transgression", amount:alwaysTransgressions});
         const consequenceUpdate = {};
 
         if (!passed) {
             const determination = this.actor.system.determination?.determination ?? {};
-            const currentMaximum = Math.min(10, Math.max(0, Math.trunc(Number(determination.max) || 0)));
-            const currentTemporary = Math.min(
-                currentMaximum,
-                Math.max(0, Math.trunc(Number(determination.temp) || 0))
-            );
-            const currentStability = getStabilityValue(this.actor);
-            const consequenceOptions = [
-                {key:"stability", label:"Lose Stability points", amountLabel:"Stability points", maximum:7 - currentStability},
-                {key:"derangement", label:"Derangement (add its item manually)", amountLabel:"Derangement items", maximum:10},
-                {key:"determinationMax", label:"Lose Maximum Determination", amountLabel:"Maximum Determination", maximum:currentMaximum},
-                {key:"determinationTemp", label:"Lose Temporary Determination", amountLabel:"Temporary Determination", maximum:currentTemporary}
-            ];
-            const consequenceRows = consequenceOptions.map(option => {
-                const unavailable = option.maximum <= 0 && option.key !== "derangement";
-                const hasModifier = option.key !== "derangement";
-                return `
-                    <div class="stability-failure-option ${hasModifier ? "" : "no-modifier"}">
-                        <label class="stability-failure-option-label">
-                            <input type="checkbox" name="${option.key}" data-stability-penalty-toggle="${option.key}" ${unavailable ? "disabled" : ""}>
-                            <span>${option.label}${unavailable ? " (unavailable)" : ""}</span>
-                        </label>
-                        ${hasModifier ? `<input type="number" name="${option.key}Amount" min="1" max="${Math.max(1, option.maximum)}" step="1" value="1" aria-label="${option.amountLabel} modifier" data-stability-penalty-amount="${option.key}" ${unavailable ? "disabled" : ""}>` : ""}
-                    </div>
-                `;
-            }).join("");
-            const outcomeData = await foundry.applications.api.DialogV2.input({
-                classes:["beyond-progression-dialog"],
-                window:{title:"Stability Failure"},
-                rejectClose:false,
-                content:`
-                    <div class="stability-failure-setup">
-                        <p>Select any consequences that apply and set each amount.</p>
-                        <div class="stability-failure-options">${consequenceRows}</div>
-                        <p>Stability loss increases the Stability track. Determination losses reduce their respective tracks. Add any Derangement items manually.</p>
-                    </div>
-                `
-            });
-
-            if (outcomeData) {
-                consequenceDialogSubmitted = true;
-                const isChecked = value => value === true || value === "true" || value === "on";
-                const amountFor = (key, maximum) => {
-                    const value = Number(outcomeData[`${key}Amount`]);
-                    const amount = Number.isFinite(value) && Number.isInteger(value) ? value : 1;
-                    return Math.min(maximum, Math.max(1, amount));
-                };
-                const selected = consequenceOptions.filter(option =>
-                    !((option.maximum <= 0) && option.key !== "derangement") && isChecked(outcomeData[option.key])
-                ).map(option => ({
-                    ...option,
-                    amount:option.key === "derangement" ? 0 : amountFor(option.key, option.maximum)
-                }));
-
-                const stabilityPenalty = selected.find(option => option.key === "stability");
-                if (stabilityPenalty) {
-                    const newStability = currentStability + stabilityPenalty.amount;
-                    consequenceUpdate["system.determination.stability.value"] = newStability;
-                    if (currentStability < 7 && newStability >= 7) {
-                        consequenceUpdate["system.determination.stability.collapseApplied"] = false;
-                    }
-                    selectedOutcomes.push({type:"stability", amount:stabilityPenalty.amount});
-                }
-
-                const maximumPenalty = selected.find(option => option.key === "determinationMax");
-                const newMaximum = currentMaximum - (maximumPenalty?.amount ?? 0);
-                if (maximumPenalty) {
-                    consequenceUpdate["system.determination.determination.max"] = newMaximum;
-                    consequenceUpdate["system.determination.determination.temp"] = Math.min(currentTemporary, newMaximum);
-                    selectedOutcomes.push({type:"determinationMax", amount:maximumPenalty.amount});
-                }
-
-                const temporaryAfterMaximumLoss = Math.min(currentTemporary, newMaximum);
-                const temporaryPenalty = selected.find(option => option.key === "determinationTemp");
-                if (temporaryPenalty && temporaryAfterMaximumLoss > 0) {
-                    const amount = Math.min(temporaryPenalty.amount, temporaryAfterMaximumLoss);
-                    consequenceUpdate["system.determination.determination.temp"] = temporaryAfterMaximumLoss - amount;
-                    selectedOutcomes.push({type:"determinationTemp", amount});
-                }
-
-                const derangementPenalty = selected.find(option => option.key === "derangement");
-                if (derangementPenalty) {
-                    selectedOutcomes.push({type:"derangement", amount:0});
-                    ui.notifications.info("Add the appropriate Derangement item manually.");
+            const catastrophic = result.ones > 0;
+            const multiplier = catastrophic ? 2 : 1;
+            let maximum = Math.min(10, Math.max(0, Math.trunc(Number(determination.max) || 0)));
+            let temporary = Math.min(maximum, Math.max(0, Math.trunc(Number(determination.temp) || 0)));
+            let stability = getStabilityValue(this.actor);
+            for (const effect of selectedStabilitySetup.effects ?? [{type:"stability", amount:1}]) {
+                const amount = Math.max(0, Math.trunc(Number(effect.amount) || 0)) * multiplier;
+                if (effect.type === "stability") {
+                    const applied = Math.min(7 - stability, amount);
+                    stability += applied;
+                    if (applied > 0) selectedOutcomes.push({type:"stability", amount:applied});
+                } else if (effect.type === "determinationMax") {
+                    const applied = Math.min(maximum, amount);
+                    maximum -= applied;
+                    temporary = Math.min(temporary, maximum);
+                    selectedOutcomes.push({type:"determinationMax", amount:applied});
+                } else if (effect.type === "determinationTemp") {
+                    const applied = Math.min(temporary, amount);
+                    temporary -= applied;
+                    selectedOutcomes.push({type:"determinationTemp", amount:applied});
                 }
             }
+            consequenceUpdate["system.determination.stability.value"] = stability;
+            consequenceUpdate["system.determination.determination.max"] = maximum;
+            consequenceUpdate["system.determination.determination.temp"] = temporary;
+            if (stability >= 7 && getStabilityValue(this.actor) < 7) {
+                consequenceUpdate["system.determination.stability.collapseApplied"] = false;
+            }
+            if (catastrophic) {
+                selectedOutcomes.push({type:"derangement", amount:1});
+                ui.notifications.info("Catastrophic Failure: the loss was doubled. Add the appropriate Derangement item manually.");
+            }
+        } else if (result.successes >= 2 && getStabilityValue(this.actor) > 0) {
+            const currentStability = getStabilityValue(this.actor);
+            consequenceUpdate["system.determination.stability.value"] = currentStability - 1;
+            if (currentStability >= 7) consequenceUpdate["system.determination.stability.collapseApplied"] = false;
+            selectedOutcomes.push({type:"stabilityRecovery", amount:1});
         }
 
         const nextHistory = foundry.utils.deepClone(
@@ -2556,10 +2709,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             exposure,
             pool:result.pool,
             successes:result.successes,
+            ones:result.ones,
+            catastrophic:!passed && result.ones > 0,
             passed,
-            outcome:selectedOutcomes.length > 1 ? "multiple" : selectedOutcomes[0]?.type ?? (passed ? "none" : consequenceDialogSubmitted ? "none" : "pending"),
+            outcome:selectedOutcomes.length > 1 ? "multiple" : selectedOutcomes[0]?.type ?? "none",
             outcomeAmount:selectedOutcomes.length === 1 ? Number(selectedOutcomes[0].amount) || 0 : 0,
             outcomes:selectedOutcomes,
+            sceneId,
             timestamp:Date.now()
         });
 
@@ -2571,6 +2727,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         try {
             await this.actor.update(update);
+            for (let index = 0; index < alwaysTransgressions; index++) {
+                await this._addTransgressionPoint();
+            }
         } catch (error) {
             console.error("Beyond | Could not save Stability roll history", error);
             ui.notifications.error("Could not save Stability roll history.");
@@ -2677,7 +2836,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         const pathway = this.actor.system.pathway ?? {};
         const currentSequence = Number(pathway.sequence?.number);
-        const digestion = Math.min(100, Math.max(0, Math.trunc(Number(pathway.sequence?.digestion) || 0)));
+        const digestion = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(pathway.sequence?.digestion) || 0)));
         if (!Number.isInteger(currentSequence) || currentSequence <= 0) {
             ui.notifications.warn("This Actor has no lower Sequence to advance to.");
             return;
@@ -2720,7 +2879,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             );
             if (!attributeScores) return;
 
-            const transgressionsGained = Math.floor((100 - digestion) / 10);
+            const transgressionsGained = Math.max(0, Math.floor((100 - digestion) / 10));
             const update = {
                 "system.pathway.pathway.name":pathwayItem.name,
                 "system.pathway.pathway.profile":profile,
@@ -2769,16 +2928,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             let track = trackValue == null ? 0 : Math.max(0, Math.trunc(Number(trackValue) || 0));
             let residuePending = this.actor.system.determination?.transgressions?.residuePending === true;
             let overflow = Math.max(0, Math.trunc(Number(this.actor.system.determination?.transgressions?.overflow) || 0));
-            for (let index = 0; index < transgressionsGained; index++) {
-                if (track >= 10) {
-                    overflow += 1;
-                    continue;
-                }
-                const previous = track;
-                track += 1;
-                if (previous < 2 && track >= 1) residuePending = true;
-            }
             if (transgressionsGained > 0) {
+                const slotsBeforeRupture = Math.max(0, 10 - track);
+                if (track < 2 && track + transgressionsGained >= 1) residuePending = true;
+                overflow += Math.max(0, transgressionsGained - slotsBeforeRupture);
+                track = Math.min(10, track + transgressionsGained);
                 update["system.determination.transgressions.value"] = track;
                 update["system.determination.transgressions.residuePending"] = residuePending;
                 update["system.determination.transgressions.overflow"] = Math.min(999, overflow);
@@ -2795,12 +2949,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             }
 
             const sequenceName = sequenceData.name || `Sequence ${targetSequence}`;
-            const transgressionMessage = transgressionsGained
-                ? ` Gained ${transgressionsGained} Transgression${transgressionsGained === 1 ? "" : "s"}.`
-                : " No Transgressions gained.";
             const powerMessage = grantedPowers.length
                 ? ` Added ${grantedPowers.length} Pathway Power${grantedPowers.length === 1 ? "" : "s"}.`
                 : "";
+            const transgressionMessage = transgressionsGained
+                ? ` Gained ${transgressionsGained} Transgression${transgressionsGained === 1 ? "" : "s"}.`
+                : " No Transgressions gained.";
             const attributeMessage = attributeScoreOptions
                 .filter(option => Number(attributeScores[option.key]) > 0)
                 .map(option => `${option.label} +${attributeScores[option.key]}`)
@@ -2857,6 +3011,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             "system.pathway.pathway.authority":"",
             "system.pathway.actingMethod":"",
             "system.pathway.anchors":"",
+            "system.pathway.anchorEntries":[],
             "system.pathway.sequence.number":null,
             "system.pathway.sequence.name":"",
             "system.pathway.sequence.digestion":0,
@@ -3010,7 +3165,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (!root) return;
         const state = this._effectMakerState ?? EFFECT_MAKER_DEFAULT_STATE;
         const allocation = state.allocation ?? EFFECT_MAKER_DEFAULT_STATE.allocation;
-        const allocated =
+        const allocationCost =
             Math.max(0, Math.trunc(Number(allocation.damage) || 0)) +
             Math.max(0, Math.trunc(Number(allocation.duration) || 0)) +
             Math.max(0, Math.trunc(Number(allocation.targets) || 0)) +
@@ -3018,6 +3173,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             Math.max(0, Math.trunc(Number(allocation.bonusDice) || 0)) +
             (Math.max(0, Math.min(3, Math.trunc(Number(allocation.bonusDifficulty) || 0))) * 2) +
             Math.max(0, Math.trunc(Number(allocation.bonusAutomatic) || 0));
+        const allocated = allocationCost > 0 ? allocationCost + 1 : 0;
         const hasRoll = Number.isInteger(state.successes);
         const activeEffects = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_ACTIVE_FLAG) ?? []);
         const attemptDifficulty = getEffectMakerAttemptDifficulty(state.attempt);
@@ -3036,7 +3192,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const difficulty = Math.max(3, attemptDifficulty + activeEffects.length - reduction);
         const total = hasRoll ? Number(state.successes) : null;
         const castCostRequired = ((allocation.damage > 0 && ["aggravated", "healing"].includes(state.damageType)) || allocation.duration >= 6) && reduction < 1;
-        const conditionOptions = getEffectMakerConditionOptions(allocation.conditions);
+        const sequenceValue = this.actor.system.pathway?.sequence?.number;
+        const currentSequence = sequenceValue === null || sequenceValue === undefined || sequenceValue === ""
+            ? 9
+            : Number(sequenceValue);
+        const conditionOptions = getEffectMakerConditionOptions(allocation.conditions, currentSequence);
         if (conditionOptions.length && !conditionOptions.some(condition => condition.value === state.conditionKey)) {
             state.conditionKey = conditionOptions[0].value;
         }
@@ -3135,8 +3295,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         else value = field.value;
 
         if (key === "attempt" && !EFFECT_MAKER_ATTEMPTS[value]) value = "current";
-        if (key === "conditionKey" && !getEffectMakerConditionOptions(state.allocation.conditions).some(condition => condition.value === value)) {
-            value = getEffectMakerConditionOptions(state.allocation.conditions)[0]?.value ?? "";
+        const sequenceValue = this.actor.system.pathway?.sequence?.number;
+        const currentSequence = sequenceValue === null || sequenceValue === undefined || sequenceValue === ""
+            ? 9
+            : Number(sequenceValue);
+        if (key === "conditionKey" && !getEffectMakerConditionOptions(state.allocation.conditions, currentSequence).some(condition => condition.value === value)) {
+            value = getEffectMakerConditionOptions(state.allocation.conditions, currentSequence)[0]?.value ?? "";
         }
         state[key] = value;
         state.rollError = "";
@@ -3625,6 +3789,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 "system.determination.transgressions.value":nextCount,
                 "system.determination.transgressions.residuePending":nextCount > 0,
                 "system.determination.transgressions.overflow":Math.max(0, overflow - nextCount),
+                "system.determination.transgressions.ruptureMarks":Math.min(999, Math.max(0, Math.trunc(Number(this.actor.system.determination?.transgressions?.ruptureMarks) || 0)) + 1),
                 "system.determination.control.value":nextControl
             });
             ui.notifications.warn(nextControl >= 4
@@ -3642,20 +3807,16 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         event.preventDefault();
 
         const button = event.currentTarget;
-        if (getStabilityValue(this.actor) !== 7 || this.actor.system.determination?.stability?.collapseApplied === true) return;
+        if (!isSanityCollapse(this.actor) || this.actor.system.determination?.stability?.collapseApplied === true) return;
         button.disabled = true;
         this._saveScrollPosition();
 
         try {
-            const control = Math.min(4, Math.max(0, Number(this.actor.system.determination?.control?.value) || 0));
-            const nextControl = Math.min(4, control + 1);
             await this.actor.update({
                 "system.determination.stability.collapseApplied":true,
-                "system.determination.control.value":nextControl
+                "system.determination.determination.temp":0
             });
-            ui.notifications.warn(nextControl >= 4
-                ? "Collapse advanced Loss of Control to its final rung."
-                : "Collapse advanced Loss of Control by one rung.");
+            ui.notifications.warn("Collapse applied. Temporary Determination is unavailable.");
         } catch (error) {
             button.disabled = false;
             console.error("Beyond | Could not apply Collapse", error);
@@ -3675,13 +3836,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             this._saveScrollPosition();
 
             if (track === "digestion") {
-                const displayedDigestion = Number(this.element.querySelector('[data-progression-field="digestion"]')?.value);
-                const current = Math.min(100, Math.max(0, Math.trunc(Number.isFinite(displayedDigestion)
-                    ? displayedDigestion
-                    : Number(this.actor.system.pathway?.sequence?.digestion) || 0)));
-                const next = Math.min(100, Math.max(0, current + delta));
+                const current = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(this.actor.system.pathway?.sequence?.digestion) || 0)));
+                const digestionTarget = getDigestionTarget(this.actor);
+                const next = delta < 0
+                    ? Math.max(0, current + delta)
+                    : Math.min(digestionTarget, current + delta);
                 if (next === current) return;
-                this._updateDigestionDisplay(next);
+                this._updateDigestionDisplay(next, digestionTarget);
                 await this._updateActorWithoutSheetRender({"system.pathway.sequence.digestion":next});
                 return;
             }
@@ -3767,6 +3928,69 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
+    async _onControlSessionCost(event) {
+        event.preventDefault();
+        if (!this.isEditable || Number(this.actor.system.determination?.control?.value) !== 1) return;
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            this._saveScrollPosition();
+            await this._addTransgressionPoint();
+        } catch (error) {
+            button.disabled = false;
+            console.error("Beyond | Could not apply the Instability session cost", error);
+            ui.notifications.error("Could not apply the Instability session cost.");
+        }
+    }
+
+    async _onLoadOverloadExhaustion(event) {
+        event.preventDefault();
+        if (!this.isEditable) return;
+        const overage = getInventoryLoadOverage(this.actor);
+        if (overage < 4 || overage > 6) return;
+        const exhausted = Math.max(0, Math.min(3, Math.trunc(Number(this.actor.system.conditions?.physical?.exhausted) || 0)));
+        if (exhausted >= 3) {
+            ui.notifications.info("Exhaustion is already at its maximum level.");
+            return;
+        }
+        this._saveScrollPosition();
+        await this.actor.update({"system.conditions.physical.exhausted":exhausted + 1});
+        ui.notifications.warn("Overload added 1 Exhaustion. Use this at the end of a combat scene or long march.");
+    }
+
+    async _onImminentRuptureRoll(event) {
+        event.preventDefault();
+        if (!this.isEditable || Number(this.actor.system.determination?.transgressions?.value) !== 9) return;
+        const sceneKey = getNarrativeSceneKey(this.actor);
+        if (this.actor.getFlag("Beyond", "imminentRuptureLastSceneKey") === sceneKey) {
+            ui.notifications.warn("The Imminent Rupture roll has already been made this scene.");
+            return;
+        }
+        this._saveScrollPosition();
+        const effectiveMaximum = getEffectiveDeterminationMax(this.actor);
+        const result = await rollD10Pool({
+            basePool:effectiveMaximum,
+            sheetBonus:0,
+            difficulty:8,
+            label:"Imminent Rupture: Keep Control",
+            baseLabel:"Effective Maximum Determination",
+            bonusLabel:"Anchor Dice",
+            actor:this.actor,
+            maxPool:10,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:false,
+            allowWhenActionBlocked:true,
+            successDescription:"At least one success avoids Rupture for this scene."
+        });
+        if (!result) return;
+        await this.actor.setFlag("Beyond", "imminentRuptureLastSceneKey", sceneKey);
+        if (result.successes < 1) {
+            await this.actor.update({"system.determination.transgressions.value":10});
+            ui.notifications.warn("The roll failed. Rupture is ready to apply; use the Rupture button to resolve its effects.");
+        }
+    }
+
     async _onLossOfControlRoll(label = "Loss of Control Roll") {
         if (!this.isEditable) return;
 
@@ -3776,24 +4000,18 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             return;
         }
 
-        if (rules.mandatoryFailure) {
-            ui.notifications.warn("Effective maximum Determination is below Sequence Points. The parity rule causes an automatic Loss of Control failure with no roll.");
-            await this._advanceLossOfControlRung({automaticFailure:true});
-            return;
-        }
-
         const actingMethod = String(this.actor.system.pathway?.actingMethod ?? "").trim();
-        const anchors = String(this.actor.system.pathway?.anchors ?? "").trim();
+        const anchors = getPathwayAnchorEntries(this.actor);
+        const activeAnchorLimit = getActiveAnchorLimit(this.actor);
         const extraDialogContent = `
             <section class="loss-control-roll-adjustments">
                 <h3>Loss of Control Adjustments</h3>
                 <p>Base difficulty 6. The listed adjustments are applied to this roll.</p>
                 ${actingMethod ? `<p><strong>Acting Method:</strong> ${foundry.utils.escapeHTML(actingMethod)}</p>` : ""}
-                ${anchors ? `<p><strong>Anchors:</strong> ${foundry.utils.escapeHTML(anchors)}</p>` : ""}
+                <fieldset class="loss-control-anchor-choices"><legend>Active Anchors</legend>
+                    ${renderAnchorChoices(anchors, activeAnchorLimit, "lossAnchor-")}
+                </fieldset>
                 <div class="loss-control-roll-adjustment-fields">
-                    <label>Active anchors (−1 difficulty each)
-                        <input type="number" name="activeAnchors" min="0" max="10" step="1" value="0">
-                    </label>
                     <label class="loss-control-roll-check">
                         <input type="checkbox" name="actingMethodMastery">
                         <span>Acting Method mastery recognized by the Narrator (cancels up to 2 Sequence shortfall difficulty)</span>
@@ -3835,21 +4053,34 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 return archetypePenalty + pollutionFailures;
             },
             difficultyReductionResolver:formData => {
-                const activeAnchors = Math.max(0, Math.min(10, Math.trunc(Number(formData.activeAnchors) || 0)));
+                const activeAnchorCount = countSelectedAnchors(formData, anchors, activeAnchorLimit, "lossAnchor-");
                 const masteryReduction = checked(formData.actingMethodMastery)
                     ? Math.min(2, rules.determinationPenalty)
                     : 0;
-                return activeAnchors + masteryReduction;
+                return activeAnchorCount + masteryReduction;
+            },
+            onDialogRender:(event, dialog) => {
+                const anchorCheckboxes = [...dialog.element.querySelectorAll('[data-anchor-choice="lossAnchor-"]')];
+                const enforceLimit = changed => {
+                    const selected = anchorCheckboxes.filter(input => input.checked);
+                    if (selected.length > activeAnchorLimit && changed) changed.checked = false;
+                    const count = anchorCheckboxes.filter(input => input.checked).length;
+                    anchorCheckboxes.forEach(input => input.disabled = count >= activeAnchorLimit && !input.checked);
+                };
+                anchorCheckboxes.forEach(input => input.addEventListener("change", () => enforceLimit(input)));
+                enforceLimit(null);
             },
             successDescription:"One success prevents the Loss of Control track from advancing."
         });
 
-        if (result && result.successes < 1) {
+        if (result?.mandatoryFailure) {
+            await this._advanceLossOfControlRung({automaticFailure:true});
+        } else if (result && result.successes < 1) {
             await this._advanceLossOfControlRung();
         }
     }
 
-    async _advanceLossOfControlRung({automaticFailure = false} = {}) {
+    async _advanceLossOfControlRung({automaticFailure = false, reason = ""} = {}) {
         const current = Math.min(4, Math.max(0, Math.trunc(Number(this.actor.system.determination?.control?.value) || 0)));
         const next = Math.min(4, current + 1);
         if (next === current) {
@@ -3860,9 +4091,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         try {
             this._saveScrollPosition();
             await this.actor.update({"system.determination.control.value":next});
-            ui.notifications.warn(automaticFailure
+            ui.notifications.warn(reason || (automaticFailure
                 ? "The automatic Loss of Control failure advanced the track by one rung."
-                : "The failed Loss of Control roll advanced the track by one rung.");
+                : "The failed Loss of Control roll advanced the track by one rung."));
         } catch (error) {
             console.error("Beyond | Could not advance Loss of Control", error);
             ui.notifications.error("Could not advance the Loss of Control track.");
@@ -3874,21 +4105,25 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         const field = event.currentTarget;
         const fieldName = field.dataset.progressionField;
+        if (fieldName === "digestionMax" && this.actor.system.pathway?.sequence?.digestionMaxLocked !== false) return;
         const paths = {
             actingMethod:"system.pathway.actingMethod",
             anchors:"system.pathway.anchors",
-            digestion:"system.pathway.sequence.digestion"
+            digestion:"system.pathway.sequence.digestion",
+            digestionMax:"system.pathway.sequence.digestionMax"
         };
         const path = paths[fieldName];
         if (!path) return;
 
         let value = field.value;
+        const maximum = fieldName === "digestion"
+            ? getDigestionTarget(this.actor)
+            : Number.MAX_SAFE_INTEGER;
         if (fieldName !== "actingMethod" && fieldName !== "anchors") {
             value = Number(value);
 
-            const maximum = 100;
             const minimum = 0;
-            if (value !== null && (!Number.isInteger(value) || value < minimum || value > maximum)) {
+            if (value !== null && (!Number.isSafeInteger(value) || value < minimum || value > maximum)) {
                 ui.notifications.warn(`${fieldName} must be a whole number from 0 to ${maximum}.`);
                 field.value = String(foundry.utils.getProperty(
                     this.actor,
@@ -3900,16 +4135,97 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         try {
             this._saveScrollPosition();
-            if (fieldName === "digestion") this._updateDigestionDisplay(value);
+            if (fieldName === "digestion") this._updateDigestionDisplay(value, maximum);
             await this._updateActorWithoutSheetRender({[path]:value});
+            if (fieldName === "digestionMax") {
+                this._updateDigestionDisplay(this.actor.system.pathway?.sequence?.digestion, getDigestionTarget(this.actor));
+            }
         } catch (error) {
             if (fieldName === "digestion") {
-                this._updateDigestionDisplay(foundry.utils.getProperty(this.actor, path));
+                this._updateDigestionDisplay(foundry.utils.getProperty(this.actor, path), getDigestionTarget(this.actor));
             } else {
                 field.value = String(foundry.utils.getProperty(this.actor, path) ?? "");
             }
             console.error("Beyond | Could not update progression", error);
             ui.notifications.error("Could not save progression changes.");
+        }
+    }
+
+    _readAnchorEntriesFromSheet() {
+        return Array.from(this.element.querySelectorAll(".progression-anchor-row"))
+            .map((row, index) => ({
+                id:String(row.dataset.anchorId || foundry.utils.randomID()),
+                name:String(row.querySelector("[data-anchor-name]")?.value ?? "").trim(),
+                index
+            }))
+            .map(({index, ...entry}) => entry);
+    }
+
+    _renderAnchorEntries(entries) {
+        const section = this.element.querySelector(".progression-anchor-list")?.closest(".progression-note-field") ??
+            this.element.querySelector("[data-anchor-add]")?.closest(".progression-note-field");
+        if (!section) return;
+        const html = entries.length ? `<div class="progression-anchor-list">${entries.map(entry => `
+            <div class="progression-anchor-row" data-anchor-id="${foundry.utils.escapeHTML(entry.id)}">
+                <input type="text" aria-label="Anchor name" value="${foundry.utils.escapeHTML(entry.name)}" data-anchor-name ${this.isEditable ? "" : "disabled"}>
+                <button type="button" data-anchor-remove="${foundry.utils.escapeHTML(entry.id)}" aria-label="Remove anchor" ${this.isEditable ? "" : "disabled"}>×</button>
+            </div>
+        `).join("")}</div>` : `<small class="progression-anchor-empty">Add the character's named anchors here.</small>`;
+        const current = section.querySelector(".progression-anchor-list, .progression-anchor-empty");
+        if (current) current.outerHTML = html;
+        else section.insertAdjacentHTML("beforeend", html);
+    }
+
+    async _saveAnchorEntries(entries) {
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+        await this._updateActorWithoutSheetRender({"system.pathway.anchorEntries":entries});
+        this._renderAnchorEntries(entries);
+    }
+
+    async _onAnchorAdd(event) {
+        event.preventDefault();
+        const entries = this._readAnchorEntriesFromSheet();
+        entries.push({id:foundry.utils.randomID(), name:""});
+        await this._saveAnchorEntries(entries);
+        const input = this.element.querySelector(`.progression-anchor-row[data-anchor-id="${entries.at(-1).id}"] [data-anchor-name]`);
+        input?.focus();
+    }
+
+    async _onAnchorNameChange(event) {
+        if (!this.isEditable) return;
+        await this._saveAnchorEntries(this._readAnchorEntriesFromSheet());
+    }
+
+    async _onAnchorRemove(event, button = event.currentTarget) {
+        event.preventDefault();
+        const id = String(button.dataset.anchorRemove ?? "");
+        const entries = this._readAnchorEntriesFromSheet().filter(entry => entry.id !== id);
+        await this._saveAnchorEntries(entries);
+    }
+
+    async _onDigestionMaxLockToggle(event) {
+        event.preventDefault();
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const locked = this.actor.system.pathway?.sequence?.digestionMaxLocked !== false;
+        const nextLocked = !locked;
+        this._saveScrollPosition();
+        try {
+            await this._updateActorWithoutSheetRender({
+                "system.pathway.sequence.digestionMaxLocked":nextLocked
+            });
+            const input = this.element.querySelector('[data-progression-field="digestionMax"]');
+            const image = button.querySelector("img");
+            if (input) input.disabled = nextLocked;
+            if (image) image.src = "systems/Beyond/assets/icons/" + (nextLocked ? "lock-closed" : "lock-open") + ".svg";
+            button.setAttribute("aria-label", (nextLocked ? "Unlock" : "Lock") + " maximum Digestion");
+            button.dataset.tooltip = nextLocked
+                ? "Unlock to edit the maximum Digestion target"
+                : "Lock the maximum Digestion target";
+        } catch (error) {
+            console.error("Beyond | Could not change Digestion maximum lock", error);
+            ui.notifications.error("Could not change the Digestion maximum lock.");
         }
     }
 
@@ -3937,11 +4253,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     async _setNewResourceAmount(entry, requested) {
         if (!this.isEditable || !entry) return;
         const itemId = String(entry.dataset.newResourceId ?? "");
-        const power = this.actor.items.get(itemId);
-        if (power?.type !== "BeyonderPower") return;
-
+        const item = this.actor.items.get(itemId);
         const sequence = this.actor.system.pathway?.sequence?.number;
-        const resource = getEffectiveBeyonderPowerVersion(power.system, sequence).newResource;
+        const resource = item?.type === "BeyonderPower"
+            ? getEffectiveBeyonderPowerVersion(item.system, sequence).newResource
+            : item?.type === "Advantage" ? normalizeNewResource(item.system?.newResource) : null;
         if (!String(resource?.name ?? "").trim()) return;
 
         const minimum = Math.max(0, Math.trunc(Number(resource.minimum) || 0));
@@ -4308,6 +4624,24 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
 
         if (result.successes < 1) {
+            try {
+                const damageSummary = await applyDamage(
+                    this.actor,
+                    2,
+                    "bashing",
+                    "Failed Mythical Creature Form activation"
+                );
+                await this.actor.update({"system.conditions.physical.stunned":true});
+                if (damageSummary) {
+                    await ChatMessage.create({
+                        speaker:ChatMessage.getSpeaker({actor:this.actor}),
+                        content:`<div class="beyond-form-activation-failure"><h3>Mythical Form Activation Failed</h3><p>${foundry.utils.escapeHTML(damageSummary)}</p><p>${foundry.utils.escapeHTML(this.actor.name)} is Stunned.</p></div>`
+                    });
+                }
+            } catch (error) {
+                console.error("Beyond | Could not apply failed Mythical Form activation consequences", error);
+                ui.notifications.error("Activation failed and Spirituality was spent, but the failure consequences could not be applied.");
+            }
             ui.notifications.warn(`The activation roll failed. ${investment} Spirituality was spent; the form was not entered.`);
             return;
         }
@@ -4423,7 +4757,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
-    async _addMythicalFormTransgression() {
+    async _addTransgressionPoint() {
         const determination = this.actor.system.determination ?? {};
         const currentRaw = determination.transgressions?.value;
         const current = currentRaw === null || currentRaw === undefined ? 0 : Math.max(0, Math.trunc(Number(currentRaw) || 0));
@@ -4480,7 +4814,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             this._saveScrollPosition();
             const form = getMythicalCreatureForm(this.actor);
             if (form) {
-                await this._addMythicalFormTransgression();
+                await this._addTransgressionPoint();
                 await this.actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
                     ...form,
                     scenesElapsed:Math.max(0, Math.trunc(Number(form.scenesElapsed) || 0)) + 1
@@ -4529,6 +4863,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (action === "scene") {
             if (this.isEditable) {
                 this._saveScrollPosition();
+                const sceneCount = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", "narrativeSceneCount")) || 0));
+                await this.actor.setFlag("Beyond", "narrativeSceneCount", sceneCount + 1);
+                await postEffectDurationSceneReminder(this.actor);
                 const integrityScene = await finishIntegrityScene(this.actor);
                 if (integrityScene.gainsExhaustion) {
                     ui.notifications.info(`Scene ended: wound suppression caused Exhaustion ${integrityScene.exhaustion}.`);
@@ -4545,13 +4882,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 if (recorded && formIsActive) ui.notifications.info("Scene recorded. Mythical Form duration advanced and 1 Transgression added.");
                 else if (recorded) ui.notifications.info("Scene recorded. Mythical Form's physical recovery penalty has ended.");
                 if (recorded && maddened && this.isEditable) {
-                    await this._onStabilityRoll();
+                    if (!isConditionIgnored(this.actor, "mental.maddened")) await this._onStabilityRoll();
                     await this.actor.update({"system.conditions.mental.maddened":false});
                 }
                 return;
             }
             if (maddened && this.isEditable) {
-                await this._onStabilityRoll();
+                if (!isConditionIgnored(this.actor, "mental.maddened")) await this._onStabilityRoll();
                 await this.actor.update({"system.conditions.mental.maddened":false});
                 ui.notifications.info("Maddened ended with the scene.");
                 return;
@@ -4568,7 +4905,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         if (action === "short-rest") {
             const stamina = Math.max(0, Math.trunc(Number(this.actor.system.attributes?.physical?.stamina?.value) || 0));
-            const sick = this.actor.system.conditions?.lastingEffects?.sick === true;
+            const sick = this.actor.system.conditions?.lastingEffects?.sick === true && !isConditionIgnored(this.actor, "lastingEffects.sick");
             const normalHealing = Math.ceil(stamina / 2);
             const healing = sick ? Math.ceil(normalHealing / 2) : normalHealing;
             const damage = this.actor.system.health?.damage ?? {};
@@ -4585,7 +4922,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         if (action === "long-rest") {
             const stamina = Math.max(0, Math.trunc(Number(this.actor.system.attributes?.physical?.stamina?.value) || 0));
-            const sick = this.actor.system.conditions?.lastingEffects?.sick === true;
+            const sick = this.actor.system.conditions?.lastingEffects?.sick === true && !isConditionIgnored(this.actor, "lastingEffects.sick");
             const spiritualityRecovery = getSpiritualityRecovery(this.actor);
             const spiritualityRestHours = spiritualityRecovery.restHours;
             const lethalRecovery = sick ? Math.ceil(stamina / 2) : stamina;
@@ -4636,7 +4973,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     nextStability
                 );
             const currentTemporary = Math.max(0, Math.trunc(Number(this.actor.system.determination?.determination?.temp) || 0));
-            update["system.determination.determination.temp"] = Math.min(availableMaximum, currentTemporary + 1);
+            const controlRung = Math.max(0, Math.trunc(Number(this.actor.system.determination?.control?.value) || 0));
+            if (controlRung < 3) {
+                update["system.determination.determination.temp"] = Math.min(availableMaximum, currentTemporary + 1);
+            }
             await this.actor.update(update);
             await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG);
             await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG);
@@ -4816,23 +5156,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
 
         const sheetPages = [...this.element.querySelectorAll(".sheet-page")];
-        this._savedScrollPositions ??= {};
         sheetPages.forEach(section => {
             section.hidden = section.dataset.page !== activePage;
-            section.onscroll = () => {
-                if (section.dataset.page) {
-                    this._savedScrollPositions[section.dataset.page] = section.scrollTop;
-                }
-            };
         });
         const interludeCatFooter = this.element.querySelector("[data-interlude-cat-footer]");
         if (interludeCatFooter) interludeCatFooter.hidden = activePage !== "interlude";
 
-        const activePageElement = sheetPages.find(section => section.dataset.page === activePage);
-        const savedScrollPosition = this._savedScrollPositions[activePage];
-        if (activePageElement && Number.isFinite(savedScrollPosition)) {
-            activePageElement.scrollTop = savedScrollPosition;
-        }
         preserveSheetViewState(this);
 
         this.element.querySelectorAll("[data-sheet-action]").forEach(button => {
@@ -4955,19 +5284,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     return;
                 }
                 this._saveScrollPosition();
-                this._activePage = page;
-                this.element.querySelectorAll(".field-tab").forEach(tab => {
-                    tab.classList.toggle("active", tab.dataset.page === page);
-                });
-                this.element.querySelectorAll(".sheet-page").forEach(section => {
-                    section.hidden = section.dataset.page !== page;
-                });
-                const interludeCatFooter = this.element.querySelector("[data-interlude-cat-footer]");
-                if (interludeCatFooter) interludeCatFooter.hidden = page !== "interlude";
-                const selectedPage = [...this.element.querySelectorAll(".sheet-page")]
-                    .find(section => section.dataset.page === page);
-                const savedScrollPosition = this._savedScrollPositions?.[page];
-                if (selectedPage && Number.isFinite(savedScrollPosition)) selectedPage.scrollTop = savedScrollPosition;
+                this._showPage(page);
             });
         });
 
@@ -4995,16 +5312,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelectorAll("[data-progression-field]").forEach(field => {
             if (field.dataset.progressionField === "digestion") {
                 field.addEventListener("input", event => {
-                    const digestion = Math.min(100, Math.max(0, Math.trunc(Number(event.currentTarget.value) || 0)));
+                    const digestion = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(event.currentTarget.value) || 0)));
+                    const digestionTarget = getDigestionTarget(this.actor);
                     const section = event.currentTarget.closest(".progression-digestion-field");
                     const image = section?.querySelector("[data-digestion-image]");
                     const value = section?.querySelector("[data-digestion-value]");
                     if (image) {
-                        image.src = getDigestionImagePath(digestion);
-                        image.alt = `Digestion: ${digestion} out of 100`;
+                        image.src = getDigestionImagePath(digestion, digestionTarget);
+                        image.alt = "Digestion: " + digestion + " out of " + digestionTarget;
                     }
-                    if (value) value.textContent = `${digestion} / 100`;
-                    event.currentTarget.style.setProperty("--digestion-fill", `${digestion}%`);
+                    if (value) value.textContent = digestion + " / " + digestionTarget;
+                    event.currentTarget.style.setProperty("--digestion-fill", (digestionTarget ? Math.min(100, digestion / digestionTarget * 100) : 0) + "%");
                 });
             }
             field.addEventListener("change", event => this._onProgressionFieldChange(event));
@@ -5017,8 +5335,24 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             });
         });
 
+        this.element.querySelector("[data-digestion-lock-toggle]")?.addEventListener("click", event => {
+            void this._onDigestionMaxLockToggle(event);
+        });
+
         this.element.querySelector("[data-apply-rupture]")?.addEventListener("click", event => {
             void this._onApplyRupture(event);
+        });
+
+        this.element.querySelector("[data-imminent-rupture-roll]")?.addEventListener("click", event => {
+            void this._onImminentRuptureRoll(event);
+        });
+
+        this.element.querySelector("[data-control-session-cost]")?.addEventListener("click", event => {
+            void this._onControlSessionCost(event);
+        });
+
+        this.element.querySelector("[data-load-overload-exhaustion]")?.addEventListener("click", event => {
+            void this._onLoadOverloadExhaustion(event);
         });
 
         this.element.querySelector("[data-apply-collapse]")?.addEventListener("click", event => {
@@ -5029,8 +5363,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             void this._onAdvancePathway(event);
         });
 
-        this.element.querySelector("[data-remove-pathway]")?.addEventListener("click", event => {
-            void this._onRemovePathway(event);
+        this.element.querySelectorAll("[data-remove-pathway]").forEach(button => {
+            button.addEventListener("click", event => {
+                void this._onRemovePathway(event);
+            });
         });
 
         this.element.querySelector("[data-sequence-roll]")?.addEventListener("click", event => {
@@ -5040,6 +5376,25 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelector("[data-clear-digestion-overflow]")?.addEventListener("contextmenu", event => {
             void this._onClearDigestionOverflow(event);
         });
+
+        if (this._anchorClickHandler) this.element.removeEventListener("click", this._anchorClickHandler, true);
+        this._anchorClickHandler = event => {
+            const addButton = event.target?.closest?.("[data-anchor-add]");
+            const removeButton = event.target?.closest?.("[data-anchor-remove]");
+            if (!addButton && !removeButton) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (addButton) void this._onAnchorAdd(event);
+            else void this._onAnchorRemove(event, removeButton);
+        };
+        this.element.addEventListener("click", this._anchorClickHandler, true);
+
+        if (this._anchorChangeHandler) this.element.removeEventListener("change", this._anchorChangeHandler, true);
+        this._anchorChangeHandler = event => {
+            if (!event.target?.matches?.("[data-anchor-name]")) return;
+            void this._onAnchorNameChange(event);
+        };
+        this.element.addEventListener("change", this._anchorChangeHandler, true);
 
         if (this._controlRungClickHandler) {
             this.element.removeEventListener("click", this._controlRungClickHandler, true);
@@ -5081,7 +5436,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ".attribute-dot input, .ability-dot input, .background-dot input"
         ).forEach(input => {
             input.addEventListener("click", async event => {
-                event.preventDefault();
                 event.stopPropagation();
 
                 const path = event.currentTarget.dataset.path;
@@ -5095,6 +5449,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 this._updateDotLine(path, nextValue);
                 try {
                     await this._updateActorWithoutSheetRender({[path]:nextValue});
+                    // A fast document update can trigger a render with an older sheet context.
+                    // Reapply the clicked value after it completes so the dots stay responsive.
+                    this._updateDotLine(path, nextValue);
                 } catch (error) {
                     const currentValue = Number(foundry.utils.getProperty(this.actor, path)) || 0;
                     this._updateDotLine(path, currentValue);
@@ -5123,6 +5480,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 this._updateDotLine(path, 0);
                 try {
                     await this._updateActorWithoutSheetRender({[path]:0});
+                    this._updateDotLine(path, 0);
                 } catch (error) {
                     this._updateDotLine(path, Number(foundry.utils.getProperty(this.actor, path)) || 0);
                     console.error("Beyond | Could not reset Ability dots", error);
@@ -5150,6 +5508,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 this._updateDotLine(path, 0);
                 try {
                     await this._updateActorWithoutSheetRender({[path]:0});
+                    this._updateDotLine(path, 0);
                 } catch (error) {
                     this._updateDotLine(path, Number(foundry.utils.getProperty(this.actor, path)) || 0);
                     console.error("Beyond | Could not reset Background dots", error);
@@ -5274,24 +5633,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
                 const page = event.currentTarget.dataset.page;
                 this._saveScrollPosition();
-                this._activePage = page;
-
-                this.element.querySelectorAll(".field-tab").forEach(tab => {
-                    tab.classList.toggle("active", tab.dataset.page === page);
-                });
-
-                this.element.querySelectorAll(".sheet-page").forEach(section => {
-                    section.hidden = section.dataset.page !== page;
-                });
-                const interludeCatFooter = this.element.querySelector("[data-interlude-cat-footer]");
-                if (interludeCatFooter) interludeCatFooter.hidden = page !== "interlude";
-
-                const selectedPage = [...this.element.querySelectorAll(".sheet-page")]
-                    .find(section => section.dataset.page === page);
-                const savedScrollPosition = this._savedScrollPositions?.[page];
-                if (selectedPage && Number.isFinite(savedScrollPosition)) {
-                    selectedPage.scrollTop = savedScrollPosition;
-                }
+                this._showPage(page);
             });
         });
 

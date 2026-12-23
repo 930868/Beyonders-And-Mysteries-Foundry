@@ -573,6 +573,13 @@ h3 {
     margin: 0;
 }
 
+.beyonder-sheet .category-point-total {
+    color:#a0896f;
+    font-size:0.82em;
+    font-weight:normal;
+    text-transform:none;
+}
+
 /* Priority Circles */
 
 .beyonder-sheet .category-importance {
@@ -4936,10 +4943,79 @@ h3 {
 
 .progression-digestion-heading {
     display:flex;
-    align-items:baseline;
+    align-items:center;
     justify-content:space-between;
-    gap:10px;
+    gap:6px;
     width:100%;
+}
+
+.progression-digestion-heading > h3 {
+    margin:0;
+}
+
+.progression-digestion-heading > .progression-field-state {
+    white-space:nowrap;
+}
+
+.progression-digestion-max-row {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-wrap:wrap;
+    gap:6px 10px;
+    width:100%;
+}
+
+.progression-digestion-max {
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    margin:0;
+    font-size:13px;
+    white-space:nowrap;
+}
+
+.progression-digestion-max input {
+    width:104px;
+    min-width:104px;
+    min-height:32px;
+    padding:4px 8px;
+    text-align:center;
+    font-size:15px;
+}
+
+.progression-digestion-lock {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    flex:0 0 24px;
+    width:24px;
+    height:24px;
+    padding:2px;
+    border:0;
+    background:transparent;
+    cursor:pointer;
+}
+
+.progression-digestion-lock .lock-icon {
+    width:16px;
+    height:16px;
+}
+
+.progression-digestion-lock:disabled {
+    opacity:.45;
+    cursor:default;
+}
+
+.progression-digestion-max-note {
+    flex-basis:100%;
+    text-align:center;
+    font-size:11px;
+    opacity:.8;
+}
+
+.progression-digestion-current {
+    align-self:center;
 }
 
 .progression-digestion-display {
@@ -5127,6 +5203,104 @@ h3 {
 .progression-field textarea {
     width:100%;
     resize:vertical;
+}
+
+.progression-anchor-header {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+}
+
+.progression-anchor-header h3 {
+    margin:0;
+}
+
+.progression-anchor-add,
+.progression-anchor-row button {
+    flex:0 0 auto;
+    width:28px;
+    height:28px;
+    padding:0;
+    border:1px solid #806c4d;
+    border-radius:2px;
+    background:#1b1a21;
+    color:#c3a067;
+    font-size:18px;
+    line-height:1;
+    cursor:pointer;
+}
+
+.progression-anchor-list {
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+    max-height:180px;
+    overflow-y:auto;
+}
+
+.progression-anchor-row {
+    display:flex;
+    align-items:center;
+    gap:6px;
+}
+
+.progression-anchor-row input {
+    min-width:0;
+    flex:1;
+}
+
+.progression-anchor-empty {
+    padding:5px 0;
+}
+
+.progression-anchor-choices {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:4px 10px;
+    max-height:140px;
+    overflow-y:auto;
+}
+
+.progression-anchor-choices label {
+    display:flex;
+    align-items:center;
+    gap:6px;
+    min-width:0;
+}
+
+.progression-anchor-choices input[type="checkbox"] {
+    flex:0 0 auto;
+    width:auto;
+    margin:0;
+}
+
+.progression-anchor-choices span {
+    overflow-wrap:anywhere;
+}
+
+.mystical-crafting-note {
+    grid-column:1 / -1;
+    padding:10px 12px;
+    border:1px solid #806c4d;
+    background:#25232c;
+    color:#c3a067;
+}
+
+.mystical-crafting-note h3,
+.mystical-crafting-note p {
+    margin:0;
+}
+
+.mystical-crafting-note h3 {
+    margin-bottom:5px;
+    font-family:"BeyondFancy";
+}
+
+.mystical-crafting-note p {
+    color:#ece3d3;
+    font-size:12px;
+    line-height:1.4;
 }
 
 .progression-field input {
@@ -6077,6 +6251,845 @@ h3 {
     color:#c3a067;
 }
 
+/* Antagonist sheet: compact two-page layout using the shared Beyonder controls. */
+.antagonist-sheet {
+    min-width:900px;
+    padding-top:14px;
+}
+
+.antagonist-sheet .identity {
+    display:grid;
+    grid-template-columns:88px minmax(0,1fr);
+    align-items:center;
+    gap:10px;
+    margin-bottom:9px;
+    padding:8px;
+}
+
+.antagonist-sheet .character-portrait {
+    box-sizing:border-box;
+    width:88px;
+    min-width:88px;
+    max-width:88px;
+    height:88px;
+    flex:0 0 88px;
+    aspect-ratio:1 / 1;
+    align-self:center;
+    margin:0;
+    padding:3px;
+}
+
+.antagonist-sheet .identity-content {
+    gap:6px;
+    padding-top:0;
+}
+
+.antagonist-sheet .identity-content h1 {
+    position:relative;
+    top:auto;
+    left:auto;
+    align-self:center;
+    transform:none;
+    max-width:100%;
+    margin:0 auto 1px;
+    padding:0 8px;
+    font-size:21px;
+}
+
+.antagonist-sheet .identity-row {
+    grid-template-columns:1.15fr 1fr .8fr;
+    gap:6px;
+}
+
+.antagonist-sheet .identity-row.antagonist-identity-primary {
+    grid-template-columns:1.15fr .8fr 1.65fr;
+}
+
+.antagonist-sheet .identity-row.antagonist-identity-secondary {
+    grid-template-columns:1.1fr .8fr .65fr auto;
+}
+
+.antagonist-sheet .identity-row.antagonist-identity-third {
+    grid-template-columns:1fr 1.55fr;
+}
+
+.antagonist-sheet .identity-row + .identity-row {
+    margin-top:5px;
+}
+
+.antagonist-sheet .identity-row input,
+.antagonist-sheet .identity-row select,
+.antagonist-sheet .identity-row textarea {
+    min-height:28px;
+    padding:4px 7px;
+}
+
+.antagonist-sheet .antagonist-auto-grant {
+    display:flex;
+    align-items:center;
+    gap:4px;
+    color:#a0896f;
+    font-size:10px;
+    white-space:nowrap;
+}
+
+.antagonist-sheet .antagonist-auto-grant input {
+    width:14px;
+    min-height:14px;
+    accent-color:#d58836;
+}
+
+.antagonist-sheet .fields {
+    margin:0 0 9px;
+}
+
+.antagonist-sheet .field-tab-row {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+}
+
+.antagonist-sheet .field-tab {
+    min-height:31px;
+    padding:5px 10px;
+}
+
+.antagonist-sheet-page {
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    padding:24px 3px 12px;
+}
+
+.antagonist-resources {
+    display:grid;
+    grid-template-columns:minmax(145px,.75fr) minmax(0,1.9fr) minmax(145px,.75fr);
+    align-items:stretch;
+    gap:9px;
+}
+
+.antagonist-resources > .antagonist-integrity-card { grid-column:2; grid-row:1; }
+.antagonist-resources > .antagonist-resource-card:nth-child(2) { grid-column:1; grid-row:1; }
+.antagonist-resources > .antagonist-resource-card:nth-child(3) { grid-column:3; grid-row:1; }
+
+.antagonist-resource-card,
+.antagonist-rolls-section,
+.antagonist-attributes,
+.antagonist-abilities,
+.antagonist-conditions,
+.antagonist-item-list {
+    position:relative;
+    min-width:0;
+    margin:0;
+    padding:11px;
+    border:1px solid #806c4d;
+    border-radius:3px;
+    background:#1b1a21;
+}
+
+.antagonist-resource-card > h2,
+.antagonist-rolls-section > .antagonist-section-heading h2,
+.antagonist-foldout > summary h2,
+.antagonist-conditions > h2,
+.antagonist-item-list > h2 {
+    position:absolute;
+    top:-12px;
+    left:12px;
+    margin:0;
+    padding:0 7px;
+    background:#1b1a21;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:18px;
+}
+
+.antagonist-resource-card:not(.antagonist-integrity-card) {
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    gap:7px;
+    padding-top:23px;
+}
+
+.antagonist-resource-field,
+.antagonist-max-field {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    color:#c3a067;
+    font-size:12px;
+}
+
+.antagonist-resource-field input,
+.antagonist-max-field input {
+    width:58px;
+    min-height:27px;
+    padding:3px 5px;
+    text-align:center;
+}
+
+.antagonist-sheet .antagonist-max-field { width:100%; }
+.antagonist-sheet .antagonist-max-field input { margin-left:auto; }
+
+.antagonist-integrity-card {
+    padding-top:22px;
+}
+
+.antagonist-integrity-card > .integrity-boxes {
+    justify-content:center;
+    margin:8px auto;
+}
+
+.antagonist-integrity-card > .integrity-adjustment-controls {
+    margin-inline:auto;
+}
+
+.antagonist-integrity-card .integrity-boxes button.integrity-box {
+    flex:0 0 25px;
+    height:25px;
+    margin:0;
+    padding:0;
+    border:1px solid #9a8060;
+    border-radius:2px;
+    background:#25232c;
+    cursor:pointer;
+}
+
+.antagonist-integrity-card .integrity-boxes button.integrity-box.bashing { background:#7e99a7; }
+.antagonist-integrity-card .integrity-boxes button.integrity-box.lethal { background:#a43d3d; }
+.antagonist-integrity-card .integrity-boxes button.integrity-box.aggravated { background:#672174; }
+.antagonist-integrity-card .integrity-boxes button.integrity-box:hover { border-color:#e0b56d; filter:brightness(1.15); }
+
+.antagonist-integrity-states {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:none;
+    grid-auto-flow:row;
+    grid-auto-columns:minmax(0,1fr);
+    justify-content:stretch;
+    width:100%;
+    max-width:100%;
+    box-sizing:border-box;
+    gap:3px 10px;
+    margin:3px 0 0;
+}
+
+.antagonist-integrity-states .integrity-condition {
+    display:grid;
+    grid-template-columns:11px 18px minmax(45px,1fr) minmax(45px,.9fr);
+    align-items:center;
+    column-gap:5px;
+    row-gap:2px;
+    min-width:0;
+    width:100%;
+    box-sizing:border-box;
+    padding:2px 3px;
+    font-size:10px;
+}
+
+.antagonist-integrity-states .condition-marker {
+    flex:0 0 11px;
+    width:11px;
+    height:11px;
+}
+
+.antagonist-integrity-states .condition-points,
+.antagonist-integrity-states .condition-name {
+    min-width:0;
+    white-space:nowrap;
+}
+
+.antagonist-integrity-states .condition-penalty {
+    min-width:0;
+    font-size:8px;
+    line-height:1.05;
+    text-align:right;
+    overflow-wrap:anywhere;
+}
+
+.antagonist-integrity-states .antagonist-brink-condition {
+    color:#e4a0a0;
+}
+
+.antagonist-integrity-action {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:7px;
+    margin-top:6px;
+    font-size:10px;
+}
+
+.antagonist-integrity-action button,
+.antagonist-sheet .determination-roll-button,
+.antagonist-sheet .antagonist-entry-card button,
+.antagonist-sheet .antagonist-roll-card button,
+.antagonist-sheet .antagonist-add-button,
+.antagonist-trait-card button {
+    padding:4px 8px;
+    border:1px solid #806c4d;
+    border-radius:2px;
+    background:#24222b;
+    color:#ece3d3;
+    cursor:pointer;
+}
+
+.antagonist-abilities .ability-main {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:9px;
+    margin-top:5px;
+}
+
+.antagonist-abilities .ability-category {
+    min-width:0;
+    padding:5px 7px;
+    border:1px solid #554833;
+    background:#201e26;
+}
+
+.antagonist-abilities .category-header {
+    min-height:20px;
+}
+
+.antagonist-abilities .ability-row {
+    margin:3px 0;
+}
+
+.antagonist-attributes .attribute-name,
+.antagonist-abilities .ability-name {
+    font-size:11px;
+}
+
+.antagonist-abilities .ability-dots {
+    gap:2px;
+}
+
+.antagonist-abilities .ability-dot span {
+    width:10px;
+    height:10px;
+}
+
+.antagonist-abilities .ability-dot {
+    margin:0 1px;
+}
+
+.antagonist-abilities .ability-controls {
+    grid-template-columns:minmax(75px,1fr) auto;
+    gap:5px;
+}
+
+.antagonist-conditions {
+    padding-top:22px;
+}
+
+.antagonist-conditions .integrity-condition-panels {
+    margin-top:0;
+}
+
+.antagonist-conditions-content {
+    display:flex;
+    flex-direction:column;
+    gap:0;
+    width:100%;
+}
+
+.antagonist-conditions .lasting-effects {
+    margin-top:8px;
+    padding:8px 0 0;
+}
+
+.antagonist-conditions .lasting-effects > h3 {
+    margin:0 0 6px;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:15px;
+    text-align:center;
+}
+
+.antagonist-conditions .lasting-effects-grid {
+    grid-template-columns:repeat(5,minmax(0,1fr));
+}
+
+.antagonist-sheet-page > .antagonist-resources { order:0; }
+.antagonist-sheet-page > .antagonist-conditions { order:1; }
+.antagonist-sheet-page > .antagonist-rolls-section { order:2; }
+.antagonist-sheet-page > .antagonist-other-rolls-section {
+    display:block;
+    flex:0 0 auto;
+    order:2;
+}
+.antagonist-sheet-page > .antagonist-attributes { order:3; }
+.antagonist-sheet-page > .antagonist-abilities { order:4; }
+
+.antagonist-foldout > summary {
+    position:relative;
+    min-height:12px;
+    cursor:pointer;
+    list-style:none;
+}
+
+.antagonist-foldout > summary::-webkit-details-marker { display:none; }
+.antagonist-foldout > summary::marker { content:""; }
+.antagonist-foldout > summary h2::after {
+    display:inline-block;
+    margin-left:6px;
+    color:#a0896f;
+    content:"▸";
+    font-family:"BeyondBase";
+    font-size:12px;
+    vertical-align:middle;
+}
+.antagonist-foldout[open] > summary h2::after { content:"▾"; }
+
+.antagonist-attributes:not([open]),
+.antagonist-abilities:not([open]) {
+    min-height:30px;
+}
+
+.antagonist-attributes[open] > summary,
+.antagonist-abilities[open] > summary {
+    margin-bottom:8px;
+}
+
+.antagonist-attribute-groups {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:8px;
+}
+
+.antagonist-attribute-category {
+    min-width:0;
+    padding:6px 8px;
+    border:1px solid #554833;
+    background:#201e26;
+}
+
+.antagonist-attribute-category h3 {
+    display:flex;
+    justify-content:space-between;
+    gap:6px;
+    margin:0 0 5px;
+    color:#c3a067;
+    font-size:14px;
+}
+
+.antagonist-attribute-category h3 span {
+    color:#a0896f;
+    font-family:"BeyondBase";
+    font-size:11px;
+    font-weight:normal;
+}
+
+.antagonist-attribute-values {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:3px 8px;
+}
+
+.antagonist-weapon-properties {
+    min-width:0;
+    margin:8px 0 0;
+    padding:7px;
+    border:1px solid #554833;
+}
+
+.antagonist-weapon-properties > legend {
+    padding:0 5px;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:13px;
+}
+
+.antagonist-weapon-property-grid {
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:5px 8px;
+}
+
+.antagonist-weapon-property-grid > label {
+    display:flex;
+    align-items:center;
+    gap:5px;
+    min-width:0;
+    color:#ece3d3;
+    font-size:10px;
+    line-height:1.15;
+}
+
+.antagonist-weapon-property-grid input[type="checkbox"] {
+    flex:0 0 14px;
+    width:14px;
+    height:14px;
+    margin:0;
+    accent-color:#d58836;
+}
+
+.antagonist-weapon-ammo {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    margin-top:7px;
+    color:#a0896f;
+    font-size:11px;
+}
+
+.antagonist-weapon-ammo button {
+    padding:3px 8px;
+}
+
+.antagonist-weapon-single-use {
+    flex-direction:row !important;
+    align-items:center;
+    gap:6px;
+}
+
+.antagonist-weapon-single-use input[type="checkbox"] {
+    flex:0 0 14px;
+    width:14px;
+    height:14px;
+    margin:0;
+}
+
+.antagonist-weapon-description {
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    margin-top:7px;
+    color:#c3a067;
+    font-size:10px;
+}
+
+.antagonist-weapon-description textarea {
+    width:100%;
+    min-height:42px;
+    padding:4px 6px;
+}
+
+.antagonist-attribute-row {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) 42px;
+    align-items:center;
+    gap:5px;
+    min-width:0;
+}
+
+.antagonist-attribute-row .attribute-name {
+    overflow:hidden;
+    color:#ece3d3;
+    font-size:11px;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+}
+
+.antagonist-attribute-row input {
+    width:42px;
+    min-height:24px;
+    padding:2px 3px;
+    text-align:center;
+}
+
+.antagonist-rolls-section {
+    padding-top:22px;
+}
+
+.antagonist-section-heading {
+    display:flex;
+    justify-content:flex-end;
+    min-height:23px;
+}
+
+.antagonist-sheet .antagonist-add-button {
+    position:absolute;
+    top:5px;
+    right:7px;
+    width:27px;
+    height:27px;
+    padding:0;
+    color:#c3a067;
+    font-size:20px;
+}
+
+.antagonist-defense-rolls,
+.antagonist-entry-list {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:7px;
+}
+
+.antagonist-roll-card,
+.antagonist-entry-card {
+    min-width:0;
+    padding:7px;
+    border:1px solid #554833;
+    background:#201e26;
+}
+
+.antagonist-roll-card:not(.antagonist-roll-foldout) {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:7px;
+}
+
+.antagonist-roll-card:not(.antagonist-roll-foldout) > div {
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+}
+
+.antagonist-roll-foldout {
+    display:block;
+    margin:0;
+}
+
+.antagonist-roll-foldout > summary {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:7px;
+    min-width:0;
+    cursor:pointer;
+    list-style:none;
+}
+
+.antagonist-roll-foldout > summary::-webkit-details-marker { display:none; }
+.antagonist-roll-foldout > summary::marker { content:""; }
+.antagonist-roll-foldout > summary::after {
+    flex:0 0 auto;
+    color:#a0896f;
+    content:"▾";
+    font-size:11px;
+}
+.antagonist-roll-foldout:not([open]) > summary::after { content:"▸"; }
+
+.antagonist-roll-card > summary > .antagonist-roll-summary-label {
+    display:flex;
+    flex:1 1 auto;
+    flex-direction:column;
+    gap:2px;
+}
+
+.antagonist-entry-card > summary > input {
+    flex:1 1 auto;
+    min-width:70px;
+    min-height:27px;
+}
+
+.antagonist-entry-card > summary button {
+    flex:0 0 auto;
+    font-size:11px;
+}
+
+.antagonist-roll-foldout > summary > button[data-antagonist-roll] {
+    flex:0 0 auto;
+    width:auto;
+    min-width:0;
+    min-height:27px;
+}
+
+.antagonist-roll-card strong { color:#c3a067; }
+.antagonist-roll-card span { color:#a0896f; font-size:11px; }
+
+.antagonist-block-defense-dice {
+    display:grid;
+    grid-template-columns:minmax(80px,110px) minmax(0,1fr);
+    align-items:end;
+    gap:8px;
+    margin-top:7px;
+    padding-top:7px;
+    border-top:1px solid #554833;
+}
+
+.antagonist-block-defense-dice label {
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+    color:#c3a067;
+    font-size:10px;
+}
+
+.antagonist-block-defense-dice input {
+    width:100%;
+    min-height:26px;
+    padding:3px 5px;
+    text-align:center;
+}
+
+.antagonist-block-defense-dice small {
+    color:#a0896f;
+    font-size:10px;
+}
+
+.antagonist-roll-action-collapsed {
+    display:none;
+}
+
+.antagonist-roll-foldout:not([open]) .antagonist-roll-action-open {
+    display:none;
+}
+
+.antagonist-roll-foldout:not([open]) .antagonist-roll-action-collapsed {
+    display:inline;
+}
+
+.antagonist-sheet button.remove,
+.antagonist-trait-card footer button.remove {
+    color:#d58d83;
+}
+
+.antagonist-entry-fields {
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(115px,1fr));
+    gap:6px;
+    margin-top:7px;
+}
+
+.antagonist-entry-fields label {
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+    color:#c3a067;
+    font-size:10px;
+}
+
+.antagonist-entry-fields input,
+.antagonist-entry-fields select {
+    width:100%;
+    min-height:26px;
+    padding:3px 5px;
+}
+
+.antagonist-powers-page {
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    padding:2px 3px 12px;
+}
+
+.antagonist-powers-page-actions {
+    display:flex;
+    justify-content:flex-end;
+}
+
+.antagonist-powers-page .effect-maker {
+    padding:0;
+}
+
+.antagonist-powers-page .effect-maker-content {
+    gap:8px;
+    padding:9px;
+}
+
+.antagonist-powers-page .effect-maker-allocations {
+    gap:7px;
+}
+
+.antagonist-item-list {
+    padding-top:24px;
+}
+
+.antagonist-item-list > .beyonder-power-cards {
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:7px;
+}
+
+.antagonist-item-list .beyonder-power-card {
+    gap:7px;
+    padding:8px;
+}
+
+.antagonist-item-list .beyonder-power-card h3 {
+    font-size:17px;
+}
+
+.antagonist-item-list .beyonder-power-card-summary {
+    gap:5px;
+}
+
+.antagonist-item-list .beyonder-power-card-summary-actions button {
+    padding:3px 7px;
+    font-size:10px;
+}
+
+.antagonist-item-list .beyonder-power-card-description {
+    font-size:11px;
+}
+
+.antagonist-trait-columns {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:10px;
+}
+
+.antagonist-trait-columns > section {
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    min-width:0;
+}
+
+.antagonist-trait-columns > section > h3 {
+    margin:0;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:15px;
+}
+
+.antagonist-trait-card {
+    padding:7px;
+    border:1px solid #554833;
+    background:#201e26;
+}
+
+.antagonist-trait-card > summary {
+    display:flex;
+    justify-content:space-between;
+    gap:6px;
+    color:#c3a067;
+    cursor:pointer;
+}
+
+.antagonist-trait-card > summary span {
+    color:#a0896f;
+    font-size:11px;
+}
+
+.antagonist-trait-card p {
+    margin:5px 0;
+    font-size:11px;
+}
+
+.antagonist-modifier-chip {
+    display:inline-block;
+    margin:2px;
+    padding:3px 5px;
+    border:1px solid #806c4d;
+    color:#c3a067;
+    font-size:10px;
+}
+
+.antagonist-trait-card footer {
+    display:flex;
+    gap:5px;
+    margin-top:6px;
+}
+
+.antagonist-sheet .empty {
+    color:#a0896f;
+    font-size:11px;
+}
+
+@media (max-width:900px) {
+    .antagonist-resources { grid-template-columns:minmax(120px,.75fr) minmax(0,1.5fr) minmax(120px,.75fr); }
+    .antagonist-resources > .antagonist-integrity-card { grid-column:2; }
+    .antagonist-resources > .antagonist-resource-card:nth-child(2) { grid-column:1; }
+    .antagonist-resources > .antagonist-resource-card:nth-child(3) { grid-column:3; }
+    .antagonist-attribute-groups,
+    .antagonist-abilities .ability-main { grid-template-columns:1fr 1fr; }
+    .antagonist-weapon-property-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .antagonist-item-list > .beyonder-power-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+
 
 /* ============================================
    34. POWER OPTIONS IN THE ROLL DIALOG
@@ -6445,11 +7458,16 @@ h3 {
     display:flex;
     flex-direction:column;
     min-width:175px;
+    max-height:240px;
+    overflow-y:auto;
+    overscroll-behavior:contain;
     padding:4px;
     border:1px solid #806c4d;
     border-radius:2px;
     background:#1b1a21;
     box-shadow:0 4px 12px #0009;
+    scrollbar-color:#806c4d #1b1a21;
+    scrollbar-width:thin;
 }
 
 .beyonder-power-editor .modifier-add-menu-options button {
@@ -6863,6 +7881,7 @@ h3 {
 
 .beyonder-power-editor .new-resource-tied-fields > .integrity-recovery-levels,
 .beyonder-power-editor .new-resource-tied-fields > .damage-immunity-types,
+.beyonder-power-editor .new-resource-tied-fields > .ignore-condition-list,
 .beyonder-power-editor .new-resource-tied-fields > .attack-modifier-tracks {
     grid-column:1 / -1;
 }
@@ -6880,6 +7899,17 @@ h3 {
     grid-template-columns:repeat(2, minmax(0, 1fr));
     gap:8px;
     min-width:0;
+}
+
+.beyonder-power-editor .damage-penalty-reduction-fields {
+    display: grid;
+    grid-template-columns: minmax(100px, 0.6fr) minmax(150px, 0.8fr) minmax(200px, 1.6fr);
+    gap: 0.5rem;
+    align-items: end;
+}
+
+.beyonder-power-editor .damage-penalty-reduction-fields > label {
+    min-width: 0;
 }
 
 .beyonder-power-editor .attack-modifier-track {
@@ -6925,6 +7955,26 @@ h3 {
 
 .beyonder-power-editor .attack-modifier-track .beyonder-power-modifier-description {
     grid-column:1 / -1;
+}
+
+.beyonder-power-editor .unspecified-roll-additional-rule {
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    margin-top:8px;
+    padding:8px;
+    border:1px solid #554833;
+    background:#1b1a21;
+}
+
+.beyonder-power-editor .unspecified-roll-additional-rule > header {
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:8px;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:12px;
 }
 
 .beyonder-power-editor .new-resource-tied-editor {
@@ -7115,6 +8165,101 @@ h3 {
     color:#80776b;
     font-family:"BeyondBase";
     font-size:11px;
+}
+
+.beyonder-power-editor .ignore-condition-settings > p {
+    margin:6px 0 10px;
+    color:#a0896f;
+    font-family:"BeyondBase";
+    font-size:12px;
+}
+
+.beyonder-power-editor .on-the-brink-settings > p {
+    margin:6px 0 10px;
+    color:#a0896f;
+    font-family:"BeyondBase";
+    font-size:12px;
+}
+
+.beyonder-power-editor .on-the-brink-fields {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:8px;
+    min-width:0;
+}
+
+.beyonder-power-editor .on-the-brink-fields > label {
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    min-width:0;
+    color:#c3a067;
+    font-family:"BeyondBase";
+    font-size:11px;
+}
+
+.beyonder-power-editor .on-the-brink-fields input {
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    margin:0;
+}
+
+.beyonder-power-editor .ignore-condition-list {
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    min-width:0;
+    margin:6px 0;
+}
+
+.beyonder-power-editor .ignore-condition-row {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(90px,130px) auto;
+    align-items:end;
+    gap:8px;
+    min-width:0;
+    padding:6px 8px;
+    border:1px solid #554833;
+    border-radius:2px;
+    background:#1b1a21;
+    color:#c3a067;
+    font-family:"BeyondBase";
+    font-size:12px;
+}
+
+.beyonder-power-editor .ignore-condition-row > strong {
+    align-self:center;
+}
+
+.beyonder-power-editor .ignore-condition-row > label {
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+    min-width:0;
+    color:#a0896f;
+    font-size:10px;
+}
+
+.beyonder-power-editor .ignore-condition-row input {
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    margin:0;
+    font-size:12px;
+}
+
+.beyonder-power-editor .ignore-condition-row .damage-immunity-remove {
+    align-self:end;
+}
+
+@media (max-width:560px) {
+    .beyonder-power-editor .ignore-condition-row {
+        grid-template-columns:minmax(0,1fr) auto;
+    }
+    .beyonder-power-editor .ignore-condition-row > label {
+        grid-column:1;
+    }
 }
 
 @media (max-width:760px) {
@@ -7530,84 +8675,6 @@ h3 {
     color:#c3a067;
     font-family:"BeyondFancy";
     font-size:17px;
-}
-
-/* Keep the custom checkbox markup consistent for abilities and attributes. */
-.beyonder-power-editor .beyonder-power-ability-check {
-    position:relative;
-    display:grid;
-    grid-template-columns:15px minmax(0,1fr);
-    align-items:center;
-    gap:7px;
-    min-width:0;
-    margin:0;
-}
-
-.beyonder-power-editor .beyonder-power-ability-check input[type="checkbox"] {
-    position:absolute !important;
-    top:0 !important;
-    left:0 !important;
-    z-index:2;
-    display:block !important;
-    box-sizing:border-box !important;
-    width:15px !important;
-    height:15px !important;
-    min-width:15px !important;
-    min-height:15px !important;
-    margin:0 !important;
-    padding:0 !important;
-    opacity:0 !important;
-    appearance:none !important;
-    -webkit-appearance:none !important;
-    background:transparent !important;
-    background-image:none !important;
-    border:none !important;
-    box-shadow:none !important;
-    cursor:pointer;
-}
-
-.beyonder-power-editor .beyonder-power-ability-checkbox {
-    position:relative;
-    display:block;
-    box-sizing:border-box;
-    width:15px;
-    height:15px;
-    min-width:15px;
-    border:1px solid #806c4d;
-    border-radius:2px;
-    background:#1b1a21;
-    pointer-events:none;
-}
-
-.beyonder-power-editor input[type="checkbox"]:checked + .beyonder-power-ability-checkbox::after {
-    content:"";
-    position:absolute;
-    top:1px;
-    left:4px;
-    width:4px;
-    height:8px;
-    box-sizing:content-box;
-    border:solid #c3a067;
-    border-width:0 2px 2px 0;
-    transform:rotate(45deg);
-}
-
-.beyonder-power-editor input[type="checkbox"]:checked + .beyonder-power-ability-checkbox {
-    border-color:#c3a067;
-    background:#1b1a21;
-}
-
-.beyonder-power-editor .beyonder-power-ability-check:hover .beyonder-power-ability-checkbox {
-    border-color:#c3a067;
-}
-
-.beyonder-power-editor input[type="checkbox"]:focus-visible + .beyonder-power-ability-checkbox {
-    outline:2px solid #c3a067;
-    outline-offset:2px;
-}
-
-.beyonder-power-editor input[type="checkbox"]:disabled + .beyonder-power-ability-checkbox {
-    opacity:0.5;
 }
 
 .beyonder-power-editor .beyonder-power-ability-name {
@@ -8799,6 +9866,7 @@ h3 {
 }
 
 .beyonder-sheet .crafting-section {
+    grid-column:1 / -1;
     margin:20px 0;
 }
 
@@ -9306,4 +10374,66 @@ h3 {
 
 .chat-message .beyond-round-spirituality li strong {
     color:#ece3d3;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-content > p {
+    margin:0 0 8px;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-select {
+    display:grid;
+    gap:4px;
+    margin:10px 0;
+    color:#c3a067;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-select select {
+    width:100%;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-list {
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    max-height:240px;
+    overflow-y:auto;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-card {
+    display:grid;
+    grid-template-columns:42px minmax(0, 1fr);
+    align-items:start;
+    gap:8px;
+    padding:7px;
+    border:1px solid #806342;
+    background:#211f25;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-card > img {
+    width:42px;
+    height:42px;
+    object-fit:cover;
+    border:1px solid #806342;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-body {
+    min-width:0;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-body > header {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:5px 8px;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-body > header span,
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-body > small {
+    color:#c3a067;
+    font-size:11px;
+}
+
+.beyond-sanity-penalty-dialog .beyond-sanity-penalty-source-body > p {
+    margin:3px 0 0;
+    white-space:pre-wrap;
 }

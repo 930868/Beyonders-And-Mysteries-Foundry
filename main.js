@@ -1,6 +1,7 @@
 import {BeyonderData} from "./modules/actor/beyonder.js";
 import {AntagonistData} from "./modules/actor/antagonist.js";
 import {BeyonderSheet} from "./modules/actor/beyonderSheet.js";
+import {AntagonistSheet} from "./modules/actor/antagonistSheet.js";
 import {PathwayItemData} from "./modules/models/pathwayItem.js";
 import {PathwayItemSheet} from "./modules/item/pathwayItemSheet.js";
 import {BeyonderPowerData, getPathwaySymbolIcon} from "./modules/models/beyonderPower.js";
@@ -156,6 +157,15 @@ Hooks.once("init", () => {
         }
     );
     foundry.applications.apps.DocumentSheetConfig.registerSheet(
+        foundry.documents.Actor,
+        game.system.id,
+        AntagonistSheet,
+        {
+            types:["Antagonist"],
+            makeDefault:true
+        }
+    );
+    foundry.applications.apps.DocumentSheetConfig.registerSheet(
         foundry.documents.Item,
         game.system.id,
         PathwayItemSheet,
@@ -196,6 +206,7 @@ Hooks.once("init", () => {
     );
 
     console.log("Beyond | BeyonderSheet registered", BeyonderSheet);
+    console.log("Beyond | AntagonistSheet registered", AntagonistSheet);
     console.log("Beyond | BeyonderPowerSheet registered", BeyonderPowerSheet);
     console.log("Beyond | AdvantageSheet registered", AdvantageSheet);
 });

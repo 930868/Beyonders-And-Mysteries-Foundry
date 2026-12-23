@@ -62,6 +62,7 @@ export class WeaponData extends foundry.abstract.TypeDataModel {
             damageType:new fields.StringField({required:true, initial:"bashing", choices:INVENTORY_DAMAGE_TYPES}),
             shots:new fields.NumberField({required:true, integer:true, min:1, max:100, initial:1}),
             shotsRemaining:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:1}),
+            jammed:new fields.BooleanField({required:true, initial:false}),
             reloadTurns:new fields.NumberField({required:true, integer:true, min:1, max:100, initial:1}),
             reloadActionType:new fields.StringField({required:true, initial:"main", choices:{main:"Main", move:"Move"}}),
             reloadActions:new fields.NumberField({required:true, integer:true, min:1, max:100, initial:1}),

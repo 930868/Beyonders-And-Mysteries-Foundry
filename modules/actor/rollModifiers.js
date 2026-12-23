@@ -2,23 +2,28 @@ import {
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
     getBeyonderPowerAbilityModifiers,
     getBeyonderPowerAttributeModifiers,
-    getEffectiveBeyonderPowerVersion
+    getEffectiveBeyonderPowerVersion,
+    normalizeRollModifierSettings,
+    normalizeOnTheBrinkModifier
 } from "../models/beyonderPower.js";
 import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
 import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
 
 /** Collect the optional Power, Advantage and Disadvantage modifiers for a roll. */
-export function getActorRollModifiers(actor, abilityKey = null, attributeKey = null, rollType = null) {
+export function getActorRollModifiers(actor, abilityKey = null, attributeKey = null, rollType = null, rollCategory = null) {
     const sequence = actor?.system?.pathway?.sequence?.number;
     const powers = Array.from(actor?.items ?? [])
         .filter(item => item.type === "BeyonderPower")
         .map(item => {
-            const ability = getBeyonderPowerAbilityModifiers(item.system, sequence)
-                .find(modifier => modifier.key === abilityKey);
-            const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, sequence)
-                .filter(modifier => modifier.key === attributeKey);
             const version = getEffectiveBeyonderPowerVersion(item.system, sequence);
+            const ability = getBeyonderPowerAbilityModifiers(item.system, sequence, version)
+                .find(modifier => modifier.key === abilityKey);
+            const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, sequence, version)
+                .filter(modifier => modifier.key === attributeKey);
             const attackSetting = rollType ? version.attackModifiers?.[rollType] : null;
+            const targetedRoll = rollCategory
+                ? normalizeRollModifierSettings(version[`${rollCategory}RollModifier`])
+                : null;
             return {
                 id:item.id,
                 name:item.name,
@@ -34,33 +39,44 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 attackAutomaticSuccesses:attackSetting?.automaticSuccesses ?? 0,
                 attackActiveByDefault:attackSetting?.activeByDefault === true,
                 attackDescription:attackSetting?.description ?? "",
+                unspecifiedRoll:version.unspecifiedRoll,
+                targetedRoll,
+                damagePenaltyReduction:version.damagePenaltyReduction?.amount ?? 0,
+                damagePenaltyReductionActiveByDefault:version.damagePenaltyReduction?.activeByDefault === true,
+                damagePenaltyReductionDescription:version.damagePenaltyReduction?.description ?? "",
                 integrityRecovery:version.integrityRecovery
             };
         })
         .filter(item => item.abilityModifier || item.abilityDifficultyReduction || item.abilityAutomaticSuccesses ||
             item.attributeModifiers.some(modifier => modifier.modifier || modifier.difficultyReduction || modifier.automaticSuccesses || modifier.doubleDice) ||
-            item.attackModifier || item.attackDifficultyReduction || item.attackAutomaticSuccesses);
+            item.attackModifier || item.attackDifficultyReduction || item.attackAutomaticSuccesses ||
+            item.unspecifiedRoll?.modifier || item.unspecifiedRoll?.difficultyReduction || item.unspecifiedRoll?.automaticSuccesses ||
+            item.unspecifiedRoll?.additionalRules?.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses) ||
+            item.targetedRoll?.modifier || item.targetedRoll?.difficultyReduction || item.targetedRoll?.automaticSuccesses ||
+            item.damagePenaltyReduction);
 
-    powers.push(...getApplicableAdvantageRollModifiers(actor?.items, {abilityKey, attributeKey, rollType}));
+    powers.push(...getApplicableAdvantageRollModifiers(actor?.items, {abilityKey, attributeKey, rollType, rollCategory}));
     return powers;
 }
 
 /** Return resource-gated roll modifiers whose resource is currently above its threshold. */
-export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attributeKey = null, rollContext = null) {
+export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attributeKey = null, rollContext = null, rollCategory = null) {
     const rollType = rollContext === "meleeAttack" || rollContext === "rangedAttack"
         ? "attack"
         : rollContext === "weaponDamage" ? "damage" : null;
-    if (!abilityKey && !attributeKey && !rollType) return [];
     const modifiers = [];
 
     for (const {item, resource, tied, index} of getActiveNewResourceTiedModifiers(actor)) {
         const id = String(item.id) + ":new-resource-tied:" + index;
         const name = item.name + " · " + resource.name + " · Tied " + (index + 1);
         const appliesWhen = tied.description || (resource.name + " is above " + tied.threshold + ".");
+        const normalizedAttributeKey = String(attributeKey ?? "").split(".").at(-1);
         const modifier = {
             id,
             name,
-            sourceCategory:"power",
+            sourceCategory:item.type === "Advantage"
+                ? (item.system?.polarity === "disadvantage" ? "disadvantage" : "advantage")
+                : "power",
             abilityModifier:0,
             abilityDifficultyReduction:0,
             abilityAutomaticSuccesses:0,
@@ -71,21 +87,28 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             attackDifficultyReduction:0,
             attackAutomaticSuccesses:0,
             attackActiveByDefault:false,
-            attackDescription:""
+            attackDescription:"",
+            unspecifiedRoll:null,
+            targetedRoll:null,
+            damagePenaltyReduction:0,
+            damagePenaltyReductionActiveByDefault:false,
+            damagePenaltyReductionDescription:"",
+            modifierActiveByDefault:false
         };
 
-        if (tied.modifierType === "abilities" && abilityKey === tied.abilityKey) {
+        if (tied.modifierType === "abilities" && abilityKey && (tied.abilityKey === "all" || abilityKey === tied.abilityKey)) {
             modifier.abilityModifier = tied.modifier;
             modifier.abilityDifficultyReduction = tied.difficultyReduction;
             modifier.abilityAutomaticSuccesses = tied.automaticSuccesses;
             modifier.abilityActiveByDefault = true;
             modifier.abilityDescription = appliesWhen;
-        } else if (tied.modifierType === "attributes" && (!attributeKey || attributeKey === tied.attributeKey)) {
-            const attribute = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === tied.attributeKey);
+        } else if (tied.modifierType === "attributes" && attributeKey && (tied.attributeKey === "all" || attributeKey === tied.attributeKey)) {
+            const appliedAttributeKey = tied.attributeKey === "all" ? attributeKey : tied.attributeKey;
+            const attribute = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === appliedAttributeKey);
             modifier.attributeModifiers.push({
-                key:tied.attributeKey,
+                key:appliedAttributeKey,
                 category:attribute?.category ?? "",
-                label:attribute?.label ?? tied.attributeKey,
+                label:attribute?.label ?? appliedAttributeKey,
                 activeByDefault:true,
                 modifier:tied.modifier,
                 difficultyReduction:tied.difficultyReduction,
@@ -104,14 +127,139 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.attackAutomaticSuccesses = Number(setting?.automaticSuccesses) || 0;
             modifier.attackActiveByDefault = true;
             modifier.attackDescription = String(setting?.description || appliesWhen);
+        } else if (tied.modifierType === "unspecifiedRoll") {
+            modifier.unspecifiedRoll = tied.unspecifiedRoll;
+            modifier.modifierActiveByDefault = tied.unspecifiedRoll?.activeByDefault === true;
+        } else if (rollCategory && tied.modifierType === `${rollCategory}Roll`) {
+            modifier.targetedRoll = normalizeRollModifierSettings(tied[`${rollCategory}RollModifier`]);
+        } else if (tied.modifierType === "reduceDamagePenalty" && (!attributeKey ||
+            BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === normalizedAttributeKey && option.category === "physical"))) {
+            modifier.damagePenaltyReduction = Math.max(0, Math.min(5, Math.trunc(Number(tied.damagePenaltyReduction?.amount) || 0)));
+            modifier.damagePenaltyReductionActiveByDefault = true;
+            modifier.damagePenaltyReductionDescription = tied.damagePenaltyReduction?.description || appliesWhen;
+        } else if (tied.modifierType === "onTheBrink" && rollContext === "onTheBrink") {
+            modifier.onTheBrinkModifier = normalizeOnTheBrinkModifier(tied.onTheBrinkModifier);
+            modifier.modifierActiveByDefault = true;
         }
 
         if (modifier.abilityModifier || modifier.abilityDifficultyReduction || modifier.abilityAutomaticSuccesses ||
             modifier.attributeModifiers.some(entry => entry.modifier || entry.difficultyReduction || entry.automaticSuccesses || entry.doubleDice) ||
             modifier.attackModifier || modifier.attackDifficultyReduction || modifier.attackAutomaticSuccesses ||
-            modifier.integrityRecovery?.enabled) {
+            modifier.integrityRecovery?.enabled || modifier.damagePenaltyReduction ||
+            modifier.unspecifiedRoll?.modifier || modifier.unspecifiedRoll?.difficultyReduction || modifier.unspecifiedRoll?.automaticSuccesses ||
+            modifier.unspecifiedRoll?.additionalRules?.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses) ||
+            modifier.targetedRoll?.modifier || modifier.targetedRoll?.difficultyReduction || modifier.targetedRoll?.automaticSuccesses ||
+            modifier.onTheBrinkModifier?.extraDice || modifier.onTheBrinkModifier?.difficultyReduction ||
+            modifier.onTheBrinkModifier?.automaticSuccesses) {
             modifiers.push(modifier);
         }
+    }
+    return modifiers;
+}
+
+/** Return owned sources that can raise Effective Determination by reducing its Stability penalty. */
+export function getSanityPenaltyModifierSources(actor) {
+    if (!actor) return [];
+    const sources = [];
+    const sequence = actor.system?.pathway?.sequence?.number;
+    for (const item of Array.from(actor.items ?? [])) {
+        let enabled = false;
+        let sourceType = "Power";
+        let reduction = null;
+        if (item.type === "BeyonderPower") {
+            const version = getEffectiveBeyonderPowerVersion(item.system, sequence);
+            enabled = version.reduceSanityPenalty === true;
+            reduction = version.sanityPenaltyReduction;
+        } else if (item.type === "Advantage") {
+            enabled = Array.isArray(item.system?.modifierTypes) &&
+                item.system.modifierTypes.includes("reduceSanityPenalty");
+            reduction = item.system?.sanityPenaltyReduction;
+            sourceType = item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage";
+        }
+        if (!enabled) continue;
+        const id = String(item.id);
+        sources.push({
+            id,
+            item,
+            name:String(item.name ?? sourceType),
+            sourceType,
+            image:String(item.img ?? ""),
+            description:String(item.system?.description ?? "").trim(),
+            amount:Math.max(1, Math.min(10, Math.trunc(Number(reduction?.amount) || 2)))
+        });
+    }
+
+    for (const {item, resource, tied, index} of getActiveNewResourceTiedModifiers(actor)) {
+        if (tied.modifierType !== "reduceSanityPenalty") continue;
+        const id = String(item.id) + ":new-resource-tied:" + index;
+        sources.push({
+            id,
+            item,
+            name:String(item.name ?? "Power"),
+            sourceType:item.type === "Advantage"
+                ? (item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage")
+                : "Power",
+            image:String(item.img ?? ""),
+            description:String(item.system?.description ?? "").trim(),
+            resourceName:String(resource.name ?? ""),
+            threshold:Number(tied.threshold) || 0,
+            amount:Math.max(1, Math.min(10, Math.trunc(Number(tied.sanityPenaltyReduction?.amount) || 2)))
+        });
+    }
+    return sources;
+}
+
+/** Return the Digestion maximum after applying owned and active resource-tied reducers. */
+export function getDigestionTarget(actor) {
+    const rawMaximum = actor?.system?.pathway?.sequence?.digestionMax;
+    const baseMaximum = Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(
+        rawMaximum === undefined || rawMaximum === null || rawMaximum === ""
+            ? 100
+            : Number(rawMaximum) || 0
+    )));
+    const sequence = actor?.system?.pathway?.sequence?.number;
+    let reduction = 0;
+    for (const item of Array.from(actor?.items ?? [])) {
+        if (item.type === "BeyonderPower") {
+            reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(
+                Number(getEffectiveBeyonderPowerVersion(item.system, sequence).digestionTargetReduction) || 0
+            )));
+        } else if (item.type === "Advantage" &&
+            (item.system?.modifierTypes?.includes("reduceDigestionTarget") ||
+                item.system?.digestionTargetReductionConfigured === true)) {
+            reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(item.system?.digestionTargetReduction) || 0)));
+        }
+    }
+    for (const {tied} of getActiveNewResourceTiedModifiers(actor)) {
+        if (tied.modifierType === "reduceDigestionTarget") {
+            reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(tied.digestionTargetReduction) || 0)));
+        }
+    }
+    return Math.max(0, baseMaximum - Math.min(Number.MAX_SAFE_INTEGER, reduction));
+}
+
+/** Collect On the Brink-only modifiers, including Advantages that are not general roll modifiers. */
+export function getActorOnTheBrinkRollModifiers(actor) {
+    const sequence = actor?.system?.pathway?.sequence?.number;
+    const modifiers = [];
+    for (const item of Array.from(actor?.items ?? [])) {
+        let setting = null;
+        let sourceCategory = "power";
+        if (item.type === "BeyonderPower") {
+            setting = getEffectiveBeyonderPowerVersion(item.system, sequence).onTheBrinkModifier;
+        } else if (item.type === "Advantage") {
+            setting = item.system?.onTheBrinkModifier;
+            sourceCategory = item.system?.polarity === "disadvantage" ? "disadvantage" : "advantage";
+        }
+        const onTheBrinkModifier = normalizeOnTheBrinkModifier(setting);
+        if (!onTheBrinkModifier.extraDice && !onTheBrinkModifier.difficultyReduction && !onTheBrinkModifier.automaticSuccesses) continue;
+        modifiers.push({
+            id:item.id,
+            name:item.name,
+            sourceCategory,
+            onTheBrinkModifier,
+            modifierActiveByDefault:true
+        });
     }
     return modifiers;
 }

@@ -3,6 +3,8 @@ import {getConditionActionBlockReason, getEffectiveDeterminationMax, getIntegrit
 import {getActorRollModifiers} from "./rollModifiers.js";
 import {requestTargetOwner} from "./targetOwnerRequests.js";
 import {applyDamage} from "./damageApplication.js";
+import {applyIntegrityHealing} from "./integrityRecovery.js";
+import {escapeHTML as escape} from "../utils.js";
 
 export {applyDamage};
 
@@ -12,7 +14,7 @@ export const EFFECT_MAKER_PENDING_BONUS_FLAG = "effectMakerPendingBonus";
 
 export const EFFECT_MAKER_ATTEMPTS = {
     passed: {difficulty:4, label:"A Sequence you already passed"},
-    current: {difficulty:5, label:"Your current Sequence, used as intended"},
+    current: {difficulty:6, label:"Your current Sequence, used as intended"},
     above: {difficulty:8, label:"One Sequence above, or a twisted use"},
     farAbove: {difficulty:10, label:"Two or more Sequences above"}
 };
@@ -57,11 +59,28 @@ export function getEffectMakerAttemptDifficulty(key) {
     return EFFECT_MAKER_ATTEMPTS[key]?.difficulty ?? EFFECT_MAKER_ATTEMPTS.current.difficulty;
 }
 
-export function getEffectMakerConditionOptions(successes) {
+const EFFECT_MAKER_CONDITION_MINIMUM_SEQUENCE = Object.freeze({
+    prone:9, slowed:9, stunned:9, deafened:9, offGuard:9,
+    blinded:8, silenced:8, immobilized:8, frightened:8, confused:8,
+    burning:8, poisoned:8, bleeding:8, asleep:8,
+    charmed:7,
+    sick:6, exhausted:6, apathetic:6, paralyzed:6,
+    dominated:5,
+    possessed:4, maddened:4,
+    petrified:3
+});
+
+export function getEffectMakerConditionOptions(successes, sequence = 9) {
     const availableSuccesses = Math.max(0, Math.trunc(Number(successes) || 0));
+    const currentSequence = Math.max(0, Math.min(9, Math.trunc(Number(sequence) || 0)));
     return Object.entries(EFFECT_MAKER_CONDITIONS)
-        .map(([value, option], order) => ({value, ...option, order}))
-        .filter(option => option.severity <= availableSuccesses)
+        .map(([value, option], order) => ({
+            value,
+            ...option,
+            minimumSequence:EFFECT_MAKER_CONDITION_MINIMUM_SEQUENCE[value] ?? 9,
+            order
+        }))
+        .filter(option => option.severity <= availableSuccesses && currentSequence <= option.minimumSequence)
         .sort((a, b) => a.severity - b.severity || a.order - b.order)
         .map(({order, ...option}) => option);
 }
@@ -158,10 +177,6 @@ function effectAllocations(state) {
 
 function bonusSuccessCost(allocation) {
     return allocation.bonusDice + (allocation.bonusDifficulty * 2) + allocation.bonusAutomatic;
-}
-
-function escape(value) {
-    return foundry.utils.escapeHTML(String(value ?? ""));
 }
 
 function getEffectMakerDefenseDifficulty(caster) {
@@ -270,6 +285,7 @@ export async function rollConditionResistance(actor, condition, difficulty, cast
         baseLabel:description,
         actor,
         maxPool:100,
+        sequenceOpponent:caster,
         attributeKey,
         isStabilityRoll:stabilityDefense,
         rollContext:"conditionDefense",
@@ -521,16 +537,24 @@ async function applyBonus(target, state, allocation) {
 /** Apply an allocated Effect Maker result. A zero-duration condition resolves without persisting. */
 export async function castEffectMaker({caster, state, successes, targetedActors = []}) {
     const allocation = effectAllocations(state);
-    const allocated = allocation.damage + allocation.duration + allocation.targets + allocation.conditions + bonusSuccessCost(allocation);
+    const allocationCost = allocation.damage + allocation.duration + allocation.targets + allocation.conditions + bonusSuccessCost(allocation);
+    const allocated = allocationCost + 1;
     if (!Number.isInteger(Number(successes))) throw new Error("Roll the Sequence before casting this Effect.");
     if (allocated > safeNumber(successes)) {
-        throw new Error(`You allocated ${allocated} successes, but only rolled ${safeNumber(successes)}.`);
+        throw new Error(`This Effect needs 1 success to exist plus ${allocationCost} allocated success${allocationCost === 1 ? "" : "es"}, but only ${safeNumber(successes)} were rolled.`);
     }
     if (allocation.damage + allocation.conditions + allocation.bonusDice + allocation.bonusDifficulty + allocation.bonusAutomatic <= 0) {
         throw new Error("Allocate successes to Damage and Healing, Imposing Conditions, or Bonuses before casting.");
     }
     const defenseDifficulty = getEffectMakerDefenseDifficulty(caster);
     if (defenseDifficulty === null) throw new Error("Condition defense rolls need a caster with a valid Sequence.");
+    if (allocation.conditions > 0) {
+        const sequence = Number(caster.system?.pathway?.sequence?.number);
+        const conditionKey = String(state.conditionKey ?? "");
+        if (!getEffectMakerConditionOptions(100, sequence).some(option => option.value === conditionKey)) {
+            throw new Error("This Condition is not available at the caster's current Sequence.");
+        }
+    }
 
     const name = String(state.name ?? "").trim();
     const damageType = ["bashing", "lethal", "aggravated", "healing"].includes(state.damageType)
@@ -570,12 +594,24 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
             if (damageType === "aggravated") levels = allocation.damage;
             else if (damageType === "healing") levels = Math.min(5, allocation.damage);
             else levels = allocation.damage === 1 ? 1 : allocation.damage * 2;
-            const damageSummary = await applyDamage(target, levels, damageType, name || caster.name);
-            if (damageSummary === null) {
-                summary.push(`${target.name}: Damage was not applied because the immunity confirmation was cancelled.`);
-                continue;
+            if (damageType === "healing") {
+                const damageState = target.system?.health?.damage ?? {};
+                let remaining = levels;
+                const amounts = {aggravated:0, lethal:0, bashing:0};
+                for (const type of ["aggravated", "lethal", "bashing"]) {
+                    amounts[type] = Math.min(remaining, safeNumber(damageState[type]));
+                    remaining -= amounts[type];
+                }
+                const recovery = await applyIntegrityHealing(target, amounts);
+                summary.push(`${target.name}: healed ${recovery.healed} Integrity level${recovery.healed === 1 ? "" : "s"} (${recovery.healedByType.aggravated} Aggravated, ${recovery.healedByType.lethal} Lethal, ${recovery.healedByType.bashing} Bashing).`);
+            } else {
+                const damageSummary = await applyDamage(target, levels, damageType, name || caster.name);
+                if (damageSummary === null) {
+                    summary.push(`${target.name}: Damage was not applied because the immunity confirmation was cancelled.`);
+                    continue;
+                }
+                summary.push(`${target.name}: ${damageSummary}`);
             }
-            summary.push(`${target.name}: ${damageSummary}`);
         }
         if (allocation.conditions > 0) {
             const conditionResult = await applyCondition(target, state.conditionKey, state, allocation.conditions, allocation.duration, defenseDifficulty, caster);

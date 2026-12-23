@@ -5,18 +5,16 @@ import {
     INTEGRITY_STATE_FLAG
 } from "./progressionRules.js";
 import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
+import {getActorOnTheBrinkRollModifiers} from "./rollModifiers.js";
 import {
     getBeyonderPowerAbilityModifiers,
     getBeyonderPowerAttributeModifiers,
     getEffectiveBeyonderPowerVersion
 } from "../models/beyonderPower.js";
+import {safeCount} from "../utils.js";
 
 const pendingBrinkRolls = new Set();
 const pendingHealthUpdates = new Map();
-
-function safeCount(value) {
-    return Math.max(0, Math.trunc(Number(value) || 0));
-}
 
 export function getIntegrityState(actor) {
     const stored = actor?.getFlag?.("Beyond", INTEGRITY_STATE_FLAG) ?? {};
@@ -26,7 +24,8 @@ export function getIntegrityState(actor) {
         relievedThisScene:stored.relievedThisScene === true,
         onTheBrink:stored.onTheBrink === true,
         incapacitated:stored.incapacitated === true,
-        brinkRollsThisScene:safeCount(stored.brinkRollsThisScene)
+        brinkRollsThisScene:safeCount(stored.brinkRollsThisScene),
+        brinkDamageTotal:safeCount(stored.brinkDamageTotal)
     };
 }
 
@@ -116,6 +115,15 @@ function getBrinkModifiers(actor) {
             power.attributeModifiers.some(attribute => attribute.key === attributeKey &&
                 (attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice)));
     powers.push(...getApplicableAdvantageRollModifiers(actor.items, {abilityKey, attributeKey}));
+    for (const modifier of getActorOnTheBrinkRollModifiers(actor)) {
+        const existing = powers.find(power => String(power.id) === String(modifier.id));
+        if (existing) {
+            existing.onTheBrinkModifier = modifier.onTheBrinkModifier;
+            existing.modifierActiveByDefault = true;
+        } else {
+            powers.push(modifier);
+        }
+    }
     return powers;
 }
 
@@ -166,6 +174,7 @@ export async function rollStayConscious(actor) {
             bonusLabel:"Survival Modifier",
             attributeKey:"stamina",
             abilityKey:"skills.Survival",
+            rollContext:"onTheBrink",
             untrained:survivalValue === 0,
             attributeSelector:{
                 selected:"stamina",
@@ -186,6 +195,7 @@ export async function rollStayConscious(actor) {
         const nextState = {
             ...getIntegrityState(actor),
             brinkRollsThisScene:state.brinkRollsThisScene + (successes > 0 ? 1 : 0),
+            brinkDamageTotal:countDamage(damage),
             onTheBrink:successes > 0,
             incapacitated:successes === 0
         };
@@ -244,6 +254,16 @@ async function handleIntegrityHealthUpdate(actor, changed) {
                 incapacitated:false
             });
         }
+        return;
+    }
+
+    if (damage.aggravated === 0 && state.onTheBrink && countDamage(damage) > state.brinkDamageTotal) {
+        // The character must test again immediately after each new damage level.
+        await actor.setFlag("Beyond", INTEGRITY_STATE_FLAG, {
+            ...state,
+            brinkDamageTotal:countDamage(damage)
+        });
+        await rollStayConscious(actor);
         return;
     }
 
@@ -361,7 +381,7 @@ function isIntegrityHealthChange(changed) {
     return hasDamage || hasMaximum;
 }
 
-/** Register injury state transitions; On the Brink rolls are player-triggered from the sheet. */
+/** Register injury state transitions and the On the Brink turn/damage timing. */
 export function initializeIntegrityConsequences() {
     Hooks.on("updateActor", (actor, changed) => {
         if (!isIntegrityHealthChange(changed)) return;
@@ -375,6 +395,19 @@ export function initializeIntegrityConsequences() {
         void current.finally(() => {
             if (pendingHealthUpdates.get(key) === current) pendingHealthUpdates.delete(key);
         });
+    });
+
+    Hooks.on("combatTurnChange", async combat => {
+        const combatant = combat?.combatant ?? combat?.turns?.[Number(combat?.turn) || 0];
+        const actor = combatant?.actor;
+        if (!actor || !isResponsibleOwner(actor)) return;
+        const state = getIntegrityState(actor);
+        if (!state.onTheBrink || getFreeIntegrity(actor) !== 0 || getDamage(actor).aggravated > 0) return;
+        try {
+            await rollStayConscious(actor);
+        } catch (error) {
+            console.error(`Beyond | Could not make ${actor.name}'s start-of-turn On the Brink roll`, error);
+        }
     });
 
 }

@@ -1,17 +1,15 @@
 import {getEffectiveBeyonderPowerVersion} from "../models/beyonderPower.js";
-import {getMythicalFormLockedSpirituality} from "./mythicalCreatureForm.js";
+import {
+    advanceMythicalFormRound,
+    getMythicalCreatureForm,
+    getMythicalFormLockedSpirituality
+} from "./mythicalCreatureForm.js";
 import {getSpiritualityRegenerationPerRound} from "./spiritualityRecovery.js";
 import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
+import {EFFECT_MAKER_ACTIVE_FLAG} from "./effectMaker.js";
+import {escapeHTML as escape, safeCount as safeRound} from "../utils.js";
 
 const processedCombatRounds = new Map();
-
-function safeRound(value) {
-    return Math.max(0, Math.trunc(Number(value) || 0));
-}
-
-function escape(value) {
-    return foundry.utils.escapeHTML(String(value ?? ""));
-}
 
 function getActorRoundReminders(actor) {
     const currentSequence = actor.system?.pathway?.sequence?.number;
@@ -39,7 +37,23 @@ function getActorRoundReminders(actor) {
     return reminders;
 }
 
-function renderRoundReminderCard(round, actorEntries, spiritualityEntries) {
+function getActorEffectDurationReminders(actor) {
+    return Array.from(actor?.getFlag?.("Beyond", EFFECT_MAKER_ACTIVE_FLAG) ?? [])
+        .filter(effect => effect && effect.persistent === true && Math.max(0, safeRound(effect.duration)) > 0)
+        .map(effect => ({
+            name:String(effect.name ?? "Unnamed Beyonder Effect"),
+            duration:String(effect.durationLabel ?? "Ongoing")
+        }));
+}
+
+function renderEffectDurationSection(title, entries) {
+    if (!entries.length) return "";
+    return `<section class="beyond-round-effect-durations"><h4>${escape(title)}</h4><ul>${entries.map(entry => `
+        <li><strong>${escape(entry.actorName)}</strong><span>${escape(entry.name)} · ${escape(entry.duration)}</span></li>
+    `).join("")}</ul><small>Check each listed duration with the table and remove effects when they end.</small></section>`;
+}
+
+function renderRoundReminderCard(round, actorEntries, spiritualityEntries, effectEntries) {
     const actors = actorEntries.map(entry => `
         <section class="beyond-round-reminder-actor">
             <h4>${escape(entry.actorName)}</h4>
@@ -59,7 +73,19 @@ function renderRoundReminderCard(round, actorEntries, spiritualityEntries) {
             `).join("")}</ul>
         </section>
     ` : "";
-    return `<div class="beyond-round-reminder-card"><h3>End of Round ${safeRound(round)}</h3>${actors}${spirituality}</div>`;
+    return `<div class="beyond-round-reminder-card"><h3>End of Round ${safeRound(round)}</h3>${actors}${spirituality}${renderEffectDurationSection("Effect Durations", effectEntries)}</div>`;
+}
+
+/** Post a scene-boundary reminder for Effect Maker durations on one Actor. */
+export async function postEffectDurationSceneReminder(actor) {
+    const effects = getActorEffectDurationReminders(actor);
+    if (!effects.length) return false;
+    const entries = effects.map(effect => ({actorName:actor.name, ...effect}));
+    await ChatMessage.create({
+        speaker:ChatMessage.getSpeaker({actor}),
+        content:`<div class="beyond-round-reminder-card"><h3>Scene End · Effect Durations</h3>${renderEffectDurationSection("Review Active Effects", entries)}</div>`
+    });
+    return true;
 }
 
 /** Post configured Power and Advantage reminders after each completed combat round. */
@@ -91,9 +117,18 @@ export function initializeRoundEndCardHook() {
         for (let completedRound = firstRoundToProcess; completedRound < currentRound; completedRound++) {
             const entries = [];
             const spiritualityEntries = [];
+            const effectEntries = [];
             for (const actor of actors.values()) {
+                if (getMythicalCreatureForm(actor)) {
+                    try {
+                        await advanceMythicalFormRound(actor, completedRound);
+                    } catch (error) {
+                        console.error(`Beyond | Could not advance Mythical Form for ${actor.name} after round ${completedRound}`, error);
+                    }
+                }
                 const reminders = getActorRoundReminders(actor);
                 if (reminders.length) entries.push({actorName:actor.name, reminders});
+                effectEntries.push(...getActorEffectDurationReminders(actor).map(effect => ({actorName:actor.name, ...effect})));
 
                 const regeneration = getSpiritualityRegenerationPerRound(actor);
                 if (regeneration <= 0) continue;
@@ -115,11 +150,11 @@ export function initializeRoundEndCardHook() {
                     console.error(`Beyond | Could not regenerate Spirituality for ${actor.name} after round ${completedRound}`, error);
                 }
             }
-            if (entries.length || spiritualityEntries.length) {
+            if (entries.length || spiritualityEntries.length || effectEntries.length) {
                 try {
                     await ChatMessage.create({
                         speaker:{alias:"End of Round Reminders"},
-                        content:renderRoundReminderCard(completedRound, entries, spiritualityEntries)
+                        content:renderRoundReminderCard(completedRound, entries, spiritualityEntries, effectEntries)
                     });
                 } catch (error) {
                     console.error(`Beyond | Could not create End of Round Card for round ${completedRound}`, error);

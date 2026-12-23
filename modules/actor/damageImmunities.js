@@ -1,18 +1,10 @@
 import {DAMAGE_IMMUNITY_EFFECTS, DAMAGE_TYPE_OPTIONS, getEffectiveBeyonderPowerVersion, normalizeDamageImmunities} from "../models/beyonderPower.js";
 import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
+import {escapeHTML as escape, safeCount} from "../utils.js";
 
 const DAMAGE_IMMUNITY_SOCKET = "system.Beyond";
 const pendingDamageImmunityRequests = new Map();
 const DAMAGE_TYPE_LABELS = Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, option.label]));
-
-function safeCount(value) {
-    const count = Math.trunc(Number(value) || 0);
-    return Number.isFinite(count) ? Math.max(0, count) : 0;
-}
-
-function escape(value) {
-    return foundry.utils.escapeHTML(String(value ?? ""));
-}
 
 function readActorDamageImmunities(actor, damageType) {
     if (!actor || !DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return [];
@@ -54,7 +46,9 @@ function readActorDamageImmunities(actor, damageType) {
                 id:`${item.id}:new-resource-tied:${tiedIndex}:${damageType}:${index}`,
                 index:index + 1,
                 name:`${item.name} · ${resource.name}`,
-                sourceType:"Power Resource",
+                sourceType:item.type === "Advantage"
+                    ? (item.system?.polarity === "disadvantage" ? "Disadvantage Resource" : "Advantage Resource")
+                    : "Power Resource",
                 damageType,
                 effect,
                 effectLabel:DAMAGE_IMMUNITY_EFFECTS[effect],

@@ -5,7 +5,7 @@ import {
     getEffectiveBeyonderPowerVersion
 } from "../models/beyonderPower.js";
 import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
-import {getConditionActionBlockReason, getIntegrityPenalty} from "./progressionRules.js";
+import {getConditionActionBlockReason, getIntegrityPenalty, isConditionIgnored} from "./progressionRules.js";
 
 const SUPPORTED_ACTOR_TYPES = new Set(["Beyonder", "Antagonist"]);
 const INITIATIVE_ABILITY_KEY = "talents.Initiative";
@@ -61,7 +61,7 @@ async function rollBeyonderInitiative(combat, combatant) {
         ui.notifications.info(`${actor.name} cannot roll Initiative: ${actionBlock}`);
         return;
     }
-    if (actor.system?.conditions?.mental?.apathetic === true) {
+    if (actor.system?.conditions?.mental?.apathetic === true && !isConditionIgnored(actor, "mental.apathetic")) {
         ui.notifications.info(`${actor.name} is Apathetic and takes no initiative.`);
         return;
     }
@@ -104,7 +104,7 @@ async function rollBeyonderInitiative(combat, combatant) {
 
     if (!result) return;
 
-    const successes = Math.max(0, Math.trunc(Number(result.successes) || 0));
+    const successes = Math.trunc(Number(result.successes) || 0);
     try {
         await combat.setInitiative(combatant.id, successes);
         ui.notifications.info(`${actor.name} rolled ${successes} initiative success${successes === 1 ? "" : "es"}.`);

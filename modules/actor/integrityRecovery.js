@@ -1,14 +1,11 @@
 import {getMythicalCreatureForm, MYTHICAL_CREATURE_FORM_FLAG} from "./mythicalCreatureForm.js";
 import {normalizeIntegrityRecovery} from "../models/beyonderPower.js";
 import {withIntegrityUpdateLock} from "./damageApplication.js";
+import {safeCount} from "../utils.js";
 
 const MAX_RECOVERY_LEVELS = 100;
 const RECOVERY_TYPES = Object.freeze(["bashing", "lethal", "aggravated"]);
 const RECOVERY_TYPE_LABELS = Object.freeze({bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated"});
-
-function safeCount(value) {
-    return Math.max(0, Math.trunc(Number(value) || 0));
-}
 
 function getIntegrityDamage(actor) {
     const damage = actor?.system?.health?.damage ?? {};

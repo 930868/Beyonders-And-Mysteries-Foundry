@@ -3,10 +3,22 @@ import {
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
     BEYONDER_MODIFIER_TYPES,
     createAttackModifiersSchema,
+    createRollModifierSettingsSchema,
+    createUnspecifiedRollModifierSchema,
     createModifierSchema,
     createDamageImmunitySchema,
+    createIgnoreConditionsSchema,
+    createDamagePenaltyReductionSchema,
+    createSanityPenaltyReductionSchema,
+    createOnTheBrinkModifierSchema,
+    createNewResourceSchema,
     normalizeAttackModifiers,
+    normalizeRollModifierSettings,
+    normalizeUnspecifiedRollModifier,
+    normalizeDamagePenaltyReduction,
+    normalizeSanityPenaltyReduction,
     normalizeIntegrityRecovery,
+    getEffectiveBeyonderPowerVersion,
     getBeyonderPowerAbilityModifiers,
     getBeyonderPowerAttributeModifiers
 } from "./beyonderPower.js";
@@ -24,16 +36,22 @@ export function getAdvantageIcon(polarity) {
 }
 
 /** Make enabled Advantages and Disadvantages available as optional roll modifiers. */
-export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null, rollType = null} = {}) {
+export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null, rollType = null, rollCategory = null} = {}) {
     return Array.from(items ?? [])
         .filter(item => item.type === "Advantage" && item.system?.applicableDuringRoll === true)
         .map(item => {
+            const version = getEffectiveBeyonderPowerVersion(item.system, null);
             const abilitySetting = abilityKey
-                ? getBeyonderPowerAbilityModifiers(item.system, null).find(ability => ability.key === abilityKey)
+                ? getBeyonderPowerAbilityModifiers(item.system, null, version).find(ability => ability.key === abilityKey)
                 : null;
-            const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, null)
+            const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, null, version)
                 .filter(attribute => !attributeKey || attribute.key === attributeKey);
             const attackSetting = rollType ? normalizeAttackModifiers(item.system.attackModifiers)?.[rollType] : null;
+            const unspecifiedRoll = normalizeUnspecifiedRollModifier(item.system.unspecifiedRoll);
+            const targetedRoll = rollCategory
+                ? normalizeRollModifierSettings(item.system[`${rollCategory}RollModifier`])
+                : null;
+            const damagePenaltyReduction = normalizeDamagePenaltyReduction(item.system.damagePenaltyReduction);
 
             return {
                 id:item.id,
@@ -50,6 +68,11 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 attackAutomaticSuccesses:attackSetting?.automaticSuccesses ?? 0,
                 attackActiveByDefault:attackSetting?.activeByDefault === true,
                 attackDescription:attackSetting?.description ?? "",
+                unspecifiedRoll,
+                targetedRoll,
+                damagePenaltyReduction:damagePenaltyReduction.amount,
+                damagePenaltyReductionActiveByDefault:damagePenaltyReduction.activeByDefault,
+                damagePenaltyReductionDescription:damagePenaltyReduction.description,
                 integrityRecovery:normalizeIntegrityRecovery(item.system.integrityRecovery),
                 allowStandaloneIntegrityRecovery:true
             };
@@ -57,6 +80,10 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
         .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
             item.integrityRecovery.enabled === true ||
             item.attackModifier !== 0 || item.attackDifficultyReduction > 0 || item.attackAutomaticSuccesses > 0 ||
+            item.unspecifiedRoll.modifier !== 0 || item.unspecifiedRoll.difficultyReduction > 0 || item.unspecifiedRoll.automaticSuccesses > 0 ||
+            item.unspecifiedRoll.additionalRules.some(rule => rule.modifier !== 0 || rule.difficultyReduction > 0 || rule.automaticSuccesses > 0) ||
+            item.targetedRoll?.modifier || item.targetedRoll?.difficultyReduction || item.targetedRoll?.automaticSuccesses ||
+            item.damagePenaltyReduction > 0 ||
             item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
 }
 
@@ -78,6 +105,7 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             integrityRecoveryConfigured:new fields.BooleanField({required:true, initial:false}),
             damageImmunities:new fields.SchemaField(createDamageImmunitySchema()),
             damageImmunitiesConfigured:new fields.BooleanField({required:true, initial:false}),
+            ignoreConditions:createIgnoreConditionsSchema(),
             endOfRoundCard:new fields.StringField({required:true, blank:true, initial:""}),
             modifierTypes:new fields.ArrayField(new fields.StringField({choices:BEYONDER_MODIFIER_TYPES}), {initial:() => []}),
             modifierTypesConfigured:new fields.BooleanField({required:true, initial:false}),
@@ -86,7 +114,22 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             attributeModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ATTRIBUTE_OPTIONS)),
             attributeModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
             attackModifiers:createAttackModifiersSchema(),
-            attackModifiersConfigured:new fields.BooleanField({required:true, initial:false})
+            attackModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
+            stabilityRollModifier:createRollModifierSettingsSchema(),
+            determinationRollModifier:createRollModifierSettingsSchema(),
+            sequenceRollModifier:createRollModifierSettingsSchema(),
+            sanityPenaltyReduction:createSanityPenaltyReductionSchema(),
+            sanityPenaltyReductionConfigured:new fields.BooleanField({required:true, initial:false}),
+            unspecifiedRoll:createUnspecifiedRollModifierSchema(),
+            unspecifiedRollConfigured:new fields.BooleanField({required:true, initial:false}),
+            onTheBrinkModifier:createOnTheBrinkModifierSchema(),
+            onTheBrinkModifierConfigured:new fields.BooleanField({required:true, initial:false}),
+            damagePenaltyReduction:createDamagePenaltyReductionSchema(),
+            damagePenaltyReductionConfigured:new fields.BooleanField({required:true, initial:false}),
+            digestionTargetReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, initial:0}),
+            digestionTargetReductionConfigured:new fields.BooleanField({required:true, initial:false}),
+            newResource:createNewResourceSchema(),
+            newResourceConfigured:new fields.BooleanField({required:true, initial:false})
         };
     }
 }

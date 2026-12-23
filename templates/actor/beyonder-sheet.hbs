@@ -142,7 +142,7 @@
                         <div class="attribute-cat">
 
                             <div class="category-header">
-                                <h3>{{category}}</h3>
+                                <h3>{{category}} <span class="category-point-total" data-category-total>- {{attributes.totalPoints}}</span></h3>
 
                                 <div class="category-importance">
                                     {{#each @root.importanceOptions as |importance|}}
@@ -159,7 +159,7 @@
                             </div>
 
                             {{#each attributes as |attribute name|}}
-                                {{#unless (or (eq name "importance") (eq name "categories"))}}
+                                {{#unless (or (eq name "importance") (eq name "categories") (eq name "totalPoints"))}}
                                     <div class="attribute-row">
                                         <label class="attribute-name {{#if attribute.mythicDiceCount}}mythic-enhanced{{/if}}"
                                             data-roll-type="attribute"
@@ -236,7 +236,7 @@
                         <div class="ability-category">
 
                             <div class="category-header">
-                                <h3>{{category}}</h3>
+                                <h3>{{category}} <span class="category-point-total" data-category-total>- {{group.totalPoints}}</span></h3>
 
                                 <div class="category-importance">
                                     {{#each @root.importanceOptions as |importance|}}
@@ -369,32 +369,7 @@
             <div class="integrity">
                 <h2>Integrity</h2>
 
-                <div class="integrity-status-layout">
-                    <aside class="condition-panel physical-condition-panel">
-                        <h3>Physical</h3>
-                        <div class="sheet-condition-list">
-                            {{#each physicalConditions as |condition|}}
-                                <label class="sheet-condition" title="{{condition.description}}">
-                                    <input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
-                                    <span>{{condition.name}}</span>
-                                </label>
-                            {{/each}}
-                            <div class="exhaustion-condition" title="{{exhaustionDescription}}">
-                                <label class="sheet-condition">
-                                    <input type="checkbox" data-exhaustion-toggle {{#if exhaustionLevel}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
-                                    <span>Exhausted</span>
-                                </label>
-                                {{#if exhaustionLevel}}
-                                    <div class="exhaustion-dots" aria-label="Exhaustion level {{exhaustionLevel}}">
-                                        {{#each exhaustionDots as |dot|}}
-                                            <button type="button" class="exhaustion-dot {{#if dot.active}}active{{/if}}" data-exhaustion-level="{{dot.value}}" title="Exhaustion {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>
-                                        {{/each}}
-                                    </div>
-                                {{/if}}
-                            </div>
-                        </div>
-                    </aside>
-                    <div class="integrity-track">
+                <div class="integrity-track">
 
                 {{#if mythicalIntegrity}}
                     <section class="mythical-integrity">
@@ -476,7 +451,32 @@
                         </div>
                     {{/each}}
                 </section>
-                    </div>
+                </div>
+                <div class="integrity-condition-panels">
+                    <aside class="condition-panel physical-condition-panel">
+                        <h3>Physical</h3>
+                        <div class="sheet-condition-list">
+                            {{#each physicalConditions as |condition|}}
+                                <label class="sheet-condition" title="{{condition.description}}">
+                                    <input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span>{{condition.name}}</span>
+                                </label>
+                            {{/each}}
+                            <div class="exhaustion-condition" title="{{exhaustionDescription}}">
+                                <label class="sheet-condition">
+                                    <input type="checkbox" data-exhaustion-toggle {{#if exhaustionLevel}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                    <span>Exhausted</span>
+                                </label>
+                                {{#if exhaustionLevel}}
+                                    <div class="exhaustion-dots" aria-label="Exhaustion level {{exhaustionLevel}}">
+                                        {{#each exhaustionDots as |dot|}}
+                                            <button type="button" class="exhaustion-dot {{#if dot.active}}active{{/if}}" data-exhaustion-level="{{dot.value}}" title="Exhaustion {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>
+                                        {{/each}}
+                                    </div>
+                                {{/if}}
+                            </div>
+                        </div>
+                    </aside>
                     <aside class="condition-panel mental-condition-panel">
                         <h3>Mental</h3>
                         <div class="sheet-condition-list">
@@ -763,8 +763,23 @@
                 </section>
 
                 <section class="progression-field progression-note-field">
-                    <h3 class="progression-subsection-heading">Anchors</h3>
-                    <textarea aria-label="Anchors" rows="4" data-progression-field="anchors" {{#unless editable}}disabled{{/unless}}>{{pathwayPage.anchors}}</textarea>
+                    <header class="progression-anchor-header">
+                        <h3 class="progression-subsection-heading">Anchors</h3>
+                        <button type="button" class="progression-anchor-add" data-anchor-add aria-label="Add anchor" {{#unless editable}}disabled{{/unless}}>+</button>
+                    </header>
+                    {{#if pathwayPage.anchorEntries.length}}
+                        <div class="progression-anchor-list">
+                            {{#each pathwayPage.anchorEntries as |anchor|}}
+                                <div class="progression-anchor-row" data-anchor-id="{{anchor.id}}">
+                                    <input type="text" aria-label="Anchor name" value="{{anchor.name}}" data-anchor-name {{#unless @root.editable}}disabled{{/unless}}>
+                                    <button type="button" data-anchor-remove="{{anchor.id}}" aria-label="Remove anchor" {{#unless @root.editable}}disabled{{/unless}}>×</button>
+                                </div>
+                            {{/each}}
+                        </div>
+                    {{else}}
+                        <small class="progression-anchor-empty">Add the character's named anchors here.</small>
+                    {{/if}}
+                    <small>Up to {{pathwayPage.activeAnchorLimit}} anchors can be active at once.</small>
                 </section>
             </div>
 
@@ -881,13 +896,20 @@
                     <section class="progression-field progression-digestion-field">
                         <div class="progression-digestion-heading">
                             <h3 class="progression-subsection-heading">Digestion</h3>
-                            <span class="progression-field-state" data-digestion-value>{{progressionPage.digestion}} / 100</span>
                         </div>
+                        <div class="progression-digestion-max-row">
+                            <label class="progression-digestion-max">Maximum<input type="number" min="0" step="1" value="{{progressionPage.digestionBaseMax}}" aria-label="Maximum Digestion" data-progression-field="digestionMax" {{#if progressionPage.digestionMaxInputDisabled}}disabled{{/if}}></label>
+                            <button type="button" class="progression-digestion-lock" data-digestion-lock-toggle aria-label="{{#if progressionPage.digestionMaxLocked}}Unlock{{else}}Lock{{/if}} maximum Digestion" data-tooltip="{{#if progressionPage.digestionMaxLocked}}Unlock to edit the maximum Digestion target{{else}}Lock the maximum Digestion target{{/if}}" {{#unless editable}}disabled{{/unless}}>
+                                <img class="lock-icon" src="systems/Beyond/assets/icons/{{#if progressionPage.digestionMaxLocked}}lock-closed{{else}}lock-open{{/if}}.svg" alt="">
+                            </button>
+                            <span class="progression-digestion-max-note">Effective maximum: {{progressionPage.digestionTarget}}</span>
+                        </div>
+                        <span class="progression-field-state progression-digestion-current" data-digestion-value>{{progressionPage.digestion}} / {{progressionPage.digestionTarget}}</span>
                         <div class="progression-digestion-display">
-                            <img src="{{progressionPage.digestionImage}}" alt="Digestion: {{progressionPage.digestion}} out of 100" data-digestion-image>
+                            <img src="{{progressionPage.digestionImage}}" alt="Digestion: {{progressionPage.digestion}} out of {{progressionPage.digestionTarget}}" data-digestion-image>
                             <div class="progression-digestion-slider-row">
                                 <button type="button" data-progression-adjust="digestion" data-delta="-5" aria-label="Decrease Digestion by 5" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canDecreaseDigestion}}disabled{{/unless}}>−</button>
-                                <input class="progression-digestion-slider" type="range" min="0" max="100" step="5" value="{{progressionPage.digestion}}" aria-label="Digestion" style="--digestion-fill: {{progressionPage.digestion}}%" data-progression-field="digestion" {{#unless editable}}disabled{{/unless}}>
+                                <input class="progression-digestion-slider" type="range" min="0" max="{{progressionPage.digestionTarget}}" step="5" value="{{progressionPage.digestion}}" aria-label="Digestion" style="--digestion-fill: {{progressionPage.digestionFill}}%" data-progression-field="digestion" {{#unless editable}}disabled{{/unless}}>
                                 <button type="button" data-progression-adjust="digestion" data-delta="5" aria-label="Increase Digestion by 5" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canIncreaseDigestion}}disabled{{/unless}}>+</button>
                             </div>
                             <button class="progression-advance-button" type="button" data-advance-pathway {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canAdvance}}disabled{{/unless}}>Advance</button>
@@ -900,6 +922,7 @@
                     <section class="progression-field progression-transgressions-field">
                         <h3 class="progression-subsection-heading">Transgressions</h3>
                         <span class="progression-field-state">{{#if progressionPage.hasTransgressions}}{{progressionPage.transgressions}} · {{progressionPage.transgressionStage}}{{else}}None yet{{/if}} / 10</span>
+                        <small class="progression-rupture-marks">Permanent Rupture marks: {{progressionPage.ruptureMarks}}</small>
                         <div class="progression-box-stepper">
                             <button type="button" data-progression-adjust="transgressions" data-delta="-1" aria-label="Decrease Transgressions" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canDecreaseTransgressions}}disabled{{/unless}}>−</button>
                             <div class="progression-boxes progression-boxes-square" aria-label="Transgressions track">
@@ -912,6 +935,11 @@
                         <small>Each added point removes 10 Digestion. <br> {{progressionPage.transgressionEffects}}</small>
                         {{#if progressionPage.canApplyRupture}}
                             <button class="progression-consequence-button" type="button" data-apply-rupture {{#unless editable}}disabled{{/unless}}>Apply Rupture</button>
+                        {{/if}}
+                        {{#if progressionPage.canRollImminentRupture}}
+                            <button class="progression-consequence-button" type="button" data-imminent-rupture-roll {{#unless editable}}disabled{{/unless}}>Roll to Avoid Rupture (Difficulty 8)</button>
+                        {{else if progressionPage.imminentRuptureUsed}}
+                            <small>The Imminent Rupture roll has already been made this scene.</small>
                         {{/if}}
                     </section>
 
@@ -928,7 +956,7 @@
                             </div>
                             <button type="button" data-progression-adjust="stability" data-delta="1" aria-label="Increase Stability" {{#unless editable}}disabled{{/unless}} {{#if progressionPage.stabilityAtMaximum}}disabled{{/if}}>+</button>
                         </div>
-                        <small>{{progressionPage.stabilityEffects}}</small>
+                        <small>Each filled dot represents one point of Sanity Penalty and reduces effective maximum Determination by one. {{progressionPage.stabilityEffects}}</small>
                         {{#if progressionPage.collapsePending}}
                             <button class="progression-consequence-button" type="button" data-apply-collapse {{#unless editable}}disabled{{/unless}}>Apply Collapse</button>
                         {{/if}}
@@ -967,7 +995,7 @@
                                 <div class="progression-loss-control-step {{#if rung.active}}active{{/if}} {{#if rung.current}}current{{/if}}" style="--rung: {{rung.number}}">
                                     <div class="progression-loss-control-label">
                                         <button type="button" class="progression-loss-control-box" data-control-rung="{{rung.number}}" aria-label="Set Loss of Control to rung {{rung.number}}" aria-pressed="{{#if rung.active}}true{{else}}false{{/if}}">{{rung.number}}</button>
-                                        <strong>{{rung.label}}</strong>
+                                        <strong title="{{rung.description}}">{{rung.label}}</strong>
                                     </div>
                                     <div class="progression-loss-control-fill"></div>
                                 </div>
@@ -985,7 +1013,8 @@
                         <button type="button" class="progression-loss-control-roll" data-loss-control-roll {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canRollLossOfControl}}disabled{{/unless}}>
                             {{#if progressionPage.lossControlMandatoryFailure}}Resolve Automatic Failure{{else}}Roll Loss of Control{{/if}}
                         </button>
-                        {{#if progressionPage.controlAtFinalRung}}<small>Final rung; reaching this point is almost equivalent to death.</small>{{/if}}
+                        {{#if progressionPage.controlAtFinalRung}}<small>Final rung; resolve the loss of control with the Narrator.</small>{{/if}}
+                        {{#if progressionPage.controlSessionCostAvailable}}<button type="button" class="progression-consequence-button" data-control-session-cost {{#unless editable}}disabled{{/unless}}>Apply Instability Session Cost (+1 Transgression)</button>{{/if}}
                     </section>
                 </div>
 
@@ -1120,7 +1149,7 @@
 
                 <div class="effect-maker-cast-row">
                     <small data-effect-maker-cost-warning {{#unless effectMaker.castSpiritualityRequired}}hidden{{/unless}}>At least 1 Spirituality must have been spent lowering the Sequence roll for Aggravated damage, Integrity healing, or a Permanent effect.</small>
-                    <div class="effect-maker-success-budget"><span>Allocated</span><strong data-effect-maker-allocated>{{effectMaker.allocated}}</strong><span>/</span><strong data-effect-maker-success-total>{{#if effectMaker.hasRollResult}}{{effectMaker.successes}}{{else}}—{{/if}}</strong><span>successes</span><span data-effect-maker-remaining>{{#if effectMaker.hasRollResult}}({{effectMaker.remaining}} remaining){{/if}}</span></div>
+                    <div class="effect-maker-success-budget"><span>Existence + allocated</span><strong data-effect-maker-allocated>{{effectMaker.allocated}}</strong><span>/</span><strong data-effect-maker-success-total>{{#if effectMaker.hasRollResult}}{{effectMaker.successes}}{{else}}—{{/if}}</strong><span>successes</span><span data-effect-maker-remaining>{{#if effectMaker.hasRollResult}}({{effectMaker.remaining}} remaining){{/if}}</span></div>
                     <button type="button" class="effect-maker-cast" data-effect-maker-cast {{#unless effectMaker.canCast}}disabled{{/unless}}>Cast Effect</button>
                 </div>
 
@@ -1253,6 +1282,37 @@
                     <p class="beyonder-power-empty">No Beyonder Powers have been granted yet.</p>
                 {{/if}}
             </section>
+            {{#if newResources.length}}
+            <section class="new-resource-section" data-view-state-key="extra-resources">
+                <h2>Extra Resources</h2>
+                <div class="new-resource-list">
+                    {{#each newResources as |resource|}}
+                    <article class="new-resource-entry" data-new-resource-id="{{resource.itemId}}">
+                        <header class="new-resource-entry-header">
+                            <strong>{{resource.name}}</strong>
+                            <small>{{resource.sourceName}}</small>
+                        </header>
+                        <div class="new-resource-entry-controls">
+                            <div class="new-resource-track" aria-label="{{resource.name}}: {{resource.current}} of {{resource.maximum}}">
+                                {{#each resource.dots as |dot|}}
+                                <button type="button" class="new-resource-dot {{#if dot.active}}active{{/if}} {{#if dot.belowMinimum}}below-minimum{{/if}}" data-new-resource-dot="{{dot.value}}" title="{{../name}} {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>
+                                {{/each}}
+                                {{#if resource.showPlus}}
+                                <button type="button" class="new-resource-dot new-resource-plus {{#if resource.plusActive}}active{{/if}}" data-new-resource-plus title="Increase {{resource.name}} beyond 10" {{#if resource.plusDisabled}}disabled{{/if}}>+</button>
+                                {{/if}}
+                            </div>
+                            <label class="new-resource-current-field">Current
+                                <span class="new-resource-current-control">
+                                    <input type="number" min="{{resource.minimum}}" max="{{resource.maximum}}" step="1" value="{{resource.current}}" data-new-resource-current {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span>/ {{resource.maximum}}</span>
+                                </span>
+                            </label>
+                        </div>
+                    </article>
+                    {{/each}}
+                </div>
+            </section>
+            {{/if}}
         </div>
         <div class="sheet-page" data-page="mysticism" hidden></div>
         <div class="sheet-page" data-page="social" hidden></div>
@@ -1313,7 +1373,8 @@
                         <span>Slots Used</span>
                         <strong>{{load.usedSlots}} / {{load.capacity}}</strong>
                         <small>Base {{load.baseCapacity}} + Containers {{load.containerCapacity}}</small>
-                        {{#if load.overloaded}}<small>Over capacity by {{load.remainingSlots}} slots</small>{{/if}}
+                        {{#if load.overloaded}}<small>Over capacity by {{load.overage}} slots</small><small>{{load.overloadDescription}}</small>{{/if}}
+                        {{#if load.canApplyOverloadExhaustion}}<button type="button" class="load-overload-exhaustion" data-load-overload-exhaustion {{#unless editable}}disabled{{/unless}}>Apply Exhaustion at Scene End</button>{{/if}}
                     </div>
                     {{#if load.hasWornArmor}}
                         <label class="load-social-suitability">Social Suitability
@@ -1332,7 +1393,7 @@
                                         <summary>
                                             <span class="load-item-name">{{entry.name}}</span>
                                             {{#if entry.isWeapon}}
-                                                <span class="load-item-summary">{{entry.weaponTypeLabel}} · {{entry.damageTypeLabel}} {{entry.damageModifierLabel}}{{#if entry.isRanged}} · Shots {{entry.shotsRemaining}}/{{entry.shots}}{{/if}}</span>
+                                                <span class="load-item-summary">{{entry.weaponTypeLabel}} · {{entry.damageTypeLabel}} {{entry.damageModifierLabel}}{{#if entry.isRanged}} · Shots {{entry.shotsRemaining}}/{{entry.shots}}{{#if entry.jammed}} · Jammed{{/if}}{{/if}}</span>
                                             {{/if}}
                                             {{#if entry.isArmorType}}
                                                 <span class="load-item-summary">Armor · B {{entry.protection.bashing}} / L {{entry.protection.lethal}} / A {{entry.protection.aggravated}}</span>
@@ -1356,7 +1417,7 @@
                                                     </ul>
                                                 {{/if}}
                                                 {{#if (eq entry.weaponType "ranged")}}
-                                                    <p><strong>Shots:</strong> {{entry.shotsRemaining}} / {{entry.shots}}</p>
+                                                    <p><strong>Shots:</strong> {{entry.shotsRemaining}} / {{entry.shots}}{{#if entry.jammed}} · <strong>Jammed</strong>{{/if}}</p>
                                                     <p><strong>Reload:</strong> every {{entry.reloadTurns}} turn{{#unless (eq entry.reloadTurns 1)}}s{{/unless}}, {{entry.reloadActions}} {{entry.reloadActionType}} action{{#unless (eq entry.reloadActions 1)}}s{{/unless}}{{#if entry.reloadPeople}} for {{entry.reloadPeople}} people{{/if}}{{#if entry.reloadSingleUse}} · Single use{{/if}}</p>
                                                 {{/if}}
                                             {{/if}}
@@ -1394,7 +1455,7 @@
                                     <div class="load-item-actions">
                                         <button type="button" class="load-item-edit" data-edit-inventory-item="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
                                         {{#if entry.isWeapon}}
-                                            <button type="button" data-use-load-weapon="{{entry.id}}" {{#if entry.weaponUseDisabled}}disabled{{/if}}>Use</button>
+                                            <button type="button" data-use-load-weapon="{{entry.id}}" {{#if entry.weaponUseDisabled}}disabled{{/if}}>{{#if entry.jammed}}Clear Jam{{else}}Use{{/if}}</button>
                                             {{#if entry.canReload}}<button type="button" data-reload-load-weapon="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Reload</button>{{/if}}
                                         {{/if}}
                                         {{#if entry.isArmor}}
@@ -1420,7 +1481,7 @@
                                     <details data-view-state-key="load-item-{{entry.id}}">
                                         <summary>
                                             <span class="load-item-name">{{entry.name}}</span>
-                                            {{#if entry.isWeapon}}<span class="load-item-summary">{{entry.weaponTypeLabel}} · {{entry.damageTypeLabel}} {{entry.damageModifierLabel}}{{#if entry.isRanged}} · Shots {{entry.shotsRemaining}}/{{entry.shots}}{{/if}}</span>{{/if}}
+                                            {{#if entry.isWeapon}}<span class="load-item-summary">{{entry.weaponTypeLabel}} · {{entry.damageTypeLabel}} {{entry.damageModifierLabel}}{{#if entry.isRanged}} · Shots {{entry.shotsRemaining}}/{{entry.shots}}{{#if entry.jammed}} · Jammed{{/if}}{{/if}}</span>{{/if}}
                                             {{#if entry.isArmorType}}<span class="load-item-summary">Armor · B {{entry.protection.bashing}} / L {{entry.protection.lethal}} / A {{entry.protection.aggravated}}</span>{{/if}}
                                             {{#if entry.isShield}}<span class="load-item-summary">Shield · {{entry.defenseDice}} Defense Dice</span>{{/if}}
                                             {{#if entry.isOther}}<span class="load-item-summary">Other item</span>{{/if}}
@@ -1458,6 +1519,93 @@
                         <p class="load-empty">Nothing is stored.</p>
                     {{/if}}
                 </div>
+            </section>
+            <section class="crafting-section" data-view-state-key="inventory-crafting">
+                <h2>Crafting &amp; Repair</h2>
+                {{#if crafting.active}}
+                    <article class="crafting-active-task">
+                        <header>
+                            <h3>{{crafting.task.itemName}}</h3>
+                            <span>{{crafting.task.categoryLabel}} · {{crafting.task.templateLabel}}</span>
+                        </header>
+                        <div class="crafting-task-summary">
+                            <p><strong>Extended progress:</strong> {{crafting.task.successes}} / {{crafting.task.target}} successes</p>
+                            <p><strong>Time spent:</strong> {{crafting.task.timeSpentLabel}}</p>
+                            <p><strong>Roll:</strong> {{crafting.task.attributeLabel}} + {{crafting.task.abilityLabel}} · Difficulty {{crafting.task.difficulty}}</p>
+                            <p><strong>Time per roll:</strong> {{crafting.task.timePerRollLabel}}</p>
+                            {{#if crafting.task.hasSpiritualityTarget}}
+                                <p><strong>Spirituality invested:</strong> {{crafting.task.spiritualityInvested}} / {{crafting.task.spiritualityTarget}}</p>
+                                <p><strong>Uses:</strong> {{crafting.task.uses}}</p>
+                            {{/if}}
+                        </div>
+                        <p class="crafting-task-locked-note">This task’s setup stays fixed until it is completed or cancelled. A catastrophic failure destroys the work and clears its progress.</p>
+                        <div class="crafting-task-actions">
+                            <button type="button" class="crafting-roll-button" data-crafting-roll {{#unless editable}}disabled{{/unless}}>Make Crafting / Repair Roll</button>
+                            <button type="button" class="crafting-cancel-button" data-crafting-cancel="{{crafting.task.id}}" {{#unless editable}}disabled{{/unless}}>Cancel Task</button>
+                        </div>
+                    </article>
+                {{else}}
+                    <div class="crafting-setup-fields">
+                        <label>Attribute
+                            <select data-crafting-setup="attribute" {{#unless editable}}disabled{{/unless}}>
+                                {{#each crafting.attributeOptions as |option|}}
+                                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                {{/each}}
+                            </select>
+                        </label>
+                        <label>Ability
+                            <select data-crafting-setup="ability" {{#unless editable}}disabled{{/unless}}>
+                                {{#each crafting.abilityOptions as |option|}}
+                                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                {{/each}}
+                            </select>
+                        </label>
+                        <label>Item to craft or repair
+                            <input type="text" maxlength="120" value="{{crafting.setup.itemName}}" data-crafting-setup="itemName" {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                    </div>
+
+                    <div class="crafting-category-grid">
+                        <section class="crafting-category">
+                            <h3>Regular Items</h3>
+                            <label>Template
+                                <select data-crafting-template="regular" {{#unless editable}}disabled{{/unless}}>
+                                    {{#each crafting.regularTemplates as |template|}}
+                                        <option value="{{template.key}}" {{#if template.selected}}selected{{/if}}>{{template.optionLabel}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+                            <div class="crafting-custom-fields" data-crafting-custom-fields="regular" {{#unless (eq crafting.setup.regularTemplate "custom")}}hidden{{/unless}}>
+                                <label>Template name<input type="text" maxlength="120" value="{{crafting.setup.customRegular.templateLabel}}" data-crafting-custom="regular-templateLabel" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Difficulty<input type="number" min="3" max="10" step="1" value="{{crafting.setup.customRegular.difficulty}}" data-crafting-custom="regular-difficulty" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Target successes<input type="number" min="1" step="1" value="{{crafting.setup.customRegular.target}}" data-crafting-custom="regular-target" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Hours per roll<input type="number" min="0.1" step="0.1" value="{{crafting.setup.customRegular.timePerRollHours}}" data-crafting-custom="regular-timePerRollHours" {{#unless editable}}disabled{{/unless}}></label>
+                            </div>
+                            <button type="button" data-crafting-start="regular" {{#unless editable}}disabled{{/unless}}>Start Regular Task</button>
+                        </section>
+
+                        <section class="crafting-category">
+                            <h3>Mystical Items</h3>
+                            <label>Template
+                                <select data-crafting-template="mystical" {{#unless editable}}disabled{{/unless}}>
+                                    {{#each crafting.mysticalTemplates as |template|}}
+                                        <option value="{{template.key}}" {{#if template.selected}}selected{{/if}}>{{template.optionLabel}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+                            <div class="crafting-custom-fields" data-crafting-custom-fields="mystical" {{#unless (eq crafting.setup.mysticalTemplate "custom")}}hidden{{/unless}}>
+                                <label>Template name<input type="text" maxlength="120" value="{{crafting.setup.customMystical.templateLabel}}" data-crafting-custom="mystical-templateLabel" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Difficulty<input type="number" min="3" max="10" step="1" value="{{crafting.setup.customMystical.difficulty}}" data-crafting-custom="mystical-difficulty" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Target successes<input type="number" min="1" step="1" value="{{crafting.setup.customMystical.target}}" data-crafting-custom="mystical-target" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Hours per roll<input type="number" min="0.1" step="0.1" value="{{crafting.setup.customMystical.timePerRollHours}}" data-crafting-custom="mystical-timePerRollHours" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Spirituality target<input type="number" min="1" step="1" value="{{crafting.setup.customMystical.spiritualityTarget}}" data-crafting-custom="mystical-spiritualityTarget" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Uses<input type="text" maxlength="120" value="{{crafting.setup.customMystical.uses}}" data-crafting-custom="mystical-uses" {{#unless editable}}disabled{{/unless}}></label>
+                            </div>
+                            <button type="button" data-crafting-start="mystical" {{#unless editable}}disabled{{/unless}}>Start Mystical Task</button>
+                        </section>
+                    </div>
+                    <p class="crafting-task-locked-note">Mystical items spend their Spirituality target in installments, limited by the normal per-roll investment cap. Potions, talismans, and rituals are Narrator-led roleplay and do not use an automatic crafting roll.</p>
+                {{/if}}
             </section>
             </div>
         </div>

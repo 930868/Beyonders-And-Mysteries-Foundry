@@ -262,6 +262,104 @@
                     </div>
                 </details>
                 {{/if}}
+                {{#if baseModifierSections.stabilityRoll}}
+                <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="base-stability-roll">
+                    <summary>Stability Roll <button type="button" class="modifier-section-remove" title="Remove Stability Roll modifier" data-power-modifier-section-action="remove" data-power-modifier-type="stabilityRoll" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <div class="attack-modifier-track">
+                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{baseStabilityRollModifier.modifier}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="modifier" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{baseStabilityRollModifier.difficultyReduction}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="difficultyReduction" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{baseStabilityRollModifier.automaticSuccesses}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="activeByDefault" data-power-version="base" {{#if baseStabilityRollModifier.activeByDefault}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Active by default</span></label>
+                        <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{baseStabilityRollModifier.description}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="description" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.determinationRoll}}
+                <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="base-determination-roll">
+                    <summary>Determination Roll <button type="button" class="modifier-section-remove" title="Remove Determination Roll modifier" data-power-modifier-section-action="remove" data-power-modifier-type="determinationRoll" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <div class="attack-modifier-track">
+                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{baseDeterminationRollModifier.modifier}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="modifier" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{baseDeterminationRollModifier.difficultyReduction}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="difficultyReduction" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{baseDeterminationRollModifier.automaticSuccesses}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="activeByDefault" data-power-version="base" {{#if baseDeterminationRollModifier.activeByDefault}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Active by default</span></label>
+                        <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{baseDeterminationRollModifier.description}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="description" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.sequenceRoll}}
+                <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="base-sequence-roll">
+                    <summary>Sequence Roll <button type="button" class="modifier-section-remove" title="Remove Sequence Roll modifier" data-power-modifier-section-action="remove" data-power-modifier-type="sequenceRoll" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <div class="attack-modifier-track">
+                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{baseSequenceRollModifier.modifier}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="modifier" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{baseSequenceRollModifier.difficultyReduction}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="difficultyReduction" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{baseSequenceRollModifier.automaticSuccesses}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="activeByDefault" data-power-version="base" {{#if baseSequenceRollModifier.activeByDefault}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Active by default</span></label>
+                        <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{baseSequenceRollModifier.description}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="description" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.unspecifiedRoll}}
+                <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="base-unspecified-roll">
+                    <summary>Unspecified Roll <button type="button" class="modifier-section-remove" title="Remove Unspecified Roll modifier" data-power-modifier-section-action="remove" data-power-modifier-type="unspecifiedRoll" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>These modifiers can be selected in any roll dialog.</p>
+                    <div class="attack-modifier-track">
+                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{baseUnspecifiedRoll.modifier}}" data-power-field="unspecifiedRollModifier" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{baseUnspecifiedRoll.difficultyReduction}}" data-power-field="unspecifiedRollDifficultyReduction" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{baseUnspecifiedRoll.automaticSuccesses}}" data-power-field="unspecifiedRollAutomaticSuccesses" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="unspecifiedRollActiveByDefault" data-power-version="base" {{#if baseUnspecifiedRoll.activeByDefault}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Active by default</span></label>
+                        <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{baseUnspecifiedRoll.description}}" data-power-field="unspecifiedRollDescription" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                    <button type="button" data-power-unspecified-roll-action="add" data-power-version="base" title="Add another Unspecified Roll modifier" {{#unless editable}}disabled{{/unless}}>+ Add another</button>
+                    {{#each baseUnspecifiedRoll.additionalRules as |rule|}}
+                        <section class="unspecified-roll-additional-rule">
+                            <header><strong>Additional modifier</strong><button type="button" class="modifier-section-remove" data-power-unspecified-roll-action="remove" data-power-unspecified-roll-index="{{@index}}" data-power-version="base" title="Remove this modifier" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                            <div class="attack-modifier-track">
+                                <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{rule.modifier}}" data-power-unspecified-roll-rule="modifier" data-power-unspecified-roll-index="{{@index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{rule.difficultyReduction}}" data-power-unspecified-roll-rule="difficultyReduction" data-power-unspecified-roll-index="{{@index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{rule.automaticSuccesses}}" data-power-unspecified-roll-rule="automaticSuccesses" data-power-unspecified-roll-index="{{@index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                <label class="beyonder-power-ability-default"><input type="checkbox" data-power-unspecified-roll-rule="activeByDefault" data-power-unspecified-roll-index="{{@index}}" data-power-version="base" {{#if rule.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{rule.description}}" data-power-unspecified-roll-rule="description" data-power-unspecified-roll-index="{{@index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                            </div>
+                        </section>
+                    {{/each}}
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.reduceSanityPenalty}}
+                <details class="beyonder-power-modifier-subsection sanity-penalty-reduction-settings" data-view-state-key="base-reduce-sanity-penalty">
+                    <summary>Reduce Sanity Penalty <button type="button" class="modifier-section-remove" title="Remove Reduce Sanity Penalty" data-power-modifier-section-action="remove" data-power-modifier-type="reduceSanityPenalty" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Negate up to this many points of Sanity Penalty when a roll is affected. Sanity Penalty is the amount Stability lowers Effective Determination.</p>
+                    <label>Points Negated<input type="number" min="1" max="10" step="1" value="{{baseSanityPenaltyReduction.amount}}" data-power-field="sanityPenaltyReductionAmount" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.reduceDamagePenalty}}
+                <details class="beyonder-power-modifier-subsection damage-penalty-reduction-settings" data-view-state-key="base-damage-penalty-reduction">
+                    <summary>Reduce Damage Penalty <button type="button" class="modifier-section-remove" title="Remove Reduce Damage Penalty" data-power-modifier-section-action="remove" data-power-modifier-type="reduceDamagePenalty" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Reduce wound penalty dice on Physical rolls. This stacks with Bashing damage and other reductions, to a minimum penalty of zero.</p>
+                    <div class="damage-penalty-reduction-fields">
+                        <label>Dice Reduced<input type="number" min="0" max="5" step="1" value="{{baseDamagePenaltyReduction.amount}}" data-power-field="damagePenaltyReductionAmount" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="damagePenaltyReductionActiveByDefault" data-power-version="base" {{#if baseDamagePenaltyReduction.activeByDefault}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Active by default</span></label>
+                        <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{baseDamagePenaltyReduction.description}}" data-power-field="damagePenaltyReductionDescription" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.reduceDigestionTarget}}
+                <details class="beyonder-power-modifier-subsection digestion-target-reduction-settings" data-view-state-key="base-reduce-digestion-target">
+                    <summary>Reduce Digestion Target <button type="button" class="modifier-section-remove" title="Remove Reduce Digestion Target" data-power-modifier-section-action="remove" data-power-modifier-type="reduceDigestionTarget" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Reduce the character's maximum Digestion target by this amount.</p>
+                    <label>Target Reduced<input type="number" min="0" step="1" value="{{baseDigestionTargetReduction}}" data-power-field="digestionTargetReductionAmount" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.onTheBrink}}
+                <details class="beyonder-power-modifier-subsection on-the-brink-settings" data-view-state-key="base-on-the-brink">
+                    <summary>On the Brink <button type="button" class="modifier-section-remove" title="Remove On the Brink modifier" data-power-modifier-section-action="remove" data-power-modifier-type="onTheBrink" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>These bonuses are available on rolls to stay conscious while On the Brink.</p>
+                    <div class="on-the-brink-fields">
+                        <label>Extra Dice<input type="number" min="0" max="100" step="1" value="{{baseOnTheBrinkModifier.extraDice}}" data-power-field="onTheBrinkExtraDice" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{baseOnTheBrinkModifier.difficultyReduction}}" data-power-field="onTheBrinkDifficultyReduction" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{baseOnTheBrinkModifier.automaticSuccesses}}" data-power-field="onTheBrinkAutomaticSuccesses" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                    </div>
+                </details>
+                {{/if}}
                 {{#if baseModifierSections.newResource}}
                 <section class="beyonder-power-new-resource">
                     <header><strong>New Resource</strong><button type="button" class="modifier-section-remove" title="Remove New Resource modifier" data-power-modifier-section-action="remove" data-power-modifier-type="newResource" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></header>
@@ -306,6 +404,71 @@
                                             {{/each}}
                                         </div>
                                     {{/if}}
+                                    {{#if modifier.isUnspecifiedRoll}}
+                                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{modifier.unspecifiedRoll.modifier}}" data-power-field="newResourceTiedUnspecifiedRollModifier" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{modifier.unspecifiedRoll.difficultyReduction}}" data-power-field="newResourceTiedUnspecifiedRollDifficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{modifier.unspecifiedRoll.automaticSuccesses}}" data-power-field="newResourceTiedUnspecifiedRollAutomaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="newResourceTiedUnspecifiedRollActiveByDefault" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#if modifier.unspecifiedRoll.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                        <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.unspecifiedRoll.description}}" data-power-field="newResourceTiedUnspecifiedRollDescription" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <button type="button" data-power-unspecified-roll-action="add" data-power-tied-index="{{modifier.index}}" data-power-version="base" title="Add another Unspecified Roll modifier" {{#unless @root.editable}}disabled{{/unless}}>+ Add another</button>
+                                        {{#each modifier.unspecifiedRoll.additionalRules as |rule|}}
+                                            <section class="unspecified-roll-additional-rule">
+                                                <header><strong>Additional modifier</strong><button type="button" class="modifier-section-remove" data-power-unspecified-roll-action="remove" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="base" title="Remove this modifier" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                                                <div class="attack-modifier-track">
+                                                    <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{rule.modifier}}" data-power-unspecified-roll-rule="modifier" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{rule.difficultyReduction}}" data-power-unspecified-roll-rule="difficultyReduction" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{rule.automaticSuccesses}}" data-power-unspecified-roll-rule="automaticSuccesses" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label class="beyonder-power-ability-default"><input type="checkbox" data-power-unspecified-roll-rule="activeByDefault" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="base" {{#if rule.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                    <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{rule.description}}" data-power-unspecified-roll-rule="description" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                </div>
+                                            </section>
+                                        {{/each}}
+                                    {{/if}}
+                                    {{#if modifier.isStabilityRoll}}
+                                        <div class="attack-modifier-track">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" value="{{modifier.stabilityRollModifier.modifier}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="modifier" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" value="{{modifier.stabilityRollModifier.difficultyReduction}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="difficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" value="{{modifier.stabilityRollModifier.automaticSuccesses}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="activeByDefault" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#if modifier.stabilityRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{modifier.stabilityRollModifier.description}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="description" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    {{/if}}
+                                    {{#if modifier.isDeterminationRoll}}
+                                        <div class="attack-modifier-track">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" value="{{modifier.determinationRollModifier.modifier}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="modifier" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" value="{{modifier.determinationRollModifier.difficultyReduction}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="difficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" value="{{modifier.determinationRollModifier.automaticSuccesses}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="activeByDefault" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#if modifier.determinationRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{modifier.determinationRollModifier.description}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="description" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    {{/if}}
+                                    {{#if modifier.isSequenceRoll}}
+                                        <div class="attack-modifier-track">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" value="{{modifier.sequenceRollModifier.modifier}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="modifier" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" value="{{modifier.sequenceRollModifier.difficultyReduction}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="difficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" value="{{modifier.sequenceRollModifier.automaticSuccesses}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="activeByDefault" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#if modifier.sequenceRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{modifier.sequenceRollModifier.description}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="description" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    {{/if}}
+                                    {{#if modifier.isReduceDamagePenalty}}
+                                        <label>Damage Penalty Dice Reduced<input type="number" min="0" max="5" step="1" value="{{modifier.damagePenaltyReduction.amount}}" data-power-field="newResourceTiedDamagePenaltyReductionAmount" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.damagePenaltyReduction.description}}" data-power-field="newResourceTiedDamagePenaltyReductionDescription" data-power-tied-index="{{modifier.index}}" data-power-version="base" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    {{/if}}
+                                    {{#if modifier.isReduceDigestionTarget}}
+                                        <label>Digestion Target Reduced<input type="number" min="0" step="1" value="{{modifier.digestionTargetReduction}}" data-power-field="newResourceTiedDigestionTargetReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    {{/if}}
+                                    {{#if modifier.isReduceSanityPenalty}}
+                                        <p class="new-resource-tied-description">Negate up to this many points of Sanity Penalty while this resource is above its threshold. Sanity Penalty is the amount Stability lowers Effective Determination.</p>
+                                        <label>Points Negated<input type="number" min="1" max="10" step="1" value="{{modifier.sanityPenaltyReduction.amount}}" data-power-field="newResourceTiedSanityPenaltyReductionAmount" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    {{/if}}
+                                    {{#if modifier.isOnTheBrink}}
+                                        <div class="on-the-brink-fields">
+                                            <label>Extra Dice<input type="number" min="0" max="100" step="1" value="{{modifier.onTheBrinkModifier.extraDice}}" data-power-field="newResourceTiedOnTheBrinkExtraDice" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{modifier.onTheBrinkModifier.difficultyReduction}}" data-power-field="newResourceTiedOnTheBrinkDifficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{modifier.onTheBrinkModifier.automaticSuccesses}}" data-power-field="newResourceTiedOnTheBrinkAutomaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    {{/if}}
                                     {{#if modifier.isIntegrityRecovery}}
                                         <div class="integrity-recovery-levels">
                                             <label>Bashing<input type="number" min="0" max="100" step="1" value="{{modifier.integrityRecovery.bashing}}" placeholder="Choose when used" data-power-field="newResourceTiedIntegrityRecoveryBashing" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
@@ -336,6 +499,25 @@
                                                 </section>
                                             {{/each}}
                                         </div>
+                                    {{/if}}
+                                    {{#if modifier.isIgnoreConditions}}
+                                        <div class="ignore-condition-list">
+                                            {{#each modifier.ignoreConditions as |condition|}}
+                                            <div class="ignore-condition-row">
+                                                <strong>{{condition.label}}</strong>
+                                                {{#if condition.hasLevels}}<label>Levels ignored<input type="number" min="1" max="{{condition.maxLevels}}" step="1" value="{{condition.levels}}" data-power-field="ignoreConditionLevels" data-power-ignore-condition-index="{{condition.index}}" data-power-tied-index="{{../index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}
+                                                <button type="button" class="damage-immunity-remove" data-power-ignore-condition-action="remove" data-power-ignore-condition-index="{{condition.index}}" data-power-tied-index="{{../index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                            </div>
+                                            {{/each}}
+                                        </div>
+                                        {{#if modifier.availableIgnoreConditions.length}}
+                                        <details class="modifier-add-menu">
+                                            <summary aria-label="Add condition to ignore" title="Add condition">+</summary>
+                                            <div class="modifier-add-menu-options">
+                                                {{#each modifier.availableIgnoreConditions as |condition|}}<button type="button" data-power-ignore-condition-action="add" data-power-ignore-condition="{{condition.value}}" data-power-tied-index="{{../index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{condition.category}}: {{condition.label}}</button>{{/each}}
+                                            </div>
+                                        </details>
+                                        {{/if}}
                                     {{/if}}
                                 </div>
                             </div>
@@ -412,6 +594,31 @@
                             </section>
                         {{/each}}
                     </div>
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.ignoreConditions}}
+                <details class="beyonder-power-modifier-subsection ignore-condition-settings" data-view-state-key="base-ignore-conditions">
+                    <summary>Ignore Condition <button type="button" class="modifier-section-remove" title="Remove Ignore Condition modifier" data-power-modifier-section-action="remove" data-power-modifier-type="ignoreConditions" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Selected conditions remain visible on the character sheet, but their effects are ignored. Bleeding and Exhaustion are reduced by the selected levels.</p>
+                    {{#if baseIgnoreConditions.length}}
+                    <div class="ignore-condition-list">
+                        {{#each baseIgnoreConditions as |condition|}}
+                        <div class="ignore-condition-row">
+                            <strong>{{condition.label}}</strong>
+                            {{#if condition.hasLevels}}<label>Levels ignored<input type="number" min="1" max="{{condition.maxLevels}}" step="1" value="{{condition.levels}}" data-power-field="ignoreConditionLevels" data-power-ignore-condition-index="{{condition.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}
+                            <button type="button" class="damage-immunity-remove" data-power-ignore-condition-action="remove" data-power-ignore-condition-index="{{condition.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                        </div>
+                        {{/each}}
+                    </div>
+                    {{/if}}
+                    {{#if baseAvailableIgnoreConditions.length}}
+                    <details class="modifier-add-menu">
+                        <summary aria-label="Add condition to ignore" title="Add condition">+</summary>
+                        <div class="modifier-add-menu-options">
+                            {{#each baseAvailableIgnoreConditions as |condition|}}<button type="button" data-power-ignore-condition-action="add" data-power-ignore-condition="{{condition.value}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{condition.category}}: {{condition.label}}</button>{{/each}}
+                        </div>
+                    </details>
+                    {{/if}}
                 </details>
                 {{/if}}
             </div>
@@ -692,6 +899,104 @@
                                         </div>
                                     </details>
                                     {{/if}}
+                                    {{#if upgrade.modifierSections.stabilityRoll}}
+                                    <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="upgrade-{{upgrade.index}}-stability-roll">
+                                        <summary>Stability Roll <button type="button" class="modifier-section-remove" title="Remove Stability Roll modifier" data-power-modifier-section-action="remove" data-power-modifier-type="stabilityRoll" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <div class="attack-modifier-track">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{upgrade.stabilityRollModifier.modifier}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="modifier" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{upgrade.stabilityRollModifier.difficultyReduction}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="difficultyReduction" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{upgrade.stabilityRollModifier.automaticSuccesses}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="activeByDefault" data-power-version="{{upgrade.index}}" {{#if upgrade.stabilityRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{upgrade.stabilityRollModifier.description}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="description" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.determinationRoll}}
+                                    <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="upgrade-{{upgrade.index}}-determination-roll">
+                                        <summary>Determination Roll <button type="button" class="modifier-section-remove" title="Remove Determination Roll modifier" data-power-modifier-section-action="remove" data-power-modifier-type="determinationRoll" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <div class="attack-modifier-track">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{upgrade.determinationRollModifier.modifier}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="modifier" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{upgrade.determinationRollModifier.difficultyReduction}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="difficultyReduction" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{upgrade.determinationRollModifier.automaticSuccesses}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="activeByDefault" data-power-version="{{upgrade.index}}" {{#if upgrade.determinationRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{upgrade.determinationRollModifier.description}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="description" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.sequenceRoll}}
+                                    <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="upgrade-{{upgrade.index}}-sequence-roll">
+                                        <summary>Sequence Roll <button type="button" class="modifier-section-remove" title="Remove Sequence Roll modifier" data-power-modifier-section-action="remove" data-power-modifier-type="sequenceRoll" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <div class="attack-modifier-track">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{upgrade.sequenceRollModifier.modifier}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="modifier" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{upgrade.sequenceRollModifier.difficultyReduction}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="difficultyReduction" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{upgrade.sequenceRollModifier.automaticSuccesses}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="activeByDefault" data-power-version="{{upgrade.index}}" {{#if upgrade.sequenceRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{upgrade.sequenceRollModifier.description}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="description" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.unspecifiedRoll}}
+                                    <details class="beyonder-power-modifier-subsection attack-modifier-settings" data-view-state-key="upgrade-{{upgrade.index}}-unspecified-roll">
+                                        <summary>Unspecified Roll <button type="button" class="modifier-section-remove" title="Remove Unspecified Roll modifier" data-power-modifier-section-action="remove" data-power-modifier-type="unspecifiedRoll" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>These modifiers can be selected in any roll dialog.</p>
+                                        <div class="attack-modifier-track">
+                                            <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{upgrade.unspecifiedRoll.modifier}}" data-power-field="unspecifiedRollModifier" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{upgrade.unspecifiedRoll.difficultyReduction}}" data-power-field="unspecifiedRollDifficultyReduction" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{upgrade.unspecifiedRoll.automaticSuccesses}}" data-power-field="unspecifiedRollAutomaticSuccesses" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="unspecifiedRollActiveByDefault" data-power-version="{{upgrade.index}}" {{#if upgrade.unspecifiedRoll.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{upgrade.unspecifiedRoll.description}}" data-power-field="unspecifiedRollDescription" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                        <button type="button" data-power-unspecified-roll-action="add" data-power-version="{{upgrade.index}}" title="Add another Unspecified Roll modifier" {{#unless @root.editable}}disabled{{/unless}}>+ Add another</button>
+                                        {{#each upgrade.unspecifiedRoll.additionalRules as |rule|}}
+                                            <section class="unspecified-roll-additional-rule">
+                                                <header><strong>Additional modifier</strong><button type="button" class="modifier-section-remove" data-power-unspecified-roll-action="remove" data-power-unspecified-roll-index="{{@index}}" data-power-version="{{../index}}" title="Remove this modifier" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                                                <div class="attack-modifier-track">
+                                                    <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{rule.modifier}}" data-power-unspecified-roll-rule="modifier" data-power-unspecified-roll-index="{{@index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{rule.difficultyReduction}}" data-power-unspecified-roll-rule="difficultyReduction" data-power-unspecified-roll-index="{{@index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{rule.automaticSuccesses}}" data-power-unspecified-roll-rule="automaticSuccesses" data-power-unspecified-roll-index="{{@index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                    <label class="beyonder-power-ability-default"><input type="checkbox" data-power-unspecified-roll-rule="activeByDefault" data-power-unspecified-roll-index="{{@index}}" data-power-version="{{../index}}" {{#if rule.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                    <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{rule.description}}" data-power-unspecified-roll-rule="description" data-power-unspecified-roll-index="{{@index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                </div>
+                                            </section>
+                                        {{/each}}
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.reduceSanityPenalty}}
+                                    <details class="beyonder-power-modifier-subsection sanity-penalty-reduction-settings" data-view-state-key="upgrade-{{upgrade.index}}-reduce-sanity-penalty">
+                                        <summary>Reduce Sanity Penalty <button type="button" class="modifier-section-remove" title="Remove Reduce Sanity Penalty" data-power-modifier-section-action="remove" data-power-modifier-type="reduceSanityPenalty" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>Negate up to this many points of Sanity Penalty when a roll is affected. Sanity Penalty is the amount Stability lowers Effective Determination.</p>
+                                        <label>Points Negated<input type="number" min="1" max="10" step="1" value="{{upgrade.sanityPenaltyReduction.amount}}" data-power-field="sanityPenaltyReductionAmount" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.reduceDamagePenalty}}
+                                    <details class="beyonder-power-modifier-subsection damage-penalty-reduction-settings" data-view-state-key="upgrade-{{upgrade.index}}-damage-penalty-reduction">
+                                        <summary>Reduce Damage Penalty <button type="button" class="modifier-section-remove" title="Remove Reduce Damage Penalty" data-power-modifier-section-action="remove" data-power-modifier-type="reduceDamagePenalty" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>Reduce wound penalty dice on Physical rolls. This stacks with Bashing damage and other reductions, to a minimum penalty of zero.</p>
+                                        <div class="damage-penalty-reduction-fields">
+                                            <label>Dice Reduced<input type="number" min="0" max="5" step="1" value="{{upgrade.damagePenaltyReduction.amount}}" data-power-field="damagePenaltyReductionAmount" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="damagePenaltyReductionActiveByDefault" data-power-version="{{upgrade.index}}" {{#if upgrade.damagePenaltyReduction.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{upgrade.damagePenaltyReduction.description}}" data-power-field="damagePenaltyReductionDescription" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.reduceDigestionTarget}}
+                                    <details class="beyonder-power-modifier-subsection digestion-target-reduction-settings" data-view-state-key="upgrade-{{upgrade.index}}-reduce-digestion-target">
+                                        <summary>Reduce Digestion Target <button type="button" class="modifier-section-remove" title="Remove Reduce Digestion Target" data-power-modifier-section-action="remove" data-power-modifier-type="reduceDigestionTarget" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>Reduce the character's maximum Digestion target by this amount.</p>
+                                        <label>Target Reduced<input type="number" min="0" step="1" value="{{upgrade.digestionTargetReduction}}" data-power-field="digestionTargetReductionAmount" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.onTheBrink}}
+                                    <details class="beyonder-power-modifier-subsection on-the-brink-settings" data-view-state-key="upgrade-{{upgrade.index}}-on-the-brink">
+                                        <summary>On the Brink <button type="button" class="modifier-section-remove" title="Remove On the Brink modifier" data-power-modifier-section-action="remove" data-power-modifier-type="onTheBrink" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>These bonuses are available on rolls to stay conscious while On the Brink.</p>
+                                        <div class="on-the-brink-fields">
+                                            <label>Extra Dice<input type="number" min="0" max="100" step="1" value="{{upgrade.onTheBrinkModifier.extraDice}}" data-power-field="onTheBrinkExtraDice" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{upgrade.onTheBrinkModifier.difficultyReduction}}" data-power-field="onTheBrinkDifficultyReduction" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{upgrade.onTheBrinkModifier.automaticSuccesses}}" data-power-field="onTheBrinkAutomaticSuccesses" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        </div>
+                                    </details>
+                                    {{/if}}
                                     {{#if upgrade.modifierSections.newResource}}
                                     <section class="beyonder-power-new-resource">
                                         <header><strong>New Resource</strong><button type="button" class="modifier-section-remove" title="Remove New Resource modifier" data-power-modifier-section-action="remove" data-power-modifier-type="newResource" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
@@ -736,6 +1041,71 @@
                                                                 {{/each}}
                                                             </div>
                                                         {{/if}}
+                                                    {{#if modifier.isUnspecifiedRoll}}
+                                                        <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{modifier.unspecifiedRoll.modifier}}" data-power-field="newResourceTiedUnspecifiedRollModifier" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{modifier.unspecifiedRoll.difficultyReduction}}" data-power-field="newResourceTiedUnspecifiedRollDifficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{modifier.unspecifiedRoll.automaticSuccesses}}" data-power-field="newResourceTiedUnspecifiedRollAutomaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        <label class="beyonder-power-ability-default"><input type="checkbox" data-power-field="newResourceTiedUnspecifiedRollActiveByDefault" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#if modifier.unspecifiedRoll.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                        <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.unspecifiedRoll.description}}" data-power-field="newResourceTiedUnspecifiedRollDescription" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        <button type="button" data-power-unspecified-roll-action="add" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" title="Add another Unspecified Roll modifier" {{#unless @root.editable}}disabled{{/unless}}>+ Add another</button>
+                                                        {{#each modifier.unspecifiedRoll.additionalRules as |rule|}}
+                                                            <section class="unspecified-roll-additional-rule">
+                                                                <header><strong>Additional modifier</strong><button type="button" class="modifier-section-remove" data-power-unspecified-roll-action="remove" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" title="Remove this modifier" {{#unless @root.editable}}disabled{{/unless}}>×</button></header>
+                                                                <div class="attack-modifier-track">
+                                                                    <label>Extra Dice<input type="number" min="-100" max="100" step="1" value="{{rule.modifier}}" data-power-unspecified-roll-rule="modifier" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                    <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{rule.difficultyReduction}}" data-power-unspecified-roll-rule="difficultyReduction" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                    <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{rule.automaticSuccesses}}" data-power-unspecified-roll-rule="automaticSuccesses" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                    <label class="beyonder-power-ability-default"><input type="checkbox" data-power-unspecified-roll-rule="activeByDefault" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" {{#if rule.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                                    <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{rule.description}}" data-power-unspecified-roll-rule="description" data-power-unspecified-roll-index="{{@index}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                </div>
+                                                            </section>
+                                                        {{/each}}
+                                                    {{/if}}
+                                                    {{#if modifier.isStabilityRoll}}
+                                                        <div class="attack-modifier-track">
+                                                            <label>Extra Dice<input type="number" min="-100" max="100" value="{{modifier.stabilityRollModifier.modifier}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="modifier" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Reduce Difficulty<input type="number" min="0" max="9" value="{{modifier.stabilityRollModifier.difficultyReduction}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="difficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Automatic Successes<input type="number" min="0" max="100" value="{{modifier.stabilityRollModifier.automaticSuccesses}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="activeByDefault" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#if modifier.stabilityRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{modifier.stabilityRollModifier.description}}" data-power-special-roll="stabilityRollModifier" data-power-special-roll-property="description" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        </div>
+                                                    {{/if}}
+                                                    {{#if modifier.isDeterminationRoll}}
+                                                        <div class="attack-modifier-track">
+                                                            <label>Extra Dice<input type="number" min="-100" max="100" value="{{modifier.determinationRollModifier.modifier}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="modifier" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Reduce Difficulty<input type="number" min="0" max="9" value="{{modifier.determinationRollModifier.difficultyReduction}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="difficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Automatic Successes<input type="number" min="0" max="100" value="{{modifier.determinationRollModifier.automaticSuccesses}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="activeByDefault" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#if modifier.determinationRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{modifier.determinationRollModifier.description}}" data-power-special-roll="determinationRollModifier" data-power-special-roll-property="description" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        </div>
+                                                    {{/if}}
+                                                    {{#if modifier.isSequenceRoll}}
+                                                        <div class="attack-modifier-track">
+                                                            <label>Extra Dice<input type="number" min="-100" max="100" value="{{modifier.sequenceRollModifier.modifier}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="modifier" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Reduce Difficulty<input type="number" min="0" max="9" value="{{modifier.sequenceRollModifier.difficultyReduction}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="difficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label>Automatic Successes<input type="number" min="0" max="100" value="{{modifier.sequenceRollModifier.automaticSuccesses}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="automaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            <label class="beyonder-power-ability-default"><input type="checkbox" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="activeByDefault" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#if modifier.sequenceRollModifier.activeByDefault}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Active by default</span></label>
+                                                            <label class="beyonder-power-modifier-description"><span>Applies when</span><input type="text" maxlength="200" value="{{modifier.sequenceRollModifier.description}}" data-power-special-roll="sequenceRollModifier" data-power-special-roll-property="description" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                        </div>
+                                                    {{/if}}
+                                                                {{#if modifier.isReduceDamagePenalty}}
+                                                                    <label>Damage Penalty Dice Reduced<input type="number" min="0" max="5" step="1" value="{{modifier.damagePenaltyReduction.amount}}" data-power-field="newResourceTiedDamagePenaltyReductionAmount" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                    <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.damagePenaltyReduction.description}}" data-power-field="newResourceTiedDamagePenaltyReductionDescription" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                {{/if}}
+                                                                {{#if modifier.isReduceDigestionTarget}}
+                                                                    <label>Digestion Target Reduced<input type="number" min="0" step="1" value="{{modifier.digestionTargetReduction}}" data-power-field="newResourceTiedDigestionTargetReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                {{/if}}
+                                    {{#if modifier.isReduceSanityPenalty}}
+                                        <p class="new-resource-tied-description">Negate up to this many points of Sanity Penalty while this resource is above its threshold. Sanity Penalty is the amount Stability lowers Effective Determination.</p>
+                                        <label>Points Negated<input type="number" min="1" max="10" step="1" value="{{modifier.sanityPenaltyReduction.amount}}" data-power-field="newResourceTiedSanityPenaltyReductionAmount" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    {{/if}}
+                                                        {{#if modifier.isOnTheBrink}}
+                                                            <div class="on-the-brink-fields">
+                                                                <label>Extra Dice<input type="number" min="0" max="100" step="1" value="{{modifier.onTheBrinkModifier.extraDice}}" data-power-field="newResourceTiedOnTheBrinkExtraDice" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                <label>Reduce Difficulty<input type="number" min="0" max="9" step="1" value="{{modifier.onTheBrinkModifier.difficultyReduction}}" data-power-field="newResourceTiedOnTheBrinkDifficultyReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                                <label>Automatic Successes<input type="number" min="0" max="100" step="1" value="{{modifier.onTheBrinkModifier.automaticSuccesses}}" data-power-field="newResourceTiedOnTheBrinkAutomaticSuccesses" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                                            </div>
+                                                        {{/if}}
                                                         {{#if modifier.isIntegrityRecovery}}
                                                             <div class="integrity-recovery-levels">
                                                                 <label>Bashing<input type="number" min="0" max="100" step="1" value="{{modifier.integrityRecovery.bashing}}" placeholder="Choose when used" data-power-field="newResourceTiedIntegrityRecoveryBashing" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
@@ -766,6 +1136,25 @@
                                                                     </section>
                                                                 {{/each}}
                                                             </div>
+                                                        {{/if}}
+                                                        {{#if modifier.isIgnoreConditions}}
+                                                            <div class="ignore-condition-list">
+                                                                {{#each modifier.ignoreConditions as |condition|}}
+                                                                <div class="ignore-condition-row">
+                                                                    <strong>{{condition.label}}</strong>
+                                                                    {{#if condition.hasLevels}}<label>Levels ignored<input type="number" min="1" max="{{condition.maxLevels}}" step="1" value="{{condition.levels}}" data-power-field="ignoreConditionLevels" data-power-ignore-condition-index="{{condition.index}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}
+                                                                    <button type="button" class="damage-immunity-remove" data-power-ignore-condition-action="remove" data-power-ignore-condition-index="{{condition.index}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                                                </div>
+                                                                {{/each}}
+                                                            </div>
+                                                            {{#if modifier.availableIgnoreConditions.length}}
+                                                            <details class="modifier-add-menu">
+                                                                <summary aria-label="Add condition to ignore" title="Add condition">+</summary>
+                                                                <div class="modifier-add-menu-options">
+                                                                    {{#each modifier.availableIgnoreConditions as |condition|}}<button type="button" data-power-ignore-condition-action="add" data-power-ignore-condition="{{condition.value}}" data-power-tied-index="{{../index}}" data-power-version="{{../../index}}" {{#unless @root.editable}}disabled{{/unless}}>{{condition.category}}: {{condition.label}}</button>{{/each}}
+                                                                </div>
+                                                            </details>
+                                                            {{/if}}
                                                         {{/if}}
                                                     </div>
                                                 </div>
@@ -842,6 +1231,31 @@
                                                 </section>
                                             {{/each}}
                                         </div>
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.ignoreConditions}}
+                                    <details class="beyonder-power-modifier-subsection ignore-condition-settings" data-view-state-key="upgrade-{{upgrade.index}}-ignore-conditions">
+                                        <summary>Ignore Condition <button type="button" class="modifier-section-remove" title="Remove Ignore Condition modifier" data-power-modifier-section-action="remove" data-power-modifier-type="ignoreConditions" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>Selected conditions remain visible on the character sheet, but their effects are ignored. Bleeding and Exhaustion are reduced by the selected levels.</p>
+                                        {{#if upgrade.ignoreConditions.length}}
+                                        <div class="ignore-condition-list">
+                                            {{#each upgrade.ignoreConditions as |condition|}}
+                                            <div class="ignore-condition-row">
+                                                <strong>{{condition.label}}</strong>
+                                                {{#if condition.hasLevels}}<label>Levels ignored<input type="number" min="1" max="{{condition.maxLevels}}" step="1" value="{{condition.levels}}" data-power-field="ignoreConditionLevels" data-power-ignore-condition-index="{{condition.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}
+                                                <button type="button" class="damage-immunity-remove" data-power-ignore-condition-action="remove" data-power-ignore-condition-index="{{condition.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                            </div>
+                                            {{/each}}
+                                        </div>
+                                        {{/if}}
+                                        {{#if upgrade.availableIgnoreConditions.length}}
+                                        <details class="modifier-add-menu">
+                                            <summary aria-label="Add condition to ignore" title="Add condition">+</summary>
+                                            <div class="modifier-add-menu-options">
+                                                {{#each upgrade.availableIgnoreConditions as |condition|}}<button type="button" data-power-ignore-condition-action="add" data-power-ignore-condition="{{condition.value}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}>{{condition.category}}: {{condition.label}}</button>{{/each}}
+                                            </div>
+                                        </details>
+                                        {{/if}}
                                     </details>
                                     {{/if}}
                                 </div>

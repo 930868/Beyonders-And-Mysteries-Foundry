@@ -6,6 +6,7 @@ import {
 } from "../models/beyonderPower.js";
 import {INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
 import {captureSheetViewState, preserveSheetViewState} from "../sheets/sheetViewState.js";
+import {cloneSheetData as cloneData} from "./modifierSheetHelpers.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ItemSheetV2} = foundry.applications.sheets;
@@ -65,10 +66,6 @@ function makeModifierBlock(system, key, label) {
         availableAbilities:available(BEYONDER_POWER_ABILITY_OPTIONS, abilityModifiers),
         availableAttributes:available(BEYONDER_POWER_ATTRIBUTE_OPTIONS, attributeModifiers)
     };
-}
-
-function cloneData(value) {
-    return foundry.utils.deepClone(value ?? {});
 }
 
 export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {

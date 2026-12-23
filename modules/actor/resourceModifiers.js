@@ -1,4 +1,4 @@
-import {getEffectiveBeyonderPowerVersion, NEW_RESOURCE_VALUES_FLAG} from "../models/beyonderPower.js";
+import {getEffectiveBeyonderPowerVersion, NEW_RESOURCE_VALUES_FLAG, normalizeNewResource} from "../models/beyonderPower.js";
 
 /** Return all New Resource tied modifiers whose threshold is currently met. */
 export function getActiveNewResourceTiedModifiers(actor) {
@@ -8,8 +8,9 @@ export function getActiveNewResourceTiedModifiers(actor) {
     const active = [];
 
     for (const item of Array.from(actor.items ?? [])) {
-        if (item.type !== "BeyonderPower") continue;
-        const resource = getEffectiveBeyonderPowerVersion(item.system, sequence).newResource;
+        const resource = item.type === "BeyonderPower"
+            ? getEffectiveBeyonderPowerVersion(item.system, sequence).newResource
+            : item.type === "Advantage" ? normalizeNewResource(item.system?.newResource) : null;
         if (!String(resource?.name ?? "").trim()) continue;
 
         const rawAmount = Object.hasOwn(amounts, item.id) ? Number(amounts[item.id]) : resource.minimum;

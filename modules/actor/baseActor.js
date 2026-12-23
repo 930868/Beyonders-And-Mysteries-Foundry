@@ -56,9 +56,9 @@ export class BaseActor extends foundry.abstract.TypeDataModel {
         const limit = sequence > 5 ? 3 : ability.max;
 
         if (ability.value > limit) {
-            throw new Error(
-                `${name} cannot exceed ${limit} at Sequence ${sequence}`
-            );
+            // Sequence changes can leave a dangerous Knowledge above its new
+            // cap. Normalize it during validation so legacy actors still load.
+            ability.value = limit;
         }
     }
     }

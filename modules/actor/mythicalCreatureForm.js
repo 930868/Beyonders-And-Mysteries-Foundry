@@ -9,7 +9,7 @@ export const MYTHICAL_FORM_STAGE_LIMITS = Object.freeze({
     4:Object.freeze({mythicDice:2, mythicBoxes:2, overflowAttributes:0, tokenSizes:["Large"], sequenceDice:1}),
     3:Object.freeze({mythicDice:3, mythicBoxes:3, overflowAttributes:1, tokenSizes:["Large", "Huge"], sequenceDice:2}),
     2:Object.freeze({mythicDice:5, mythicBoxes:5, overflowAttributes:Infinity, tokenSizes:["Huge"], sequenceDice:3}),
-    1:Object.freeze({mythicDice:5, mythicBoxes:5, overflowAttributes:Infinity, tokenSizes:["Huge"], sequenceDice:4}),
+    1:Object.freeze({mythicDice:5, mythicBoxes:5, overflowAttributes:Infinity, tokenSizes:["Huge", "Colossal"], sequenceDice:4}),
     0:Object.freeze({mythicDice:5, mythicBoxes:5, overflowAttributes:Infinity, tokenSizes:["Colossal"], sequenceDice:5})
 });
 
@@ -221,6 +221,13 @@ export async function advanceMythicalFormRound(actor, combatRound = null) {
         roundsElapsed,
         ...(combatRound === null ? {} : {lastCombatRound:combatRound})
     };
+    if (sequence === 1 && form.transformation !== "partial") {
+        const damage = {...(nextForm.mythicIntegrity ?? {})};
+        const recoveryType = ["aggravated", "lethal", "bashing"]
+            .find(type => Math.max(0, Math.trunc(Number(damage[type]) || 0)) > 0);
+        if (recoveryType) damage[recoveryType] = Math.max(0, Math.trunc(Number(damage[recoveryType]) || 0)) - 1;
+        nextForm.mythicIntegrity = damage;
+    }
     const update = {};
     let nextLossControlPenalty = Math.max(
         0,

@@ -4,10 +4,7 @@ import {
     getMythicalFormIntegrity,
     MYTHICAL_CREATURE_FORM_FLAG
 } from "./mythicalCreatureForm.js";
-
-function safeCount(value) {
-    return Math.max(0, Math.trunc(Number(value) || 0));
-}
+import {safeCount} from "../utils.js";
 
 const INTEGRITY_DAMAGE_TYPES = ["bashing", "lethal", "aggravated"];
 const integrityUpdateQueues = new Map();
@@ -72,63 +69,6 @@ function countIntegrityTrack(boxes) {
 export async function applyDamage(target, levels, type, source = "", {resolvedDamage = null} = {}) {
     if (!target) throw new Error("A target Actor is required to apply damage.");
     levels = safeCount(levels);
-
-    if (type === "healing") {
-        return withIntegrityUpdateLock(target, async () => {
-        let remaining = levels;
-        let mythicHealed = 0;
-        const form = getMythicalCreatureForm(target);
-        if (form && remaining > 0) {
-            const mythic = form.mythicIntegrity ?? {};
-            let bashing = safeCount(mythic.bashing);
-            let lethal = safeCount(mythic.lethal);
-            let aggravated = safeCount(mythic.aggravated);
-            const healBashing = Math.min(bashing, remaining);
-            bashing -= healBashing;
-            remaining -= healBashing;
-            const healLethal = Math.min(lethal, remaining);
-            lethal -= healLethal;
-            remaining -= healLethal;
-            const healAggravated = Math.min(aggravated, remaining);
-            aggravated -= healAggravated;
-            remaining -= healAggravated;
-            mythicHealed = healBashing + healLethal + healAggravated;
-            if (mythicHealed > 0) {
-                await target.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
-                    ...form,
-                    mythicIntegrity:{bashing, lethal, aggravated}
-                });
-            }
-        }
-
-        const damage = target.system?.health?.damage ?? {};
-        const bashing = safeCount(damage.bashing);
-        const lethal = safeCount(damage.lethal);
-        const aggravated = safeCount(damage.aggravated);
-        const healedBashing = Math.min(bashing, remaining);
-        remaining -= healedBashing;
-        const healedLethal = Math.min(lethal, remaining);
-        remaining -= healedLethal;
-        const healedAggravated = Math.min(aggravated, remaining);
-        const nextDamage = {
-            bashing:bashing - healedBashing,
-            lethal:lethal - healedLethal,
-            aggravated:aggravated - healedAggravated
-        };
-        await target.update({
-            "system.health.damage.bashing":nextDamage.bashing,
-            "system.health.damage.lethal":nextDamage.lethal,
-            "system.health.damage.aggravated":nextDamage.aggravated
-        });
-        for (const [damageType, next] of Object.entries(nextDamage)) {
-            if (safeCount(target.system?.health?.damage?.[damageType]) !== next) {
-                throw new Error(`The target's ${damageType} damage did not update after healing.`);
-            }
-        }
-        const totalHealed = mythicHealed + healedBashing + healedLethal + healedAggravated;
-        return `Healed ${totalHealed} Integrity level${totalHealed === 1 ? "" : "s"}${mythicHealed ? ` (${mythicHealed} Mythic Integrity first)` : ""}.`;
-        });
-    }
 
     if (!["bashing", "lethal", "aggravated"].includes(type)) {
         throw new Error(`Unsupported damage type: ${type}`);
