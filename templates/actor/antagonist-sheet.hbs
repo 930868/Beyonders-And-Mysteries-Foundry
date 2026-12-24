@@ -67,6 +67,21 @@
                 <input type="checkbox" data-combat-status-toggle="reactionUsed" {{#if combatTurnStatus.reactionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
                 <span>Reaction</span>
             </label>
+            <label class="combat-turn-position-field">Cover
+                <select data-combat-position="cover" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.coverOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label class="combat-turn-position-field">Concealment
+                <select data-combat-position="concealment" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.concealmentOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label class="combat-turn-position-field">Size
+                <select data-combat-position="size" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.sizeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
         </section>
     {{/if}}
 

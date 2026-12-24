@@ -6,13 +6,35 @@ import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
 } from "../models/beyonderPower.js";
-import {getConditionActionBlockReason, getIntegrityPenalty, isConditionIgnored} from "./progressionRules.js";
+import {getConditionActionBlockReason, getEffectiveDeterminationMax, getIntegrityPenalty, isConditionIgnored} from "./progressionRules.js";
 import {getActorRollModifiers} from "./rollModifiers.js";
 import {escapeHTML as escape, safeCount} from "../utils.js";
 import {handleSocialTargetRequest} from "./socialCombat.js";
+import {getMythicalCreatureForm} from "./mythicalCreatureForm.js";
+import {getCombatTurnStatus, updateCombatTurnStatus} from "./combatTurnStatus.js";
+import {convertSceneDistanceToMeters} from "./movementRuler.js";
+import {getWeaponRangeMeters} from "../models/inventoryItems.js";
 
 const INVENTORY_COMBAT_SOCKET = "system.Beyond";
 const DAMAGE_TYPE_LABELS = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated"};
+const priorTokenPositions = new WeakMap();
+
+export const COMBAT_MANEUVER_OPTIONS = Object.freeze([
+    {key:"grapple", label:"Grapple", description:"Strength + Athletics opposed by Strength + Athletics or Dexterity + Dodge."},
+    {key:"trip", label:"Trip", description:"Strength + Athletics opposed by Strength + Athletics or Dexterity + Dodge; a win makes the target Prone."},
+    {key:"shove", label:"Shove", description:"Strength + Athletics opposed by Strength + Athletics or Dexterity + Dodge; 1.5 m plus 1.5 m per extra success."},
+    {key:"disarm", label:"Disarm", description:"Dexterity + Athletics or Sleight of Hand opposed by the same roll from the target."},
+    {key:"steal", label:"Steal", description:"Dexterity + Sleight of Hand opposed by Perception + Initiative."},
+    {key:"feint", label:"Feint", description:"Manipulation + Subterfuge or Dexterity + Sleight of Hand opposed by Perception + Initiative; a win makes the target Off-Guard against the next attack."},
+    {key:"taunt", label:"Taunt", description:"Presence + Intimidation opposed by Wisdom + Empathy; a win gives −2 dice on the target's attacks against others until their next turn."},
+    {key:"readIntentions", label:"Read Intentions", description:"Perception or Wisdom + Empathy opposed by Manipulation + Subterfuge; a win grants +1 die on defenses against that target."},
+    {key:"assist", label:"Assist", description:"Choose an ally and a task. They receive +2 dice on their next roll for that task."},
+    {key:"aim", label:"Aim", description:"Choose a target. Gain +2 dice on the next ranged attack against them."},
+    {key:"hide", label:"Hide", description:"Dexterity + Stealth opposed by Perception + Initiative."},
+    {key:"ready", label:"Ready", description:"Declare a trigger and an action; execute it with your reaction when the trigger occurs."},
+    {key:"disengage", label:"Disengage", description:"Do not provoke opportunity attacks until the end of the turn."},
+    {key:"castEffect", label:"Cast a Beyonder Effect", description:"Make a Sequence roll for a declared effect."}
+]);
 
 function getAttribute(actor, key) {
     const option = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(candidate => candidate.value === key);
@@ -29,39 +51,26 @@ function actorsAreAdjacent(first, second) {
     const tokens = Array.from(canvas.tokens?.placeables ?? []);
     const firstToken = tokens.find(token => token.actor?.uuid === first?.uuid);
     const secondToken = tokens.find(token => token.actor?.uuid === second?.uuid);
-    const gridSize = Number(canvas.scene.grid.size) || 0;
-    if (!firstToken || !secondToken || !gridSize) return false;
+    return firstToken && secondToken ? tokenDocumentsAreAdjacent(firstToken.document, secondToken.document) : false;
+}
 
-    const center = token => ({
-        x:(Number(token.document.x) || 0) + (Number(token.document.width) || 1) * gridSize / 2,
-        y:(Number(token.document.y) || 0) + (Number(token.document.height) || 1) * gridSize / 2
+function tokenDocumentsAreAdjacent(first, second, firstPosition = null, secondPosition = null) {
+    if (!canvas?.scene || canvas.scene.grid.type === CONST.GRID_TYPES.GRIDLESS) return false;
+    const gridSize = Number(canvas.scene.grid.size) || 0;
+    if (!first || !second || !gridSize) return false;
+    const center = (token, position) => ({
+        x:(Number(position?.x ?? token.x) || 0) + (Number(token.width) || 1) * gridSize / 2,
+        y:(Number(position?.y ?? token.y) || 0) + (Number(token.height) || 1) * gridSize / 2
     });
-    const firstCenter = center(firstToken);
-    const secondCenter = center(secondToken);
-    const firstWidth = Number(firstToken.document.width) || 1;
-    const firstHeight = Number(firstToken.document.height) || 1;
-    const secondWidth = Number(secondToken.document.width) || 1;
-    const secondHeight = Number(secondToken.document.height) || 1;
+    const firstCenter = center(first, firstPosition);
+    const secondCenter = center(second, secondPosition);
+    const firstWidth = Number(first.width) || 1;
+    const firstHeight = Number(first.height) || 1;
+    const secondWidth = Number(second.width) || 1;
+    const secondHeight = Number(second.height) || 1;
     const gapX = Math.abs(firstCenter.x - secondCenter.x) / gridSize - (firstWidth + secondWidth) / 2;
     const gapY = Math.abs(firstCenter.y - secondCenter.y) / gridSize - (firstHeight + secondHeight) / 2;
     return gapX <= 0.001 && gapY <= 0.001 && (gapX > -0.001 || gapY > -0.001);
-}
-
-function weaponRangeDistance(range) {
-    const text = String(range ?? "").trim();
-    const match = text.match(/(\d+(?:\.\d+)?)\s*(km|kilometers?|m|meters?|ft|feet|mi|miles?)?/i);
-    if (!match) return null;
-    let distance = Number(match[1]);
-    if (!match[2]) return Number.isFinite(distance) && distance >= 0 ? distance : null;
-    const unit = String(match[2] ?? "").toLowerCase();
-    if (unit.startsWith("km")) distance *= 1000;
-    else if (unit.startsWith("mi")) distance *= 1609.344;
-    else if (unit === "ft" || unit.startsWith("feet")) distance *= 0.3048;
-    const sceneUnit = String(canvas?.scene?.grid?.units ?? "m").toLowerCase();
-    if (sceneUnit.startsWith("km")) distance /= 1000;
-    else if (sceneUnit.startsWith("mi")) distance /= 1609.344;
-    else if (sceneUnit === "ft" || sceneUnit.startsWith("feet")) distance /= 0.3048;
-    return Number.isFinite(distance) && distance >= 0 ? distance : null;
 }
 
 function measureActorDistance(first, second) {
@@ -86,6 +95,21 @@ function measureActorDistance(first, second) {
     const gridDistance = Number(canvas?.scene?.grid?.distance) || 0;
     if (!size || !gridDistance) return null;
     return Math.hypot(end.x - start.x, end.y - start.y) / size * gridDistance;
+}
+
+function getRangedWeaponRangeAdjustment(weapon, attacker, target) {
+    const range = getWeaponRangeMeters(weapon.system);
+    const sceneDistance = measureActorDistance(attacker, target);
+    const distance = sceneDistance === null
+        ? null
+        : convertSceneDistanceToMeters(sceneDistance, canvas?.scene?.grid?.units ?? game.system?.grid?.units);
+    if (range && range.maximum !== null && distance !== null && distance > range.maximum * 2) {
+        return {penalty:-4, description:`−4 dice: target is beyond twice the ${range.maximum} m maximum range.`};
+    }
+    if (range && distance !== null && (distance < range.minimum || (range.maximum !== null && distance > range.maximum))) {
+        return {penalty:-2, description:`−2 dice: target is outside the ${range.minimum}–${range.maximum ?? "∞"} m range.`};
+    }
+    return {penalty:0, description:""};
 }
 
 async function chooseAttackOptions(weapon) {
@@ -174,6 +198,9 @@ async function rollAttack(attacker, weapon, target, options, index) {
     const untrainedPenalty = abilityKey.startsWith("skills.") && safeCount(ability.value) === 0 ? -1 : 0;
     const fastPenalty = options.attackCount > 1 ? -2 : 0;
     const improvisedPenalty = weapon.system.properties?.improvised === true ? -2 : 0;
+    const rangeAdjustment = options.ranged && !options.throwWeapon
+        ? getRangedWeaponRangeAdjustment(weapon, attacker, target)
+        : {penalty:0, description:""};
     const attackName = options.attackEffect === "grapple"
         ? `${weapon.name}: Grapple Attempt`
         : `${weapon.name}: Attack${options.attackCount > 1 ? ` ${index + 1}` : ""}`;
@@ -182,7 +209,7 @@ async function rollAttack(attacker, weapon, target, options, index) {
         basePool:safeCount(ability.value),
         abilityValue:safeCount(ability.value),
         sheetBonus:(Number(ability.bonus) || 0) + conditionPenalty + untrainedPenalty,
-        situational:fastPenalty + improvisedPenalty,
+        situational:fastPenalty + improvisedPenalty + rangeAdjustment.penalty,
         difficulty:6,
         label:`${attackName} vs. ${target?.name ?? "Target"}`,
         baseLabel:"Ability Rating",
@@ -195,7 +222,9 @@ async function rollAttack(attacker, weapon, target, options, index) {
         rollContext:options.ranged || options.throwWeapon ? "rangedAttack" : "meleeAttack",
         targetActor:target,
         sequenceOpponent:target,
-        targetAdjacent:actorsAreAdjacent(attacker, target),
+        targetAdjacent:options.ranged && actorsAreAdjacent(attacker, target),
+        rangePenalty:rangeAdjustment.penalty,
+        rangePenaltyDescription:rangeAdjustment.description,
         untrained:safeCount(ability.value) === 0,
         relevantPowers:getActorRollModifiers(attacker, abilityKey, attributeKey, "attack"),
         attributeSelector:{
@@ -222,6 +251,14 @@ async function chooseDefense(actor, payload) {
         return {cancelled:false, successes:0, description:"Reaction already spent this round"};
     }
     const isGrapple = payload.kind === "grapple";
+    const mythicalForm = getMythicalCreatureForm(actor);
+    const formRule = mythicalForm ? ({
+        4:"Sequence 4: ordinary weapons can harm the form; ordinary Lethal damage becomes Bashing.",
+        3:"Sequence 3: only mystical weapons or sources of Sequence 5 or higher can harm the form.",
+        2:"Sequence 2: only Aggravated damage from a Sequence 4 or more advanced source, or an Authority, can harm the form.",
+        1:"Sequence 1: only an Authority, Uniqueness, or Grade 1/0 artifact can harm the form.",
+        0:"Sequence 0: only an equivalent or superior Authority or Sefirah can harm the form."
+    })[Number(mythicalForm.sequence)] : "";
     const offGuard = actor.system?.conditions?.physical?.offGuard === true && !isConditionIgnored(actor, "physical.offGuard");
     const strength = safeCount(getAttribute(actor, "strength")?.value);
     const eligibleShields = !isGrapple ? Array.from(actor.items ?? []).filter(item =>
@@ -252,6 +289,7 @@ async function chooseDefense(actor, payload) {
             <div class="inventory-defense-dialog">
                 <p><strong>${escape(payload.attackerName)}</strong> attacks with <strong>${escape(payload.weaponName)}</strong> and rolled ${safeCount(payload.attackSuccesses)} success${safeCount(payload.attackSuccesses) === 1 ? "" : "es"}.</p>
                 ${isGrapple ? "<p>Choose an opposed defense against the Grapple attempt. This spends your reaction.</p>" : "<p>Choose Dodge or block with an equipped Shield. This spends your reaction. Closing this prompt leaves the attack undefended.</p>"}
+                ${mythicalForm ? `<p><strong>Mythical form defense:</strong> ${escape(formRule ?? "Check whether this attack can affect the form.")}</p><label><input type="checkbox" name="formAffected" ${Number(mythicalForm.sequence) === 4 ? "checked" : ""}> This source meets the form's vulnerability rule</label>${Number(mythicalForm.sequence) === 4 ? '<label><input type="checkbox" name="ordinaryWeapon" checked> The source is an ordinary weapon</label>' : ""}` : ""}
                 <label>Defense
                     <select name="defense">${choices}</select>
                 </label>
@@ -261,6 +299,9 @@ async function chooseDefense(actor, payload) {
     });
     if (offGuard) await actor.update({"system.conditions.physical.offGuard":false});
     if (!response) return {cancelled:false, successes:0, description:"No defense"};
+    if (mythicalForm && !(response.formAffected === true || response.formAffected === "true" || response.formAffected === "on")) {
+        return {cancelled:false, immune:true, successes:0, description:"Mythical Form immunity"};
+    }
 
     const defense = String(response.defense ?? "dodge");
     const abilityKey = defense === "athletics" || defense === "shield" ? "talents.Athletics" : "talents.Dodge";
@@ -273,7 +314,10 @@ async function chooseDefense(actor, payload) {
     if (defense === "shield" && (!shield || !eligibleShields.some(candidate => candidate.id === shield.id))) {
         return {cancelled:true};
     }
-    if (combatant) await actor.setFlag("Beyond", reactionKey, {combatId:combat.id, round:Number(combat.round) || 0});
+    if (combatant) {
+        await actor.setFlag("Beyond", reactionKey, {combatId:combat.id, round:Number(combat.round) || 0});
+        await updateCombatTurnStatus(actor, {reactionUsed:true});
+    }
     const shieldDice = shield ? safeCount(shield.system.defenseDice) : 0;
     const abilityBonus = Number(ability.bonus) || 0;
     const integrityPenalty = getIntegrityPenalty(actor);
@@ -308,7 +352,10 @@ async function chooseDefense(actor, payload) {
     return {
         cancelled:false,
         successes:safeCount(result.successes),
-        description:shield ? `${shield.name} Block` : defense === "athletics" ? "Strength + Athletics" : "Dexterity + Dodge"
+        description:shield ? `${shield.name} Block` : defense === "athletics" ? "Strength + Athletics" : "Dexterity + Dodge",
+        damageType:mythicalForm && Number(mythicalForm.sequence) === 4 &&
+            (response.ordinaryWeapon === true || response.ordinaryWeapon === "true" || response.ordinaryWeapon === "on") &&
+            payload.damageType === "lethal" ? "bashing" : payload.damageType
     };
 }
 
@@ -402,9 +449,60 @@ async function applyGrappledCondition(actor) {
     return `${actor.name} is Grappled.`;
 }
 
+async function checkMythicalFormDamageSource(actor, payload = {}) {
+    const form = getMythicalCreatureForm(actor);
+    if (!form) return {cancelled:false, affected:true};
+    const stage = Math.trunc(Number(form.sequence));
+    const sourceSequence = Number(payload.sourceSequence);
+    const damageType = Object.hasOwn(DAMAGE_TYPE_LABELS, payload.damageType) ? payload.damageType : "bashing";
+    const defaults = {
+        4:{allowed:true, rule:"Sequence 4: ordinary and mystical attacks can harm the form."},
+        3:{allowed:Number.isInteger(sourceSequence) && sourceSequence <= 5, rule:"Sequence 3: only mystical weapons or sources of Sequence 5 or higher can harm the form."},
+        2:{allowed:damageType === "aggravated" && Number.isInteger(sourceSequence) && sourceSequence <= 4, rule:"Sequence 2: only Aggravated damage from a Sequence 4 or more advanced source, or an Authority, can harm the form."},
+        1:{allowed:false, rule:"Sequence 1: only an Authority, Uniqueness, or Grade 1/0 artifact can harm the form."},
+        0:{allowed:false, rule:"Sequence 0: only an equivalent or superior Authority or Sefirah can harm the form."}
+    }[stage];
+    if (!defaults) return {cancelled:false, affected:true};
+    const response = await foundry.applications.api.DialogV2.input({
+        window:{title:`Mythical Form Defense: ${actor.name}`},
+        rejectClose:false,
+        content:`<div class="inventory-defense-dialog"><p><strong>${escape(payload.sourceName ?? "Beyonder Effect")}</strong> would deal ${safeCount(payload.levels)} ${escape(DAMAGE_TYPE_LABELS[damageType])} damage.</p><p>${escape(defaults.rule)}</p><label><input type="checkbox" name="sourceAffectsForm" ${defaults.allowed ? "checked" : ""}> This source meets the form's vulnerability rule (including an Authority or artifact exception, if applicable)</label></div>`
+    });
+    if (!response) return {cancelled:true};
+    return {cancelled:false, affected:response.sourceAffectsForm === true || response.sourceAffectsForm === "true" || response.sourceAffectsForm === "on"};
+}
+
 async function handleTargetRequest(actor, requestType, payload) {
+    if (requestType === "opportunity-attack-request") return resolveOpportunityAttack(actor, payload);
+    if (requestType === "mythical-form-damage-check-request") return checkMythicalFormDamageSource(actor, payload);
     if (requestType === "social-defense-request") return handleSocialTargetRequest(actor, requestType, payload);
     if (requestType === "inventory-defense-request") return chooseDefense(actor, payload);
+    if (requestType === "mythical-form-witness-request") {
+        const sequence = Number(actor.system?.pathway?.sequence?.number);
+        if (!Number.isInteger(sequence) || sequence > 5) {
+            return {automaticFailure:true, catastrophic:false, description:"An ordinary witness automatically fails the check."};
+        }
+        const result = await rollD10Pool({
+            basePool:getEffectiveDeterminationMax(actor),
+            difficulty:8,
+            label:"Witness a Mythical Creature Form",
+            baseLabel:"Effective Determination",
+            actor,
+            maxPool:10,
+            allowDifficultyEdit:false,
+            allowWhenActionBlocked:true,
+            isDeterminationRoll:true,
+            rollContext:"mythicalWitness",
+            successDescription:"Two successes are needed to withstand witnessing the form. Ordinary humans automatically fail and go mad or die. A failed Beyonder check causes 2 mental damage and the Pathway characteristic condition; a Catastrophic Failure makes the condition permanent and starts a transformation. A survivor with Occult 3+ gains −2 difficulty and +3 dice on a later extended roll to deduce this Sequence's potion formula."
+        });
+        if (!result) return {cancelled:true};
+        return {
+            automaticFailure:false,
+            successes:safeCount(result.successes),
+            catastrophic:safeCount(result.successes) === 0 && safeCount(result.ones) > 0,
+            description:result.successes >= 2 ? "Withstood the sight; Occult 3+ grants −2 difficulty and +3 dice on a later extended potion-formula deduction roll" : safeCount(result.successes) === 0 && safeCount(result.ones) > 0 ? "Catastrophic failure: permanent Pathway condition and transformation begins" : "Failed: 2 mental damage and the Pathway characteristic condition"
+        };
+    }
     if (requestType === "inventory-damage-request") return resolveDamageAtTarget(actor, payload);
     if (requestType === "inventory-grapple-request") return applyGrappledCondition(actor);
     if (requestType === "inventory-condition-defense-request") {
@@ -413,19 +511,287 @@ async function handleTargetRequest(actor, requestType, payload) {
         if (!condition || !caster) return {cancelled:true};
         return rollConditionResistance(actor, condition, safeCount(payload.difficulty), caster);
     }
+    if (requestType === "combat-maneuver-defense-request") {
+        const options = Array.from(payload.defenseOptions ?? []).filter(option => getAttribute(actor, option.attributeKey) && getAbility(actor, option.abilityKey));
+        if (!options.length) return {cancelled:true};
+        const input = await foundry.applications.api.DialogV2.input({
+            window:{title:`Resist ${payload.maneuverLabel}`},
+            rejectClose:false,
+            content:`<p>${escape(payload.attackerName)} uses ${escape(payload.maneuverLabel)} against you. Choose your opposed roll.</p><label>Defense<select name="defenseKey">${options.map((option, index) => `<option value="${index}">${escape(option.label)}</option>`).join("")}</select></label>`
+        });
+        if (!input) return {cancelled:true};
+        const selected = options[Math.max(0, Math.min(options.length - 1, safeCount(input.defenseKey)))];
+        const result = await rollManeuverPool(actor, selected.attributeKey, selected.abilityKey, `${payload.maneuverLabel} Defense`, await fromUuid(payload.attackerUuid));
+        return result ? {cancelled:false, successes:safeCount(result.successes), description:selected.label} : {cancelled:true};
+    }
+    if (requestType === "combat-maneuver-condition-request") {
+        const conditionPath = ({grapple:"system.conditions.physical.grappled", prone:"system.conditions.physical.prone", offGuard:"system.conditions.physical.offGuard"})[payload.conditionKey];
+        if (!conditionPath) return {cancelled:true};
+        await actor.update({[conditionPath]:true});
+        return {cancelled:false, description:`${actor.name} is ${payload.conditionKey}.`};
+    }
+    if (requestType === "combat-maneuver-flag-request") {
+        const allowed = new Set(["combatAssistPending", "combatTauntPenalty"]);
+        const key = String(payload.flagKey ?? "");
+        if (!allowed.has(key) || !payload.value || typeof payload.value !== "object") return {cancelled:true};
+        await actor.setFlag("Beyond", key, payload.value);
+        return {cancelled:false};
+    }
     return {cancelled:true};
 }
 
 registerLocalTargetRequestHandler(handleTargetRequest);
 
-async function runSingleAttack(attacker, weapon, target, options, index) {
-    if (options.ranged && !options.throwWeapon) {
-        const maximumRange = weaponRangeDistance(weapon.system.range);
-        const actualRange = measureActorDistance(attacker, target);
-        if (maximumRange !== null && actualRange !== null && actualRange > maximumRange) {
-            return {cancelled:false, attempted:false, summary:`${weapon.name}: target is beyond its ${weapon.system.range} range.`};
+async function resolveOpportunityAttack(attacker, payload = {}) {
+    const target = payload.targetUuid ? await fromUuid(payload.targetUuid) : null;
+    const combat = game.combat?.started ? game.combat : null;
+    if (!target || !combat || !getCombatTurnStatus(attacker, combat).visible) return {cancelled:true};
+    if (getConditionActionBlockReason(attacker, "reaction")) return {cancelled:false, summary:`${attacker.name} cannot react.`};
+    const round = Math.max(0, Math.trunc(Number(combat.round) || 0));
+    const priorReaction = attacker.getFlag("Beyond", "inventoryReactionUse");
+    if (getCombatTurnStatus(attacker, combat).reactionUsed ||
+        (priorReaction?.combatId === combat.id && Number(priorReaction.round) === round)) {
+        return {cancelled:false, summary:`${attacker.name} has already spent their reaction.`};
+    }
+    const weapons = Array.from(attacker.items ?? []).filter(item =>
+        item.type === "Weapon" && item.system?.weaponType === "melee" && item.system?.carried !== false
+    );
+    const options = [
+        `<option value="unarmed">Unarmed · Brawl · Bashing</option>`,
+        ...weapons.map(item => `<option value="${escape(item.id)}">${escape(item.name)} · Melee</option>`)
+    ].join("");
+    const choice = await foundry.applications.api.DialogV2.input({
+        window:{title:`Opportunity Attack: ${attacker.name}`},
+        rejectClose:false,
+        content:`<p>${escape(target.name)} is leaving your melee reach. This spends your reaction.</p><label>Attack<select name="weaponId">${options}</select></label><label>Attribute<select name="attributeKey"><option value="strength">Strength</option><option value="dexterity">Dexterity</option></select></label>`
+    });
+    if (!choice) return {cancelled:true};
+    const selectedWeapon = choice.weaponId === "unarmed" ? null : weapons.find(item => item.id === String(choice.weaponId));
+    if (choice.weaponId !== "unarmed" && !selectedWeapon) return {cancelled:true};
+    const weapon = selectedWeapon ?? {
+        name:"Unarmed Opportunity Attack",
+        system:{weaponType:"melee", meleeAttribute:String(choice.attributeKey) === "dexterity" ? "dexterity" : "strength", damageModifier:0, damageType:"bashing", properties:{}}
+    };
+    const attributeKey = String(choice.attributeKey) === "dexterity" ? "dexterity" : "strength";
+    const abilityKey = selectedWeapon ? "skills.Melee" : "talents.Brawl";
+    await attacker.setFlag("Beyond", "inventoryReactionUse", {combatId:combat.id, round});
+    await updateCombatTurnStatus(attacker, {reactionUsed:true});
+    const result = await runSingleAttack(attacker, weapon, target, {
+        ranged:false,
+        throwWeapon:false,
+        abilityKey,
+        attributeKey,
+        attackCount:1,
+        attackEffect:"damage"
+    }, 0);
+    const summary = result?.summary ?? `${attacker.name}'s opportunity attack was not resolved.`;
+    await ChatMessage.create({
+        speaker:ChatMessage.getSpeaker({actor:attacker}),
+        content:`<div class="inventory-combat-summary"><h3>Opportunity Attack</h3><p>${escape(summary)}</p></div>`
+    });
+    return {cancelled:false, summary};
+}
+
+async function rollManeuverPool(actor, attributeKey, abilityKey, label, targetActor = null, rollContext = "combatManeuver") {
+    const attribute = getAttribute(actor, attributeKey);
+    const ability = getAbility(actor, abilityKey);
+    if (!attribute || !ability) return null;
+    const untrained = abilityKey.startsWith("skills.") && safeCount(ability.value) === 0;
+    const physical = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === attributeKey)?.category === "physical";
+    const sheetBonus = (Number(ability.bonus) || 0) + (physical ? getIntegrityPenalty(actor) : 0) + (untrained ? -1 : 0);
+    return rollD10Pool({
+        basePool:safeCount(ability.value),
+        abilityValue:safeCount(ability.value),
+        sheetBonus,
+        difficulty:6,
+        label,
+        baseLabel:"Ability Rating",
+        bonusLabel:"Ability Bonus",
+        actor,
+        maxPool:100,
+        allowDifficultyEdit:false,
+        attributeKey,
+        abilityKey,
+        rollContext,
+        targetActor,
+        sequenceOpponent:targetActor,
+        untrained,
+        relevantPowers:getActorRollModifiers(actor, abilityKey, attributeKey),
+        attributeSelector:{selected:attributeKey, options:[{
+            value:attributeKey,
+            label:BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === attributeKey)?.label ?? attributeKey,
+            attributeValue:safeCount(attribute.value),
+            sheetBonus
+        }]}
+    });
+}
+
+export async function useCombatManeuver(actor, maneuverKey) {
+    const maneuver = COMBAT_MANEUVER_OPTIONS.find(option => option.key === maneuverKey);
+    if (!actor || !maneuver || !game.combat?.started) return false;
+    const status = getCombatTurnStatus(actor);
+    if (!status.visible) return false;
+    if (status.mainActionUsed) {
+        ui.notifications.warn("The Main Action has already been used this turn.");
+        return false;
+    }
+    const actionBlock = getConditionActionBlockReason(actor, "action");
+    if (actionBlock) {
+        ui.notifications.warn(`${actor.name} cannot use this maneuver: ${actionBlock}`);
+        return false;
+    }
+    const targets = Array.from(game.user.targets ?? []).map(token => token.actor).filter(Boolean);
+    const needsTarget = ["grapple", "trip", "shove", "disarm", "steal", "feint", "taunt", "readIntentions", "aim", "assist"].includes(maneuverKey);
+    if (needsTarget && targets.length !== 1) {
+        ui.notifications.warn("Target exactly one character for this combat maneuver.");
+        return false;
+    }
+    const target = targets[0] ?? null;
+    if (target && (maneuverKey === "taunt" || maneuverKey === "readIntentions")) {
+        const sceneDistance = measureActorDistance(actor, target);
+        const distance = sceneDistance === null
+            ? null
+            : convertSceneDistanceToMeters(sceneDistance, canvas?.scene?.grid?.units ?? game.system?.grid?.units);
+        const maximum = maneuverKey === "taunt" ? 9 : 7.5;
+        if (distance !== null && distance > maximum) {
+            ui.notifications.warn(`${maneuver.label} requires a target within ${maximum} metres.`);
+            return false;
         }
     }
+    let response = null;
+    if (maneuverKey === "aim" || maneuverKey === "assist") {
+        response = await foundry.applications.api.DialogV2.input({
+            window:{title:maneuver.label},
+            rejectClose:false,
+            content:`<label>${maneuverKey === "aim" ? "Target" : "Task to assist"}<input name="task" type="text" maxlength="160" value="${maneuverKey === "aim" ? escape(target.name) : ""}"></label><p>${escape(maneuver.description)}</p>`
+        });
+        if (!response) return false;
+        if (maneuverKey === "assist" && !String(response.task ?? "").trim()) {
+            ui.notifications.warn("Describe the task being assisted.");
+            return false;
+        }
+    } else if (maneuverKey === "ready") {
+        response = await foundry.applications.api.DialogV2.input({
+            window:{title:"Ready an Action"},
+            rejectClose:false,
+            content:"<label>Trigger and readied action<textarea name=\"readyDescription\" rows=\"3\" required></textarea></label>"
+        });
+        if (!response?.readyDescription?.trim()) return false;
+    }
+
+    const round = Math.max(0, Math.trunc(Number(game.combat.round) || 0));
+    if (maneuverKey === "aim") {
+        await updateCombatTurnStatus(actor, {mainActionUsed:true});
+        await actor.setFlag("Beyond", "combatAimPending", {targetUuid:target.uuid, round, dice:2});
+        return ChatMessage.create({speaker:ChatMessage.getSpeaker({actor}), content:`${escape(actor.name)} aims at ${escape(target.name)}: +2 dice on the next ranged attack against that target.`});
+    }
+    if (maneuverKey === "assist") {
+        await updateCombatTurnStatus(actor, {mainActionUsed:true});
+        const applied = await requestTargetOwner(target, "combat-maneuver-flag-request", {
+            flagKey:"combatAssistPending",
+            value:{sourceUuid:actor.uuid, task:String(response.task).trim(), round, dice:2}
+        });
+        if (applied?.cancelled) return false;
+        return ChatMessage.create({speaker:ChatMessage.getSpeaker({actor}), content:`${escape(actor.name)} assists ${escape(target.name)} with ${escape(String(response.task).trim())}: +2 dice on the next roll for that task.`});
+    }
+    if (maneuverKey === "disengage") {
+        await updateCombatTurnStatus(actor, {mainActionUsed:true});
+        await actor.setFlag("Beyond", "combatDisengageRound", round);
+        return ChatMessage.create({speaker:ChatMessage.getSpeaker({actor}), content:`${escape(actor.name)} disengages and does not provoke opportunity attacks until the end of the turn.`});
+    }
+    if (maneuverKey === "ready") {
+        await updateCombatTurnStatus(actor, {mainActionUsed:true});
+        await actor.setFlag("Beyond", "combatReadyAction", {round, description:String(response.readyDescription).trim()});
+        return ChatMessage.create({speaker:ChatMessage.getSpeaker({actor}), content:`<h3>${escape(actor.name)} Readies an Action</h3><p>${escape(String(response.readyDescription).trim())}</p>`});
+    }
+    if (maneuverKey === "castEffect") {
+        await updateCombatTurnStatus(actor, {mainActionUsed:true});
+        ui.notifications.info("The Main Action is spent. Finish the declared effect in the Effect Maker.");
+        return true;
+    }
+
+    let attributeKey = "strength";
+    let abilityKey = "talents.Athletics";
+    let attackOptions = [];
+    if (maneuverKey === "disarm") attackOptions = [{attributeKey:"dexterity", abilityKey:"talents.Athletics", label:"Dexterity + Athletics"}, {attributeKey:"dexterity", abilityKey:"talents.SleightofHand", label:"Dexterity + Sleight of Hand"}];
+    if (maneuverKey === "steal") { attributeKey = "dexterity"; abilityKey = "talents.SleightofHand"; }
+    if (maneuverKey === "feint") attackOptions = [{attributeKey:"manipulation", abilityKey:"talents.Subterfuge", label:"Manipulation + Subterfuge"}, {attributeKey:"dexterity", abilityKey:"talents.SleightofHand", label:"Dexterity + Sleight of Hand"}];
+    if (maneuverKey === "taunt") { attributeKey = "presence"; abilityKey = "talents.Intimidation"; }
+    if (maneuverKey === "readIntentions") attackOptions = [{attributeKey:"perception", abilityKey:"talents.Empathy", label:"Perception + Empathy"}, {attributeKey:"wisdom", abilityKey:"talents.Empathy", label:"Wisdom + Empathy"}];
+    if (maneuverKey === "hide") { attributeKey = "dexterity"; abilityKey = "skills.Stealth"; }
+    if (attackOptions.length > 1) {
+        const choice = await foundry.applications.api.DialogV2.input({
+            window:{title:maneuver.label},
+            rejectClose:false,
+            content:`<label>Roll<select name="rollChoice">${attackOptions.map((option, index) => `<option value="${index}">${escape(option.label)}</option>`).join("")}</select></label>`
+        });
+        if (!choice) return false;
+        ({attributeKey, abilityKey} = attackOptions[Math.max(0, Math.min(attackOptions.length - 1, safeCount(choice.rollChoice)))]);
+    }
+
+    await updateCombatTurnStatus(actor, {mainActionUsed:true});
+    const attack = await rollManeuverPool(actor, attributeKey, abilityKey, `${maneuver.label}${target ? ` vs. ${target.name}` : ""}`, target, maneuverKey === "hide" ? "stealth" : "combatManeuver");
+    if (!attack) return false;
+    if (maneuverKey === "hide") {
+        const defense = await requestTargetOwner(target, "combat-maneuver-defense-request", {
+            attackerUuid:actor.uuid, attackerName:actor.name, maneuverLabel:"Hide",
+            defenseOptions:[{attributeKey:"perception", abilityKey:"talents.Initiative", label:"Perception + Initiative"}]
+        });
+        if (defense && !defense.cancelled && safeCount(attack.successes) > safeCount(defense.successes)) {
+            await actor.setFlag("Beyond", "combatHidden", {round, targetUuid:target.uuid});
+        } else if (defense && !defense.cancelled) {
+            await actor.unsetFlag("Beyond", "combatHidden");
+        }
+        return true;
+    }
+    const defenseOptions = maneuverKey === "steal" || maneuverKey === "feint"
+        ? [{attributeKey:"perception", abilityKey:"talents.Initiative", label:"Perception + Initiative"}]
+        : maneuverKey === "taunt"
+            ? [{attributeKey:"wisdom", abilityKey:"talents.Empathy", label:"Wisdom + Empathy"}]
+            : maneuverKey === "readIntentions"
+                ? [{attributeKey:"manipulation", abilityKey:"talents.Subterfuge", label:"Manipulation + Subterfuge"}]
+                : maneuverKey === "disarm"
+                    ? attackOptions.map(option => ({...option}))
+                    : [{attributeKey:"strength", abilityKey:"talents.Athletics", label:"Strength + Athletics"}, {attributeKey:"dexterity", abilityKey:"talents.Dodge", label:"Dexterity + Dodge"}];
+    const defense = await requestTargetOwner(target, "combat-maneuver-defense-request", {
+        attackerUuid:actor.uuid,
+        attackerName:actor.name,
+        maneuverLabel:maneuver.label,
+        defenseOptions
+    });
+    if (!defense || defense.cancelled) return false;
+    const net = Math.max(0, safeCount(attack.successes) - safeCount(defense.successes));
+    let outcome = net > 0 ? `${net} net success${net === 1 ? "" : "es"}.` : "The target resisted.";
+    if (net > 0 && maneuverKey === "grapple") {
+        const applied = await requestTargetOwner(target, "combat-maneuver-condition-request", {conditionKey:"grapple"});
+        outcome += applied?.cancelled ? " The target owner could not apply Grappled." : ` ${target.name} is Grappled.`;
+    } else if (net > 0 && maneuverKey === "trip") {
+        const applied = await requestTargetOwner(target, "combat-maneuver-condition-request", {conditionKey:"prone"});
+        outcome += applied?.cancelled ? " The target owner could not apply Prone." : ` ${target.name} is Prone.`;
+    } else if (net > 0 && maneuverKey === "feint") {
+        const applied = await requestTargetOwner(target, "combat-maneuver-condition-request", {conditionKey:"offGuard"});
+        outcome += applied?.cancelled ? " The target owner could not apply Off-Guard." : ` ${target.name} is Off-Guard against the next attack.`;
+    } else if (net > 0 && maneuverKey === "shove") {
+        outcome += ` Push ${target.name} ${1.5 * net} metres; move the token manually.`;
+    } else if (net > 0 && maneuverKey === "taunt") {
+        const applied = await requestTargetOwner(target, "combat-maneuver-flag-request", {
+            flagKey:"combatTauntPenalty",
+            value:{sourceUuid:actor.uuid, round, dice:2}
+        });
+        outcome += applied?.cancelled ? " The target owner could not apply the Taunt penalty." : ` ${target.name} takes −2 dice on attacks against others until their next turn.`;
+    } else if (net > 0 && maneuverKey === "readIntentions") {
+        await actor.setFlag("Beyond", "combatReadIntentions", {targetUuid:target.uuid, round, dice:1});
+        outcome += ` ${actor.name} gains +1 die on defenses against ${target.name}.`;
+    } else if (net > 0 && (maneuverKey === "steal" || maneuverKey === "disarm")) {
+        outcome += " Resolve the selected item with the Narrator.";
+    } else if (net <= 0 && maneuverKey === "steal") {
+        outcome += ` ${target.name} notices the attempt.`;
+    }
+    await ChatMessage.create({speaker:ChatMessage.getSpeaker({actor}), content:`<h3>${escape(actor.name)} · ${escape(maneuver.label)}</h3><p>Against ${escape(target.name)}: ${escape(outcome)}</p>`});
+    return true;
+}
+
+async function runSingleAttack(attacker, weapon, target, options, index) {
     const attack = await rollAttack(attacker, weapon, target, options, index);
     if (!attack) return {cancelled:true, attempted:false};
     const attackSuccesses = safeCount(attack.successes);
@@ -443,9 +809,11 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
         attackerName:attacker.name,
         weaponName:weapon.name,
         attackSuccesses,
-        kind:options.attackEffect
+        kind:options.attackEffect,
+        damageType:weapon.system.damageType
     });
     if (defense?.cancelled) return {cancelled:true, attempted:true};
+    if (defense?.immune) return {cancelled:false, attempted:true, summary:`${weapon.name}: ${target.name}'s Mythical Creature Form is unaffected by this source.`};
     const netSuccesses = Math.max(0, attackSuccesses - safeCount(defense?.successes));
     if (netSuccesses <= 0) return {cancelled:false, attempted:true, summary:`${weapon.name}: ${defense?.description ?? "Defense"} canceled the attack (${attackSuccesses} attack successes).`};
 
@@ -487,7 +855,7 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
         attackerName:attacker.name,
         weaponName:weapon.name,
         damageSuccesses,
-        damageType:weapon.system.damageType,
+        damageType: defense?.damageType ?? weapon.system.damageType,
         piercing:weapon.system.properties?.piercing === true
     });
     if (damage?.cancelled) {
@@ -555,6 +923,11 @@ async function resolveSingleUse(weapon) {
 
 async function resolveWeaponAttackFlow({attacker, weapon, trackAmmunition}) {
     if (!attacker || !weapon || weapon.type !== "Weapon") return;
+    const combatStatus = getCombatTurnStatus(attacker);
+    if (combatStatus.visible && combatStatus.mainActionUsed) {
+        ui.notifications.warn("The Main Action has already been used this turn.");
+        return;
+    }
     const actionBlock = getConditionActionBlockReason(attacker, "action");
     if (actionBlock) {
         ui.notifications.warn(`${attacker.name} cannot use a weapon: ${actionBlock}`);
@@ -620,6 +993,7 @@ async function resolveWeaponAttackFlow({attacker, weapon, trackAmmunition}) {
         abilityKey:options.throwWeapon ? "talents.Athletics" : options.abilityKey,
         attributeKey:options.throwWeapon ? "dexterity" : options.attributeKey
     };
+    if (combatStatus.visible) await updateCombatTurnStatus(attacker, {mainActionUsed:true});
     const results = [];
     let weaponWasUsed = false;
     for (let index = 0; index < attackOptions.attackCount; index++) {
@@ -657,10 +1031,43 @@ export async function runAntagonistWeaponAttack({attacker, weapon} = {}) {
 /** Receive target-owner defense and damage prompts through Foundry's system socket. */
 export function initializeInventoryCombatSocket() {
     if (!game.socket) return;
+    Hooks.on("preUpdateToken", (tokenDocument, changes) => {
+        if (!Object.hasOwn(changes ?? {}, "x") && !Object.hasOwn(changes ?? {}, "y")) return;
+        priorTokenPositions.set(tokenDocument, {x:tokenDocument.x, y:tokenDocument.y});
+    });
+    Hooks.on("updateToken", async (tokenDocument, changes, options, userId) => {
+        if (userId !== game.user.id || (!Object.hasOwn(changes ?? {}, "x") && !Object.hasOwn(changes ?? {}, "y"))) return;
+        const combat = game.combat?.started ? game.combat : null;
+        const mover = tokenDocument.actor;
+        const start = priorTokenPositions.get(tokenDocument);
+        priorTokenPositions.delete(tokenDocument);
+        if (!combat || !mover || !start || !getCombatTurnStatus(mover, combat).visible) return;
+        const round = Math.max(0, Math.trunc(Number(combat.round) || 0));
+        for (const token of Array.from(canvas.tokens?.placeables ?? [])) {
+            const attacker = token.actor;
+            if (!attacker || attacker.uuid === mover.uuid ||
+                !tokenDocumentsAreAdjacent(token.document, tokenDocument, null, start) ||
+                tokenDocumentsAreAdjacent(token.document, tokenDocument)) continue;
+            const status = getCombatTurnStatus(attacker, combat);
+            const priorReaction = attacker.getFlag("Beyond", "inventoryReactionUse");
+            const disengaged = Number(attacker.getFlag("Beyond", "combatDisengageRound")) === round;
+            if (!status.visible || status.reactionUsed || disengaged ||
+                (priorReaction?.combatId === combat.id && Number(priorReaction.round) === round)) continue;
+            try {
+                await requestTargetOwner(attacker, "opportunity-attack-request", {
+                    targetUuid:mover.uuid,
+                    targetName:mover.name
+                });
+            } catch (error) {
+                console.warn(`Beyond | Could not request ${attacker.name}'s opportunity attack`, error);
+            }
+        }
+    });
     game.socket.on(INVENTORY_COMBAT_SOCKET, async message => {
         if (message?.targetUserId === game.user.id && [
             "inventory-defense-request", "inventory-damage-request", "inventory-grapple-request",
-            "inventory-condition-defense-request", "social-defense-request"
+            "inventory-condition-defense-request", "social-defense-request", "opportunity-attack-request",
+            "mythical-form-damage-check-request"
         ].includes(message.type)) {
             const requester = game.users.get(message.requesterUserId);
             let result = {cancelled:true};

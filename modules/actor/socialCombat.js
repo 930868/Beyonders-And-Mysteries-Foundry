@@ -9,15 +9,15 @@ const ATTRIBUTE_LABELS = Object.fromEntries(BEYONDER_POWER_ATTRIBUTE_OPTIONS.map
 const ABILITY_LABELS = Object.fromEntries(BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.value, option.label]));
 
 export const SOCIAL_ATTACK_VECTORS = [
-    {key:"coercion", label:"Coercion / Threat", description:"Manipulation or Presence + Intimidation. Standard defense: Appearance + Etiquette or Perception + Investigation.", pools:[["manipulation","talents.Intimidation"],["presence","talents.Intimidation"]], defenses:[["appearance","skills.Etiquette"],["perception","knowledges.Investigation"]]},
-    {key:"deception", label:"Deception / Bluff", description:"Manipulation + Subterfuge or Performance. Standard defense: Appearance + Etiquette or Wisdom + Empathy.", pools:[["manipulation","talents.Subterfuge"],["manipulation","skills.Performance"]], defenses:[["appearance","skills.Etiquette"],["wisdom","talents.Empathy"]]},
-    {key:"seduction", label:"Seduction / Charm", description:"Appearance or Manipulation + Subterfuge. Standard defense: maximum Determination.", pools:[["appearance","talents.Subterfuge"],["manipulation","talents.Subterfuge"]], defenses:[{kind:"determination"}]},
-    {key:"argument", label:"Argument / Logic", description:"Presence or Intelligence + Subterfuge. Standard defense: Appearance + Etiquette or Wisdom + Academics.", pools:[["presence","talents.Subterfuge"],["intelligence","talents.Subterfuge"]], defenses:[["appearance","skills.Etiquette"],["wisdom","knowledges.Academics"]]},
-    {key:"authority", label:"Authority / Command", description:"Presence + Leadership. Standard defense: maximum Determination or Wisdom + Empathy.", pools:[["presence","talents.Leadership"]], defenses:[{kind:"determination"},["wisdom","talents.Empathy"]]},
+    {key:"coercion", label:"Coercion / Threat", description:"Manipulation or Presence + Intimidation. Standard defense: Appearance + Etiquette (Control Feelings).", pools:[["manipulation","talents.Intimidation"],["presence","talents.Intimidation"]], defenses:[["appearance","skills.Etiquette"]]},
+    {key:"deception", label:"Deception / Bluff", description:"Manipulation + Subterfuge or Performance. Standard defense: Perception + Investigation (Read Behavior).", pools:[["manipulation","talents.Subterfuge"],["manipulation","skills.Performance"]], defenses:[["perception","knowledges.Investigation"]]},
+    {key:"seduction", label:"Seduction / Charm", description:"Appearance or Manipulation + Subterfuge. Standard defense: Appearance + Etiquette (Control Feelings).", pools:[["appearance","talents.Subterfuge"],["manipulation","talents.Subterfuge"]], defenses:[["appearance","skills.Etiquette"]]},
+    {key:"argument", label:"Argument / Logic", description:"Presence or Intelligence + Subterfuge. Standard defense: Wisdom + Empathy (Philosophy).", pools:[["presence","talents.Subterfuge"],["intelligence","talents.Subterfuge"]], defenses:[["wisdom","talents.Empathy"]]},
+    {key:"authority", label:"Authority / Command", description:"Presence + Leadership. Standard defense: Maximum Determination.", pools:[["presence","talents.Leadership"]], defenses:[{kind:"determination"}]},
     {key:"protocol", label:"Protocol / Humiliation", description:"Appearance + Etiquette. Standard defense: Appearance + Etiquette.", pools:[["appearance","skills.Etiquette"]], defenses:[["appearance","skills.Etiquette"]]},
-    {key:"exposeContradiction", label:"Exposing Contradiction", description:"Intelligence + Investigation or Law. Requires concrete information acquired earlier. The book lists no standard defense.", pools:[["intelligence","knowledges.Investigation"],["intelligence","knowledges.Law"]], defenses:[]},
-    {key:"dogma", label:"Appeal to Dogma / Faith", description:"Presence + Mysticism or Academics. Requires Mysticism or Academics 1. The book lists no standard defense.", pools:[["presence","knowledges.Mysticism"],["presence","knowledges.Academics"]], defenses:[]},
-    {key:"provocation", label:"Provocation / Insult", description:"Manipulation + Expression. The book lists no standard defense.", pools:[["manipulation","talents.Expression"]], defenses:[]}
+    {key:"exposeContradiction", label:"Exposing Contradiction", description:"Intelligence + Investigation or Law. Standard defense: Wisdom + Academics (Check History). Requires concrete information acquired earlier.", pools:[["intelligence","knowledges.Investigation"],["intelligence","knowledges.Law"]], defenses:[["wisdom","knowledges.Academics"]]},
+    {key:"dogma", label:"Appeal to Dogma / Faith", description:"Presence + Mysticism or Academics. Standard defense: Maximum Determination or Wisdom + Empathy. Requires Mysticism or Academics 1.", pools:[["presence","knowledges.Mysticism"],["presence","knowledges.Academics"]], defenses:[{kind:"determination"},["wisdom","talents.Empathy"]]},
+    {key:"provocation", label:"Provocation / Insult", description:"Manipulation + Expression. Standard defense: Appearance + Etiquette.", pools:[["manipulation","talents.Expression"]], defenses:[["appearance","skills.Etiquette"]]}
 ];
 
 export const SOCIAL_MANEUVER_OPTIONS = [
@@ -74,8 +74,7 @@ function poolOption(actor, attributeKey, abilityKey) {
     const attribute = attr(actor, attributeKey);
     const skill = ability(actor, abilityKey);
     if (!attribute || !skill) return null;
-    const untrainedPenalty = abilityKey.startsWith("skills.") && safeCount(skill.value) === 0 ? -1 : 0;
-    const sheetBonus = (Number(skill.bonus) || 0) + untrainedPenalty + (BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(entry => entry.value === attributeKey)?.category === "physical" ? getIntegrityPenalty(actor) : 0);
+    const sheetBonus = (Number(skill.bonus) || 0) + (BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(entry => entry.value === attributeKey)?.category === "physical" ? getIntegrityPenalty(actor) : 0);
     return {
         basePool:safeCount(skill.value),
         abilityValue:safeCount(skill.value),
@@ -115,6 +114,15 @@ async function rollSocialPool(actor, {attributeKey, abilityKey, basePool, label,
         ui.notifications.warn(`${actor.name} is missing the Attribute or Ability needed for this social roll.`);
         return null;
     }
+    const selectedAbility = abilityKey ? ability(actor, abilityKey) : null;
+    if (abilityKey?.startsWith("knowledges.") && selectedAbility && safeCount(selectedAbility.value) === 0) {
+        await ChatMessage.create({
+            speaker:ChatMessage.getSpeaker({actor}),
+            content:`<div class="beyond-roll-card beyond-auto-failure"><div class="beyond-roll-header"><h2>${escape(label)}</h2></div><div class="beyond-roll-successes automatic-failure"><span>RESULT</span><strong>Automatic Failure</strong><span>No points in this Knowledge</span></div></div>`
+        });
+        return {successes:0, automaticFailure:true};
+    }
+    const untrainedSkillPenalty = abilityKey?.startsWith("skills.") && selectedAbility && safeCount(selectedAbility.value) === 0 ? 1 : 0;
     let abilitySelector = null;
     let attributeSelector = pool.attributeSelector ?? null;
     if (Array.isArray(poolChoices) && poolChoices.length) {
@@ -129,12 +137,15 @@ async function rollSocialPool(actor, {attributeKey, abilityKey, basePool, label,
         ...pool,
         difficulty,
         situational,
+        situationalDifficulty:untrainedSkillPenalty,
         label,
         baseLabel:isDetermination ? "Maximum Determination" : "Base Pool",
         bonusLabel:"Sheet Bonus",
         actor,
         maxPool:100,
         allowDifficultyEdit,
+        ignoreUntrainedSkillPenalty:true,
+        untrained:false,
         abilityKey:abilityKey ?? null,
         rollContext,
         targetActor,
@@ -179,8 +190,7 @@ function buildDefenseChoices(defenses) {
 
 async function rollDefense(actor, choice, attacker, vectorKey, audience, ignoreAudience = false) {
     const def = choice.kind === "pool" ? {attributeKey:choice.attributeKey, abilityKey:choice.abilityKey} : null;
-    const pendingPenalty = Math.max(0, safeCount(actor.system?.socialCombat?.nextDefensePenalty));
-    const situational = (ignoreAudience ? 0 : audienceDice(audience, vectorKey, conditionIsActive(actor, "discredited"))) - pendingPenalty;
+    const situational = ignoreAudience ? 0 : audienceDice(audience, vectorKey, conditionIsActive(actor, "discredited"));
     const result = await rollSocialPool(actor, {
         ...(def ?? {basePool:getEffectiveDeterminationMax(actor)}),
         difficulty:6,
@@ -189,17 +199,10 @@ async function rollDefense(actor, choice, attacker, vectorKey, audience, ignoreA
         rollContext:`socialDefense:${vectorKey}`,
         targetActor:attacker
     });
-    if (pendingPenalty > 0) await actor.update({"system.socialCombat.nextDefensePenalty":0});
     return result ? safeCount(result.successes) : null;
 }
 
-async function applySocialCondition(actor, conditionKey, active, sourceUuid = "") {
-    const update = {[`system.conditions.social.${conditionKey}`]:active};
-    if (conditionKey === "captivated") update["system.socialCombat.captivatedBy"] = active ? sourceUuid : "";
-    await actor.update(update);
-}
-
-/** Resolve the target-owned defense prompt and apply composure strain on that owner’s client. */
+/** Resolve the target-owned defense prompt and report the result for manual consequence handling. */
 export async function handleSocialTargetRequest(target, requestType, payload = {}) {
     if (requestType !== "social-defense-request") return {cancelled:true};
     const attacker = payload.attackerUuid ? await fromUuid(payload.attackerUuid) : null;
@@ -234,39 +237,30 @@ export async function handleSocialTargetRequest(target, requestType, payload = {
         const backing = Math.min(3, safeCount(payload.blackmailBacking));
         strain = effectiveNet > 0 ? effectiveNet + backing : 0;
     }
-    const before = getComposureTrack(target);
-    const nextStrain = Math.min(before.maximum, before.strain + strain);
-    if (strain > 0) await target.update({"system.socialCombat.strain":nextStrain});
-
     const effects = [];
     if (selectedManeuver?.key === "press" && effectiveNet >= 3) {
-        await applySocialCondition(target, "pinned", true);
-        effects.push("Pinned");
+        effects.push("would impose Pinned");
     }
     if (selectedManeuver?.key === "flatter" && effectiveNet >= 2) {
-        await applySocialCondition(target, "captivated", true, attacker?.uuid ?? "");
-        effects.push("Captivated");
+        effects.push("would impose Captivated");
     }
     if (selectedManeuver?.key === "bluff" && effectiveNet > 0) {
-        const pending = Math.max(0, safeCount(target.system?.socialCombat?.nextDefensePenalty));
-        await target.update({"system.socialCombat.nextDefensePenalty":Math.min(100, pending + 2)});
-        effects.push("Bluff succeeds: target acts on false information and takes −2 dice on their next defense");
+        effects.push("target acts on false information and takes −2 dice on their next defense");
     }
     if (selectedManeuver?.key === "bluff" && netSuccesses <= -2 && attacker) {
-        // The attacking client applies Exposed to its own actor after this response.
-        effects.push("Attacker becomes Exposed");
+        effects.push("attacker would become Exposed");
     }
     if (selectedManeuver?.key === "demoralize" && effectiveNet > 0) {
-        const pending = Math.max(0, safeCount(target.system?.socialCombat?.nextDefensePenalty));
-        await target.update({"system.socialCombat.nextDefensePenalty":Math.min(100, pending + effectiveNet)});
+        effects.push(`target's next defense would take −${effectiveNet} dice this round`);
     }
+    const before = getComposureTrack(target);
     return {
         cancelled:false,
         defenseSuccesses,
         netSuccesses,
         strain,
         strainBefore:before.strain,
-        strainAfter:nextStrain,
+        strainAfter:before.strain,
         condition:effects.join(", "),
         defenseLabel:selected?.label ?? "No standard defense",
         targetCondition:getComposureTrack(target).condition
@@ -315,10 +309,7 @@ export async function runSocialAttack(actor, {vectorKey, maneuverKey = "", targe
         maneuverStrainAdjustment = relation.belief === "faithful" ? 2 : relation.belief === "unbeliever" ? -2 : 0;
     }
     const audienceModifier = audienceDice(audience, attackVector.key, discredited);
-    const storedFlatterReduction = settings.nextAttackTargetUuid === targetActor.uuid
-        ? Math.max(0, Math.min(3, safeCount(settings.nextAttackDifficultyReduction)))
-        : 0;
-    const difficulty = 6 + (selectedManeuver?.difficulty ?? 0) + (audience === "numerous" && effectiveVectorKey === "coercion" ? 1 : 0) - storedFlatterReduction;
+    const difficulty = 6 + (selectedManeuver?.difficulty ?? 0) + (audience === "numerous" && effectiveVectorKey === "coercion" ? 1 : 0);
     const situational = audienceModifier;
     const result = await rollSocialPool(actor, {
         attributeKey,
@@ -331,9 +322,7 @@ export async function runSocialAttack(actor, {vectorKey, maneuverKey = "", targe
         poolChoices:attackPools
     });
     if (!result) return null;
-    if (storedFlatterReduction > 0) {
-        await actor.update({"system.socialCombat.nextAttackTargetUuid":"", "system.socialCombat.nextAttackDifficultyReduction":0});
-    }
+    if (result.automaticFailure) return result;
     const ownerResult = await requestTargetOwner(targetActor, "social-defense-request", {
         attackerUuid:actor.uuid,
         attackerName:actor.name,
@@ -348,23 +337,10 @@ export async function runSocialAttack(actor, {vectorKey, maneuverKey = "", targe
         audienceLabel:({favorable:"Favorable", hostile:"Hostile", numerous:"Neutral, numerous", neutral:"Neutral"})[audience] ?? "Neutral"
     });
     if (!ownerResult || ownerResult.cancelled) return ownerResult;
-    if (selectedManeuver?.key === "bluff" && ownerResult.netSuccesses <= -2) await applySocialCondition(actor, "exposed", true);
-    if (selectedManeuver?.key === "changeSubject" && ownerResult.netSuccesses > 0) {
-        const recover = Math.min(3, safeCount(ownerResult.netSuccesses), getComposureTrack(actor).strain);
-        if (recover) await actor.update({"system.socialCombat.strain":getComposureTrack(actor).strain - recover});
-    }
-    if (selectedManeuver?.key === "flatter" && ownerResult.netSuccesses >= 2) {
-        await actor.update({"system.socialCombat.nextAttackTargetUuid":targetActor.uuid, "system.socialCombat.nextAttackDifficultyReduction":1});
-    }
-    if (selectedManeuver?.key === "readIntentions" && ownerResult.netSuccesses > 0) {
-        ownerResult.condition = "Read Intentions succeeds: the target’s declared vector is revealed; gain +1 die on defenses against them until next round ends.";
-    }
-    if (selectedManeuver?.key === "ally" && ownerResult.netSuccesses > 0) {
-        ownerResult.condition = "Ally succeeds: the chosen ally gets +2 dice on an attack next round.";
-    }
+    ownerResult.condition = selectedManeuver?.description ?? "";
     await ChatMessage.create({
         speaker:ChatMessage.getSpeaker({actor}),
-        content:`<div class="social-combat-summary"><h3>${escape(selectedManeuver?.label ?? attackVector.label)}: ${escape(actor.name)} vs. ${escape(targetActor.name)}</h3><p>Attack ${safeCount(result.successes)} − defense ${safeCount(ownerResult.defenseSuccesses)} = ${Number(ownerResult.netSuccesses) || 0} net successes.</p><p>Composure strain applied: ${safeCount(ownerResult.strain)} (${safeCount(ownerResult.strainBefore)} → ${safeCount(ownerResult.strainAfter)}); target is ${escape(ownerResult.targetCondition ?? "Composed")}.</p>${ownerResult.condition ? `<p>${escape(ownerResult.condition)}</p>` : ""}</div>`
+        content:`<div class="social-combat-summary"><h3>${escape(selectedManeuver?.label ?? attackVector.label)}: ${escape(actor.name)} vs. ${escape(targetActor.name)}</h3><p>Attack ${safeCount(result.successes)} − defense ${safeCount(ownerResult.defenseSuccesses)} = ${Number(ownerResult.netSuccesses) || 0} net successes.</p><p>Suggested Composure strain: ${safeCount(ownerResult.strain)}. Current strain remains ${safeCount(ownerResult.strainBefore)} / ${safeCount(ownerResult.strainAfter)}; apply consequences manually. Target is currently ${escape(ownerResult.targetCondition ?? "Composed")}.</p>${ownerResult.condition ? `<p>${escape(ownerResult.condition)}</p>` : ""}</div>`
     });
     return ownerResult;
 }

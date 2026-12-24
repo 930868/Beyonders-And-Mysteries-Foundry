@@ -33,6 +33,13 @@ import {
     getSanityPenaltyModifierSources
 } from "../actor/rollModifiers.js";
 import {getInventoryRollModifiers} from "../models/inventoryItems.js";
+import {
+    getCombatPosition,
+    getCombatSizeRollModifier,
+    getTargetConcealmentFailureThreshold,
+    getTargetCoverDifficulty,
+    isTargetCompletelyCovered
+} from "../actor/combatPosition.js";
 import {normalizeIntegrityRecovery, normalizeOnTheBrinkModifier, normalizeRollModifierSettings, normalizeUnspecifiedRollModifier} from "../models/beyonderPower.js";
 import {evaluateSuccesses, countSuccesses} from "./rollMath.js";
 import {escapeHTML as escape} from "../utils.js";
@@ -204,6 +211,8 @@ export async function rollD10Pool({
     targetActor = null,
     sequenceOpponent = null,
     targetAdjacent = false,
+    rangePenalty = 0,
+    rangePenaltyDescription = "",
     extraDialogContent = "",
     hideDifficultyControl = false,
     difficultyResolver = null,
@@ -314,6 +323,33 @@ export async function rollD10Pool({
     const attackRollType = rollContext === "meleeAttack" || rollContext === "rangedAttack"
         ? "attack"
         : rollContext === "weaponDamage" ? "damage" : null;
+    if (attackRollType === "attack" && targetActor && isTargetCompletelyCovered(targetActor)) {
+        ui.notifications.warn(`${targetActor.name} is behind Total Cover and cannot be targeted directly.`);
+        return null;
+    }
+    const targetPosition = attackRollType === "attack" && targetActor ? getCombatPosition(targetActor) : null;
+    const coverRank = targetPosition?.cover === "total" ? 3 : targetPosition?.cover === "significant" ? 2 : targetPosition?.cover === "partial" ? 1 : 0;
+    const hiddenFromAttacker = attackRollType === "attack" && targetActor?.getFlag?.("Beyond", "combatHidden")?.targetUuid === actor?.uuid;
+    const concealmentThreshold = targetPosition
+        ? Math.max(getTargetConcealmentFailureThreshold(targetActor), hiddenFromAttacker ? 2 : 0)
+        : 0;
+    const concealmentRank = concealmentThreshold === 5 ? 2 : concealmentThreshold === 2 ? 1 : 0;
+    const targetPositionDifficulty = coverRank > 0 && coverRank >= concealmentRank ? getTargetCoverDifficulty(targetActor) : 0;
+    const concealmentFailureThreshold = concealmentRank > coverRank ? concealmentThreshold : 0;
+    const sizeRollContext = rollContext ?? (abilityKeyText === "skills.Stealth" ? "stealth" : null);
+    const sizeRollModifier = getCombatSizeRollModifier(actor, sizeRollContext);
+    const assistPending = actor?.getFlag?.("Beyond", "combatAssistPending");
+    const assistDice = assistPending ? Math.max(0, Math.trunc(Number(assistPending.dice) || 0)) : 0;
+    const aimPending = actor?.getFlag?.("Beyond", "combatAimPending");
+    const aimDice = rollContext === "rangedAttack" && aimPending?.targetUuid === targetActor?.uuid
+        ? Math.max(0, Math.trunc(Number(aimPending.dice) || 0)) : 0;
+    const readIntentionsPending = actor?.getFlag?.("Beyond", "combatReadIntentions");
+    const readIntentionsDice = (rollContext === "dodge" || rollContext === "shieldBlock") &&
+        readIntentionsPending?.targetUuid === sequenceOpponent?.uuid
+        ? Math.max(0, Math.trunc(Number(readIntentionsPending.dice) || 0)) : 0;
+    const tauntPending = actor?.getFlag?.("Beyond", "combatTauntPenalty");
+    const tauntPenalty = attackRollType === "attack" && targetActor?.uuid !== tauntPending?.sourceUuid
+        ? Math.max(0, Math.trunc(Number(tauntPending?.dice) || 0)) : 0;
 
     let selectedAttributeOption = attributeOptions.find(
         option => option.value === requestedAttribute
@@ -731,7 +767,7 @@ export async function rollD10Pool({
             maxPool,
             Math.max(
                 0,
-                base + attributeScore + bonus + modifier + powerModifier + appliedDamagePenaltyReduction + mythicDice + sequenceDice + effectMakerBonusDice +
+                base + attributeScore + bonus + modifier + powerModifier + appliedDamagePenaltyReduction + sizeRollModifier + assistDice + aimDice + readIntentionsDice - tauntPenalty + mythicDice + sequenceDice + effectMakerBonusDice +
                     getStabilityPoolPenalty(actor, activeAttributeKey) +
                     getMythicalFormPhysicalPenalty(actor, activeAttributeKey) +
                     conditionModifiers.dice +
@@ -800,6 +836,23 @@ export async function rollD10Pool({
 
         if (isAbilityRoll && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0 && !ignoreUntrainedSkillPenalty) {
             effects.push({source:"Untrained Skill", description:"−1 die for using a Skill without points."});
+        }
+
+        if (sizeRollModifier) {
+            const rollKind = sizeRollContext === "stealth" ? "Stealth" : "combat maneuver";
+            effects.push({source:"Size", description:`${sizeRollModifier > 0 ? "+" : "−"}${Math.abs(sizeRollModifier)} die${Math.abs(sizeRollModifier) === 1 ? "" : "s"} on this ${rollKind} roll.`});
+        }
+        if (assistDice) effects.push({source:"Assist", description:`+${assistDice} dice on this roll for ${assistPending.task || "the assisted task"}.`});
+        if (aimDice) effects.push({source:"Aim", description:`+${aimDice} dice against the chosen target.`});
+        if (readIntentionsDice) effects.push({source:"Read Intentions", description:`+${readIntentionsDice} die on defense against the read target.`});
+        if (tauntPenalty) effects.push({source:"Taunt", description:`−${tauntPenalty} dice on attacks against someone other than the taunter.`});
+        if (targetPositionDifficulty) {
+            effects.push({source:"Target Cover", description:`+${targetPositionDifficulty} difficulty against ${targetActor?.name ?? "the target"}.`});
+        }
+        if (concealmentFailureThreshold) effects.push({source:"Target Concealment", description:`A separate d10 check makes attacks automatically fail on 1–${concealmentFailureThreshold}.`});
+        if (hiddenFromAttacker) effects.push({source:"Hidden", description:"The target is hidden from the attacker; Light Concealment applies until they act or are found."});
+        if (rangePenalty) {
+            effects.push({source:"Weapon Range", description:rangePenaltyDescription || `${rangePenalty} dice from weapon range.`});
         }
 
         if (stabilityPoolPenalty) {
@@ -1017,7 +1070,7 @@ export async function rollD10Pool({
             conditionModifiers.difficultyReduction +
             (reposeDeterminationBonusActive ? 1 : 0);
         const positivePenalty = Math.max(0, rollPenalty) + Math.max(0, additionalPenalty) +
-            Math.max(0, situationalDifficultyValue) + conditionModifiers.difficultyPenalty;
+            Math.max(0, situationalDifficultyValue) + conditionModifiers.difficultyPenalty + targetPositionDifficulty;
         const appliedReduction = Math.min(MAXIMUM_TOTAL_DIFFICULTY_REDUCTION, uncappedReduction);
         const finalDifficulty = Math.min(
             difficultyCeiling,
@@ -2361,6 +2414,19 @@ export async function rollD10Pool({
 
     // Re-check resources in case they changed while the dialog was open.
 
+    if (concealmentFailureThreshold > 0) {
+        const visibilityRoll = new Roll("1d10");
+        await visibilityRoll.evaluate();
+        const visibilityResult = Number(visibilityRoll.dice?.[0]?.results?.[0]?.result) || 0;
+        if (visibilityResult <= concealmentFailureThreshold) {
+            await ChatMessage.create({
+                speaker:ChatMessage.getSpeaker({actor}),
+                content:`<div class="beyond-concealment-miss"><h3>Attack Misses Through Concealment</h3><p>${foundry.utils.escapeHTML(targetActor.name)} is concealed. The d10 concealment check rolled ${visibilityResult}, causing an automatic miss (failure range 1–${concealmentFailureThreshold}).</p></div>`
+            });
+            return {roll:visibilityRoll, successes:0, ones:0, concealmentFailure:true};
+        }
+    }
+
     const currentDetermination = Math.max(
         0,
         Math.min(
@@ -2933,6 +2999,13 @@ export async function rollD10Pool({
         /* ============================================
            15. RETURN RESULTS
         ============================================ */
+
+        if (assistDice && actor?.unsetFlag) await actor.unsetFlag("Beyond", "combatAssistPending");
+        if (aimDice && actor?.unsetFlag) await actor.unsetFlag("Beyond", "combatAimPending");
+        if (readIntentionsDice && actor?.unsetFlag) await actor.unsetFlag("Beyond", "combatReadIntentions");
+        if (attackRollType === "attack" && actor?.unsetFlag && actor.getFlag?.("Beyond", "combatHidden")) {
+            await actor.unsetFlag("Beyond", "combatHidden");
+        }
 
         return {
             roll,

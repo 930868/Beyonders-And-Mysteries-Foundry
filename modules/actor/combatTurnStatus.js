@@ -76,6 +76,39 @@ export async function resetCombatTurnStatusForCombat(combat) {
 }
 
 export async function initializeCombatTurnStatusHooks() {
+    Hooks.on("combatTurnChange", async (combat, prior, current) => {
+        const getTurnActor = turn => {
+            if (!turn) return null;
+            if (turn.combatant?.actor) return turn.combatant.actor;
+            if (turn.actor) return turn.actor;
+            const combatants = Array.from(combat?.combatants ?? []);
+            const combatantId = turn.combatantId ?? turn.combatant?.id;
+            if (combatantId) {
+                const byId = combatants.find(combatant => combatant.id === combatantId);
+                if (byId?.actor) return byId.actor;
+            }
+            if (turn.turn === null || turn.turn === undefined) return null;
+            const index = Number(turn.turn);
+            return Number.isInteger(index) && index >= 0 ? combatants[index]?.actor ?? null : null;
+        };
+        const actor = getTurnActor(current) ?? combat.combatant?.actor;
+        if (actor) {
+            for (const key of ["combatTauntPenalty", "combatReadIntentions", "combatHidden"]) {
+                if (!actor.getFlag("Beyond", key)) continue;
+                try { await actor.unsetFlag("Beyond", key); }
+                catch (error) { console.warn(`Beyond | Could not clear ${key} for ${actor.name}`, error); }
+            }
+        }
+        const priorActor = getTurnActor(prior);
+        if (priorActor) {
+            for (const key of ["combatDisengageRound"]) {
+                if (!priorActor.getFlag("Beyond", key)) continue;
+                try { await priorActor.unsetFlag("Beyond", key); }
+                catch (error) { console.warn(`Beyond | Could not clear ${key} for ${priorActor.name}`, error); }
+            }
+        }
+    });
+
     Hooks.on("preUpdateCombatant", (combatant, changes) => {
         const initiative = changes?.initiative ?? changes?.["initiative"];
         if (initiative === undefined || !Number.isFinite(Number(initiative))) return;

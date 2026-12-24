@@ -39,7 +39,8 @@ import {
     MYTHICAL_CREATURE_FORM_FLAG,
     MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG,
     MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG,
-    MYTHICAL_FORM_RECOVERY_FLAG
+    MYTHICAL_FORM_RECOVERY_FLAG,
+    MYTHICAL_FORM_WILL_FLAG
 } from "./mythicalCreatureForm.js";
 import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../models/advantage.js";
 import {
@@ -51,7 +52,7 @@ import {
     getSealedArtifactFlaws,
     SEALED_ARTIFACT_ACTIVE_POOL_TYPES
 } from "../models/sealedArtifacts.js";
-import {getDigestionTarget} from "./rollModifiers.js";
+import {getActorRollModifiers, getDigestionTarget} from "./rollModifiers.js";
 import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./integrityRecovery.js";
 import {applyDamage, withIntegrityUpdateLock} from "./damageApplication.js";
 import {
@@ -66,10 +67,19 @@ import {
 import {resolveIncomingDamage} from "./damageImmunities.js";
 import {postEffectDurationSceneReminder} from "./roundEndCards.js";
 import {getCombatTurnStatus, updateCombatTurnStatus} from "./combatTurnStatus.js";
-import {reloadWeapon, runWeaponAttack} from "./inventoryCombat.js";
+import {
+    COMBAT_CONCEALMENT_OPTIONS,
+    COMBAT_COVER_OPTIONS,
+    COMBAT_SIZE_OPTIONS,
+    applyCombatTokenSize,
+    getCombatPosition,
+    updateCombatPosition
+} from "./combatPosition.js";
+import {requestTargetOwner} from "./targetOwnerRequests.js";
+import {COMBAT_MANEUVER_OPTIONS, reloadWeapon, runWeaponAttack, useCombatManeuver} from "./inventoryCombat.js";
 import {SOCIAL_ATTACK_VECTORS, SOCIAL_CONDITION_OPTIONS, SOCIAL_MANEUVER_OPTIONS, rollSocialInitiative, runSocialAttack} from "./socialCombat.js";
 import {getComposureTrack} from "./socialCombatRules.js";
-import {INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
+import {getWeaponRangeMeters, INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
 import {
     castEffectMaker,
     EFFECT_MAKER_ACTIVE_FLAG,
@@ -110,14 +120,27 @@ function getPathwayAnchorEntries(actor) {
     const stored = Array.from(actor?.system?.pathway?.anchorEntries ?? [])
         .map((entry, index) => ({
             id:String(entry?.id ?? `anchor-${index}`),
-            name:String(entry?.name ?? "").trim()
+            name:String(entry?.name ?? "").trim(),
+            type:["personalBond", "personalObject", "routine", "believers", "communityFaithOrder"].includes(String(entry?.type ?? ""))
+                ? String(entry.type)
+                : "personalBond",
+            typeLabel:PATHWAY_ANCHOR_TYPES[String(entry?.type ?? "personalBond")] ?? "Personal Bond",
+            description:String(entry?.description ?? "")
         }))
         .filter(entry => entry.name);
     if (stored.length) return stored;
     const legacy = String(actor?.system?.pathway?.anchors ?? "").trim();
     if (!legacy) return [];
-    return legacy.split(/\r?\n/).map((name, index) => ({id:`legacy-anchor-${index}`, name:name.trim()})).filter(entry => entry.name);
+    return legacy.split(/\r?\n/).map((name, index) => ({id:`legacy-anchor-${index}`, name:name.trim(), type:"personalBond", typeLabel:"Personal Bond", description:""})).filter(entry => entry.name);
 }
+
+const PATHWAY_ANCHOR_TYPES = Object.freeze({
+    personalBond:"Personal Bond",
+    personalObject:"Personal Object",
+    routine:"Routine",
+    believers:"Believers",
+    communityFaithOrder:"Community of Faith and Order"
+});
 
 function getActiveAnchorLimit(actor) {
     const maximumDetermination = Math.max(0, Math.trunc(Number(actor?.system?.determination?.determination?.max) || 0));
@@ -560,6 +583,43 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
+    async _onCombatPositionChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const key = String(field.dataset.combatPosition ?? "");
+        if (!["cover", "concealment", "size"].includes(key)) return;
+        this._saveScrollPosition();
+        try {
+            if (key === "size") await applyCombatTokenSize(this.actor, field.value);
+            else await updateCombatPosition(this.actor, {[key]:field.value});
+        } catch (error) {
+            console.error("Beyond | Could not update combat position", error);
+            ui.notifications.error("Could not save the combat position.");
+        }
+    }
+
+    async _onCombatManeuverUse(event) {
+        event.preventDefault();
+        if (!this.isEditable || !getCombatTurnStatus(this.actor).visible) return;
+        this._saveScrollPosition();
+        const key = this.element.querySelector("[data-combat-maneuver]")?.value;
+        try {
+            const used = await useCombatManeuver(this.actor, key);
+            if (used && key === "castEffect") {
+                this._activePage = "beyonder";
+                await this.render({force:true});
+                const effectMaker = this.element.querySelector("[data-effect-maker]");
+                if (effectMaker) {
+                    effectMaker.open = true;
+                    effectMaker.scrollIntoView({block:"nearest"});
+                }
+            }
+        } catch (error) {
+            console.error("Beyond | Could not resolve combat maneuver", error);
+            ui.notifications.error("Could not resolve the combat maneuver.");
+        }
+    }
+
 
     /* ============================================
        1. PREPARE SHEET CONTEXT
@@ -573,12 +633,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         context.editable = this.isEditable;
         context.isGM = game.user.isGM;
         const combatStatus = getCombatTurnStatus(this.actor);
+        const combatPosition = getCombatPosition(this.actor);
         const displayMeters = amount => Number.isInteger(amount) ? String(amount) : Number(amount).toFixed(1).replace(/\.0$/, "");
         context.combatTurnStatus = {
             ...combatStatus,
             initiativeLabel:combatStatus.initiative === null || combatStatus.initiative === undefined ? "—" : combatStatus.initiative,
             movementLabel:displayMeters(combatStatus.movementMeters),
-            maxMovementLabel:displayMeters(combatStatus.maxMovementMeters)
+            maxMovementLabel:displayMeters(combatStatus.maxMovementMeters),
+            coverOptions:Object.entries(COMBAT_COVER_OPTIONS).map(([value, label]) => ({value, label, selected:value === combatPosition.cover})),
+            concealmentOptions:Object.entries(COMBAT_CONCEALMENT_OPTIONS).map(([value, label]) => ({value, label, selected:value === combatPosition.concealment})),
+            sizeOptions:Object.entries(COMBAT_SIZE_OPTIONS).map(([value, label]) => ({value, label, selected:value === combatPosition.size})),
+            maneuverOptions:COMBAT_MANEUVER_OPTIONS.map(option => ({...option}))
         };
         const socialState = context.system.socialCombat ?? {};
         const composure = getComposureTrack(this.actor);
@@ -669,11 +734,16 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             icon:pathwayIcon,
             actingMethod:pathwaySystem.actingMethod ?? "",
             anchorEntries:(Array.from(pathwaySystem.anchorEntries ?? []).length
-                ? Array.from(pathwaySystem.anchorEntries).map((entry, index) => ({id:String(entry.id || `anchor-${index}`), name:String(entry.name ?? "")}))
+                ? Array.from(pathwaySystem.anchorEntries).map((entry, index) => {
+                    const type = ["personalBond", "personalObject", "routine", "believers", "communityFaithOrder"].includes(String(entry.type ?? "")) ? String(entry.type) : "personalBond";
+                    return {id:String(entry.id || `anchor-${index}`), name:String(entry.name ?? ""), type, typeLabel:PATHWAY_ANCHOR_TYPES[type], description:String(entry.description ?? "")};
+                })
                 : getPathwayAnchorEntries(this.actor).map(entry => ({...entry}))),
+            anchorTypeOptions:Object.entries(PATHWAY_ANCHOR_TYPES).map(([value, label]) => ({value, label})),
             activeAnchorLimit:getActiveAnchorLimit(this.actor)
         };
         const activeMythicalForm = getMythicalCreatureForm(this.actor);
+        const creatorWillState = this.actor.getFlag("Beyond", MYTHICAL_FORM_WILL_FLAG) ?? {};
         let formQuality = String(activeMythicalForm?.quality ?? "");
         let formBurden = String(activeMythicalForm?.burden ?? "");
         if (activeMythicalForm && (!formQuality || !formBurden)) {
@@ -751,6 +821,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             scenesElapsed:Math.max(0, Math.trunc(Number(activeMythicalForm?.scenesElapsed) || 0)),
             overstayRounds:Math.max(0, Math.trunc(Number(activeMythicalForm?.overstayRounds) || 0)),
             spiritualitySpent:Math.max(0, Math.trunc(Number(activeMythicalForm?.spiritualitySpent) || 0)),
+            showWitnessButton:Boolean(activeMythicalForm && activeMythicalForm.transformation !== "partial"),
+            witnessProtectionSlots:Math.max(0, Math.trunc(Number(activeMythicalForm?.witnessProtectionSlots) || 0)),
+            containedWitnessCount:Array.isArray(activeMythicalForm?.containedWitnessUuids) ? activeMythicalForm.containedWitnessUuids.length : 0,
+            containmentEntireScene:activeMythicalForm?.containmentEntireScene === true,
+            willOfCreatorAccumulation:Math.max(0, Math.trunc(Number(creatorWillState.accumulation ?? activeMythicalForm?.willOfCreatorAccumulation) || 0)),
+            willOfCreatorTarget:Math.max(1, 10 - (Number(activeMythicalForm?.sequence) || 0)),
+            willOfCreatorRollReady:Boolean(activeMythicalForm && Math.max(0, Math.trunc(Number(creatorWillState.accumulation ?? activeMythicalForm.willOfCreatorAccumulation) || 0)) >= Math.max(1, 10 - (Number(activeMythicalForm.sequence) || 0))),
+            willOfCreatorTakeover:creatorWillState.takeover === true || activeMythicalForm?.willOfCreatorTakeover === true,
             manualRoundAvailable:!game.combat?.started || !Array.from(game.combat.combatants ?? []).some(combatant => combatant.actorId === this.actor.id),
             sessionPenalty:sessionFormPenalty,
             canClearSessionPenalty:game.user.isGM && sessionFormPenalty > 0,
@@ -915,6 +993,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 timestampLabel:entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ""
             }));
         context.stabilityHistoryCount = stabilityHistory.length;
+        const pendingCogitation = this.actor.getFlag("Beyond", "stabilityCogitationPending") ?? {};
+        context.stabilityCogitation = {
+            active:Math.max(0, Math.trunc(Number(pendingCogitation.difficultyReduction) || 0)) > 0 || pendingCogitation.preventsDerangement === true,
+            difficultyReduction:Math.max(0, Math.trunc(Number(pendingCogitation.difficultyReduction) || 0)),
+            preventsDerangement:pendingCogitation.preventsDerangement === true
+        };
 
         context.importanceOptions = ["Primary", "Secondary", "Tertiary"];
         context.importanceInitials = {Primary: "P", Secondary: "S", Tertiary: "T"};
@@ -1471,6 +1555,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 const isContainer = item.type === "Container";
                 const isShield = isArmor && system.armorType === "shield";
                 const weaponType = system.weaponType === "ranged" ? "ranged" : "melee";
+                const weaponRange = getWeaponRangeMeters(system);
                 const restriction = system.restriction ?? {};
                 const socialImpact = system.socialImpact ?? {};
                 const penalty = system.penalty ?? {};
@@ -1493,7 +1578,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     weaponTypeLabel:weaponType === "ranged" ? "Ranged" : "Melee",
                     isRanged:weaponType === "ranged",
                     meleeAttributeLabel:system.meleeAttribute === "dexterity" ? "Dexterity" : "Strength",
-                    range:String(system.range ?? ""),
+                    range:weaponRange ? `${weaponRange.minimum}–${weaponRange.maximum ?? "∞"} m` : "",
                     damageModifier:Number(system.damageModifier) || 0,
                     damageModifierLabel:formatSignedBonus(system.damageModifier),
                     damageTypeLabel:INVENTORY_DAMAGE_TYPES[system.damageType] ?? "Bashing",
@@ -2936,6 +3021,55 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
     }
 
+    async _onCogitationRoll(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable) return;
+        const wisdom = this.actor.system?.attributes?.mental?.wisdom;
+        const mysticism = this.actor.system?.abilities?.knowledges?.Mysticism;
+        if (!wisdom || !mysticism) {
+            ui.notifications.warn("Cogitation needs Wisdom and Mysticism on the character sheet.");
+            return;
+        }
+        this._saveScrollPosition();
+        const result = await rollD10Pool({
+            basePool:Math.max(0, Math.trunc(Number(mysticism.value) || 0)),
+            abilityValue:Math.max(0, Math.trunc(Number(mysticism.value) || 0)),
+            sheetBonus:(Number(mysticism.bonus) || 0) + (Number(wisdom.bonus) || 0),
+            difficulty:6,
+            label:"Cogitation Before Stability Roll",
+            baseLabel:"Ability Rating",
+            bonusLabel:"Ability Bonus",
+            actor:this.actor,
+            maxPool:100,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:false,
+            attributeKey:"wisdom",
+            abilityKey:"knowledges.Mysticism",
+            rollContext:"cogitation",
+            relevantPowers:getActorRollModifiers(this.actor, "knowledges.Mysticism", "wisdom", "general"),
+            attributeSelector:{
+                selected:"wisdom",
+                options:[{value:"wisdom", label:"Wisdom", attributeValue:Math.max(0, Math.trunc(Number(wisdom.value) || 0)), sheetBonus:(Number(mysticism.bonus) || 0) + (Number(wisdom.bonus) || 0)}]
+            },
+            successDescription:"Each success reduces the difficulty of your next Stability roll by 1. Two or more successes also prevent a Derangement from that roll's Catastrophic Failure."
+        });
+        if (!result) return;
+        const successes = Math.max(0, Math.trunc(Number(result.successes) || 0));
+        if (!successes) {
+            await this.actor.unsetFlag("Beyond", "stabilityCogitationPending");
+            ui.notifications.info("Cogitation produced no bonus for the next Stability roll.");
+            return;
+        }
+        await this.actor.setFlag("Beyond", "stabilityCogitationPending", {
+            difficultyReduction:successes,
+            preventsDerangement:successes >= 2,
+            successes,
+            createdAt:Date.now()
+        });
+        ui.notifications.info(`Cogitation prepared: −${successes} difficulty on the next Stability roll${successes >= 2 ? ", and protection from its Catastrophic Failure Derangement" : ""}.`);
+    }
+
     async _onStabilityRoll({triggerName = null, allowRepeat = false} = {}) {
         if (!this.isEditable) return;
 
@@ -2971,6 +3105,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         ).join("");
         const stabilityPenalty = getStabilityValue(this.actor) === 1 ? 1 : 0;
         const residuePenalty = this.actor.system.determination?.transgressions?.residuePending === true ? 1 : 0;
+        const pendingCogitation = this.actor.getFlag("Beyond", "stabilityCogitationPending") ?? {};
+        const cogitationDifficultyReduction = Math.max(0, Math.trunc(Number(pendingCogitation.difficultyReduction) || 0));
+        const cogitationPreventsDerangement = pendingCogitation.preventsDerangement === true;
         const pool = getEffectiveDeterminationMax(this.actor);
         const anchorEntries = getPathwayAnchorEntries(this.actor);
         const activeAnchorLimit = getActiveAnchorLimit(this.actor);
@@ -3044,6 +3181,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 <label>Situational adjustment (−2 to +2)
                     <input type="number" name="stabilitySituation" min="-2" max="2" step="1" value="0">
                 </label>
+                ${cogitationDifficultyReduction || cogitationPreventsDerangement ? `<p>Cogitation is prepared: −${cogitationDifficultyReduction} difficulty${cogitationPreventsDerangement ? "; prevents a Derangement from a Catastrophic Failure" : ""}.</p>` : ""}
                 <p>From the third exposure onward, habituation reduces difficulty by 1. All difficulty reductions together are capped at 3, and final difficulty cannot be lower than 3.</p>
             </div>
         `;
@@ -3083,7 +3221,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 return selectedStabilitySetup?.difficulty ?? Number.NaN;
             },
             difficultyPenaltyResolver:() => selectedStabilitySetup?.difficultyPenalty ?? 0,
-            difficultyReductionResolver:() => selectedStabilitySetup?.habituation ?? 0,
+            difficultyReductionResolver:() => (selectedStabilitySetup?.habituation ?? 0) + cogitationDifficultyReduction,
             onDialogRender:(event, dialog) => {
                 const root = dialog.element;
                 const choice = root.querySelector('[name="stabilityTriggerChoice"]');
@@ -3120,7 +3258,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     );
                     if (exposureOutput) exposureOutput.textContent = setup ? String(setup.exposure) : "—";
                     const restReduction = this.actor.getFlag("Beyond", "shortRestDeterminationPending") === true ? 1 : 0;
-                    const reductions = Math.min(3, (setup?.habituation ?? 0) + restReduction);
+                    const reductions = Math.min(3, (setup?.habituation ?? 0) + restReduction + cogitationDifficultyReduction);
                     const finalDifficulty = setup
                         ? Math.min(10, Math.max(3, setup.difficulty + setup.difficultyPenalty - reductions))
                         : null;
@@ -3142,6 +3280,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ui.notifications.warn("Choose or enter a valid trigger category and difficulty.");
             return;
         }
+        if (cogitationDifficultyReduction || cogitationPreventsDerangement) {
+            await this.actor.unsetFlag("Beyond", "stabilityCogitationPending");
+        }
 
         const {trigger, baseDifficulty, exposure} = selectedStabilitySetup;
         if (selectedStabilitySetup.usedThisScene) {
@@ -3160,6 +3301,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (!passed) {
             const determination = this.actor.system.determination?.determination ?? {};
             const catastrophic = result.ones > 0;
+            const derangementPrevented = catastrophic && cogitationPreventsDerangement;
             const multiplier = catastrophic ? 2 : 1;
             let maximum = Math.min(10, Math.max(0, Math.trunc(Number(determination.max) || 0)));
             let temporary = Math.min(maximum, Math.max(0, Math.trunc(Number(determination.temp) || 0)));
@@ -3187,9 +3329,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             if (stability >= 7 && getStabilityValue(this.actor) < 7) {
                 consequenceUpdate["system.determination.stability.collapseApplied"] = false;
             }
-            if (catastrophic) {
+            if (catastrophic && !derangementPrevented) {
                 selectedOutcomes.push({type:"derangement", amount:1});
                 ui.notifications.info("Catastrophic Failure: the loss was doubled. Add the appropriate Derangement item manually.");
+            } else if (derangementPrevented) {
+                ui.notifications.info("Cogitation prevented the Derangement from this Catastrophic Failure.");
             }
         } else if (result.successes >= 2 && getStabilityValue(this.actor) > 0) {
             const currentStability = getStabilityValue(this.actor);
@@ -3210,6 +3354,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             successes:result.successes,
             ones:result.ones,
             catastrophic:!passed && result.ones > 0,
+            cogitationDifficultyReduction,
+            cogitationPreventedDerangement:!passed && result.ones > 0 && cogitationPreventsDerangement,
             passed,
             outcome:selectedOutcomes.length > 1 ? "multiple" : selectedOutcomes[0]?.type ?? "none",
             outcomeAmount:selectedOutcomes.length === 1 ? Number(selectedOutcomes[0].amount) || 0 : 0,
@@ -4651,10 +4797,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
 
     _readAnchorEntriesFromSheet() {
-        return Array.from(this.element.querySelectorAll(".progression-anchor-row"))
+        return Array.from(this.element.querySelectorAll(".progression-anchor-card"))
             .map((row, index) => ({
                 id:String(row.dataset.anchorId || foundry.utils.randomID()),
-                name:String(row.querySelector("[data-anchor-name]")?.value ?? "").trim(),
+                name:String(row.querySelector('[data-anchor-field="name"]')?.value ?? "").trim(),
+                type:Object.hasOwn(PATHWAY_ANCHOR_TYPES, String(row.querySelector('[data-anchor-field="type"]')?.value ?? ""))
+                    ? String(row.querySelector('[data-anchor-field="type"]')?.value)
+                    : "personalBond",
+                description:String(row.querySelector('[data-anchor-field="description"]')?.value ?? ""),
                 index
             }))
             .map(({index, ...entry}) => entry);
@@ -4664,11 +4814,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const section = this.element.querySelector(".progression-anchor-list")?.closest(".progression-note-field") ??
             this.element.querySelector("[data-anchor-add]")?.closest(".progression-note-field");
         if (!section) return;
+        const expandedIds = new Set(Array.from(section.querySelectorAll(".progression-anchor-card[open]")).map(card => card.dataset.anchorId));
         const html = entries.length ? `<div class="progression-anchor-list">${entries.map(entry => `
-            <div class="progression-anchor-row" data-anchor-id="${foundry.utils.escapeHTML(entry.id)}">
-                <input type="text" aria-label="Anchor name" value="${foundry.utils.escapeHTML(entry.name)}" data-anchor-name ${this.isEditable ? "" : "disabled"}>
-                <button type="button" data-anchor-remove="${foundry.utils.escapeHTML(entry.id)}" aria-label="Remove anchor" ${this.isEditable ? "" : "disabled"}>×</button>
-            </div>
+            <details class="progression-anchor-card" data-anchor-id="${foundry.utils.escapeHTML(entry.id)}" data-view-state-key="anchor-${foundry.utils.escapeHTML(entry.id)}" ${expandedIds.has(entry.id) ? "open" : ""}>
+                <summary><span><strong>${foundry.utils.escapeHTML(entry.name || "New Anchor")}</strong><small>${foundry.utils.escapeHTML(PATHWAY_ANCHOR_TYPES[entry.type] ?? "Personal Bond")}</small></span></summary>
+                <div class="progression-anchor-card-fields">
+                    <label>Name<input type="text" aria-label="Anchor name" value="${foundry.utils.escapeHTML(entry.name)}" data-anchor-field="name" ${this.isEditable ? "" : "disabled"}></label>
+                    <label>Type<select data-anchor-field="type" ${this.isEditable ? "" : "disabled"}>${Object.entries(PATHWAY_ANCHOR_TYPES).map(([value, label]) => `<option value="${value}" ${value === entry.type ? "selected" : ""}>${foundry.utils.escapeHTML(label)}</option>`).join("")}</select></label>
+                    <label>Description<textarea rows="2" data-anchor-field="description" ${this.isEditable ? "" : "disabled"}>${foundry.utils.escapeHTML(entry.description)}</textarea></label>
+                    <button type="button" data-anchor-remove="${foundry.utils.escapeHTML(entry.id)}" aria-label="Remove anchor" ${this.isEditable ? "" : "disabled"}>Remove</button>
+                </div>
+            </details>
         `).join("")}</div>` : `<small class="progression-anchor-empty">Add the character's named anchors here.</small>`;
         const current = section.querySelector(".progression-anchor-list, .progression-anchor-empty");
         if (current) current.outerHTML = html;
@@ -4685,13 +4841,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     async _onAnchorAdd(event) {
         event.preventDefault();
         const entries = this._readAnchorEntriesFromSheet();
-        entries.push({id:foundry.utils.randomID(), name:""});
+        entries.push({id:foundry.utils.randomID(), name:"", type:"personalBond", description:""});
         await this._saveAnchorEntries(entries);
-        const input = this.element.querySelector(`.progression-anchor-row[data-anchor-id="${entries.at(-1).id}"] [data-anchor-name]`);
+        const input = this.element.querySelector(`.progression-anchor-card[data-anchor-id="${entries.at(-1).id}"] [data-anchor-field="name"]`);
         input?.focus();
     }
 
-    async _onAnchorNameChange(event) {
+    async _onAnchorFieldChange(event) {
         if (!this.isEditable) return;
         await this._saveAnchorEntries(this._readAnchorEntriesFromSheet());
     }
@@ -5084,13 +5240,25 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             transformation = choice.transformation === "partial" ? "partial" : "full";
         }
 
+        let containmentSpend = 0;
+        if (transformation !== "partial") {
+            const containment = await foundry.applications.api.DialogV2.confirm({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Contain Witnesses"},
+                rejectClose:false,
+                content:"<p>Spend 1 additional Spirituality to attempt to contain witnesses to the transformation?</p><p>A separate Sequence roll at difficulty 6 protects 5 chosen witnesses per success. A Perfect Success contains the whole scene.</p>"
+            });
+            containmentSpend = containment ? 1 : 0;
+        }
+        const availableForForm = Math.max(0, current - containmentSpend);
+
         let investment = transformation === "partial" ? 1 : 3;
         if (sequence === 2 && transformation !== "partial") {
-            if (current < 3) {
+            if (availableForForm < 3) {
                 ui.notifications.warn("A Full transformation requires at least 3 available Spirituality.");
                 return;
             }
-            const options = Array.from({length:current - 2}, (_, index) => index + 3)
+            const options = Array.from({length:availableForForm - 2}, (_, index) => index + 3)
                 .map(value => `<option value="${value}" ${value === 3 ? "selected" : ""}>${value} Spirituality · ${value} safe scenes</option>`)
                 .join("");
             const choice = await foundry.applications.api.DialogV2.input({
@@ -5101,13 +5269,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             });
             if (!choice) return;
             investment = Math.trunc(Number(choice.spiritualityInvestment));
-            if (!Number.isInteger(investment) || investment < 3 || investment > current) {
+            if (!Number.isInteger(investment) || investment < 3 || investment > availableForForm) {
                 ui.notifications.warn("Choose an available investment of at least 3 Spirituality.");
                 return;
             }
         }
-        if (current < investment) {
-            ui.notifications.warn(`${transformation === "partial" ? "A Partial transformation requires" : "Mythical Creature Form requires"} ${investment} available Spirituality.`);
+        const totalEntryCost = investment + containmentSpend;
+        if (current < totalEntryCost) {
+            ui.notifications.warn(`${transformation === "partial" ? "A Partial transformation requires" : "Mythical Creature Form requires"} ${totalEntryCost} available Spirituality including containment.`);
             return;
         }
 
@@ -5139,7 +5308,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             baseLabel:"Sequence Points",
             bonusLabel:"Sequence Modifier",
             isSequenceRoll:true,
-            extraDialogContent:`<p class="mythical-form-activation-note">At least 1 success is needed. ${investment} Spirituality is spent whether the activation succeeds or fails.</p>`,
+            extraDialogContent:`<p class="mythical-form-activation-note">At least 1 success is needed. ${totalEntryCost} Spirituality is spent whether the activation succeeds or fails, including the containment attempt if selected.</p>`,
             successDescription:"One success is required to enter Mythical Creature Form."
         });
         if (!result) return;
@@ -5171,13 +5340,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             Math.max(0, maximum - getMythicalFormLockedSpirituality(this.actor)),
             Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.value) || 0))
         );
-        if (latestValue < investment) {
+        if (latestValue < totalEntryCost) {
             ui.notifications.warn("Spirituality changed during the roll; the entry cost could not be paid and the form was not entered.");
             return;
         }
 
         try {
-            await this.actor.update({"system.pathway.spirituality.value":latestValue - investment});
+            await this.actor.update({"system.pathway.spirituality.value":latestValue - totalEntryCost});
         } catch (error) {
             console.error("Beyond | Could not spend Spirituality for Mythical Form activation", error);
             ui.notifications.error("Could not spend the Mythical Form entry cost.");
@@ -5203,14 +5372,33 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 console.error("Beyond | Could not apply failed Mythical Form activation consequences", error);
                 ui.notifications.error("Activation failed and Spirituality was spent, but the failure consequences could not be applied.");
             }
-            ui.notifications.warn(`The activation roll failed. ${investment} Spirituality was spent; the form was not entered.`);
+            ui.notifications.warn(`The activation roll failed. ${totalEntryCost} Spirituality was spent; the form was not entered.`);
             return;
         }
 
         const safeRounds = sequence === 4 ? 3 + Math.max(0, result.successes - 1) : null;
         const safeScenes = sequence === 4 || sequence === 3 ? 1 : sequence === 2 ? investment : null;
         const combat = game.combat?.started ? game.combat : null;
+        const creatorWillState = this.actor.getFlag("Beyond", MYTHICAL_FORM_WILL_FLAG) ?? {};
         let tokenSizeSnapshot = null;
+        let containmentSuccesses = 0;
+        if (containmentSpend) {
+            const containmentRoll = await rollD10Pool({
+                basePool:10 - sequence,
+                difficulty:6,
+                label:"Mythical Form Witness Containment",
+                actor:this.actor,
+                maxPool:10,
+                allowDifficultyEdit:false,
+                isSequenceRoll:true,
+                rollContext:"sequence",
+                successDescription:"Each success protects five chosen witnesses. A Perfect Success protects the whole scene."
+            });
+            containmentSuccesses = Math.max(0, Math.trunc(Number(containmentRoll?.successes) || 0));
+        }
+        const protectedTargets = containmentSuccesses > 0
+            ? Array.from(game.user.targets ?? []).slice(0, containmentSuccesses * 5).map(token => token.actor?.uuid).filter(Boolean)
+            : [];
         const formState = {
             active:true,
             sequence,
@@ -5223,7 +5411,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             mythicIntegrity:{bashing:0, lethal:0, aggravated:0},
             mythicBoxes:transformation === "partial" ? 0 : stageLimit?.mythicBoxes ?? 0,
             activationSuccesses:result.successes,
-            spiritualitySpent:investment,
+            spiritualitySpent:totalEntryCost,
+            containmentAttempted:containmentSpend > 0,
+            containmentSuccesses,
+            containmentEntireScene:containmentSuccesses >= 2,
+            containedWitnessUuids:protectedTargets,
+            witnessProtectionSlots:Math.max(0, containmentSuccesses * 5 - protectedTargets.length),
+            willOfCreatorAccumulation:Math.max(0, Math.trunc(Number(creatorWillState.accumulation) || 0)),
+            willOfCreatorRollCount:Math.max(0, Math.trunc(Number(creatorWillState.rollCount) || 0)),
+            willOfCreatorTakeover:creatorWillState.takeover === true,
             safeRounds,
             safeScenes,
             roundsElapsed:0,
@@ -5305,7 +5501,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 physicalPenalty:previousPhysicalPenalty + multiplier,
                 scenesRemaining:1
             });
-            await this.actor.unsetFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG);
+            // Mark the form inactive first so its bonuses and active display are
+            // removed even if Foundry fails to delete the flag immediately.
+            await this.actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
+                ...form,
+                active:false
+            });
+            try {
+                await this.actor.unsetFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG);
+            } catch (error) {
+                console.warn("Beyond | Could not remove the inactive Mythical Form flag; it is safely inactive", error);
+            }
             ui.notifications.info(`Form ended. ${2 * multiplier} irreducible Bashing damage applied; Spirituality spent in the form is locked until a Long Rest.`);
         } catch (error) {
             console.error("Beyond | Could not leave Mythical Creature Form", error);
@@ -5316,6 +5522,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (forced) {
             await this._onLossOfControlRoll("Forced Form Exit: Loss of Control");
         }
+        await this.render({force:true});
     }
 
     async _addTransgressionPoint() {
@@ -5376,10 +5583,29 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             const form = getMythicalCreatureForm(this.actor);
             if (form) {
                 await this._addTransgressionPoint();
+                const sessionPenalty = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG)) || 0));
+                await this.actor.setFlag("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, sessionPenalty + 1);
+                const willState = this.actor.getFlag("Beyond", MYTHICAL_FORM_WILL_FLAG) ?? {};
+                const willAccumulation = Math.max(0, Math.trunc(Number(willState.accumulation ?? form.willOfCreatorAccumulation) || 0)) + 1;
+                const willRollCount = Math.max(0, Math.trunc(Number(willState.rollCount ?? form.willOfCreatorRollCount) || 0));
+                const willTakeover = willState.takeover === true || form.willOfCreatorTakeover === true;
+                await this.actor.setFlag("Beyond", MYTHICAL_FORM_WILL_FLAG, {
+                    accumulation:willAccumulation,
+                    rollCount:willRollCount,
+                    takeover:willTakeover
+                });
                 await this.actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
                     ...form,
-                    scenesElapsed:Math.max(0, Math.trunc(Number(form.scenesElapsed) || 0)) + 1
+                    scenesElapsed:Math.max(0, Math.trunc(Number(form.scenesElapsed) || 0)) + 1,
+                    willOfCreatorAccumulation:willAccumulation,
+                    willOfCreatorRollCount:willRollCount,
+                    willOfCreatorTakeover:willTakeover
                 });
+                const willThreshold = Math.max(1, 10 - Math.trunc(Number(form.sequence) || 0));
+                if (willAccumulation >= willThreshold) {
+                    ui.notifications.warn("The Original Creator's Will has reached its threshold; make the required Determination roll.");
+                    await this._onWillOfCreatorRoll(event);
+                }
             }
             if (this.actor.getFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG)) {
                 await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG);
@@ -5392,6 +5618,86 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         } finally {
             this._mythicalFormScenePending = false;
         }
+    }
+
+    async _onMythicalFormWitness(event) {
+        event.preventDefault();
+        if (!this.isEditable) return;
+        const form = getMythicalCreatureForm(this.actor);
+        if (!form || form.transformation === "partial") return;
+        const targets = Array.from(game.user.targets ?? []).map(token => token.actor).filter(Boolean);
+        if (!targets.length) {
+            ui.notifications.warn("Target the witnesses who can see the form first.");
+            return;
+        }
+        let protectedUuids = Array.from(form.containedWitnessUuids ?? []);
+        let remainingSlots = Math.max(0, Math.trunc(Number(form.witnessProtectionSlots) || 0));
+        const results = [];
+        for (const target of targets) {
+            if (form.containmentEntireScene || protectedUuids.includes(target.uuid) || remainingSlots > 0) {
+                if (!form.containmentEntireScene && !protectedUuids.includes(target.uuid) && remainingSlots > 0) {
+                    protectedUuids.push(target.uuid);
+                    remainingSlots -= 1;
+                }
+                results.push(`${target.name}: protected by containment.`);
+                continue;
+            }
+            const result = await requestTargetOwner(target, "mythical-form-witness-request", {sourceActorUuid:this.actor.uuid, sourceName:this.actor.name});
+            if (result?.cancelled) results.push(`${target.name}: check was not resolved.`);
+            else results.push(`${target.name}: ${result?.description ?? "check resolved"}.`);
+        }
+        await this.actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
+            ...form,
+            containedWitnessUuids:protectedUuids,
+            witnessProtectionSlots:remainingSlots
+        });
+        await ChatMessage.create({
+            speaker:ChatMessage.getSpeaker({actor:this.actor}),
+            content:`<div class="mythical-form-witness-card"><h3>Witnessing ${foundry.utils.escapeHTML(form.name ?? "Mythical Creature Form")}</h3><ul>${results.map(text => `<li>${foundry.utils.escapeHTML(text)}</li>`).join("")}</ul></div>`
+        });
+    }
+
+    async _onWillOfCreatorRoll(event) {
+        event.preventDefault();
+        if (!this.isEditable) return;
+        const form = getMythicalCreatureForm(this.actor);
+        if (!form) return;
+        const target = Math.max(1, 10 - Math.trunc(Number(form.sequence) || 0));
+        const willState = this.actor.getFlag("Beyond", MYTHICAL_FORM_WILL_FLAG) ?? {};
+        const accumulation = Math.max(0, Math.trunc(Number(willState.accumulation ?? form.willOfCreatorAccumulation) || 0));
+        if (accumulation < target) return;
+        const result = await rollD10Pool({
+            basePool:getEffectiveDeterminationMax(this.actor),
+            difficulty:8,
+            label:"Will of the Original Creator",
+            baseLabel:"Effective Determination",
+            actor:this.actor,
+            maxPool:10,
+            allowDifficultyEdit:false,
+            allowWhenActionBlocked:true,
+            isDeterminationRoll:true,
+            rollContext:"willOfOriginalCreator",
+            successDescription:"Three successes are needed to resist the Original Creator's will."
+        });
+        if (!result) return;
+        const resisted = safeCount(result.successes) >= 3;
+        const nextAccumulation = Math.max(0, accumulation - target);
+        const rollCount = Math.max(0, Math.trunc(Number(willState.rollCount ?? form.willOfCreatorRollCount) || 0)) + 1;
+        const takeover = !resisted;
+        await this.actor.setFlag("Beyond", MYTHICAL_FORM_WILL_FLAG, {
+            accumulation:nextAccumulation,
+            rollCount,
+            takeover
+        });
+        await this.actor.setFlag("Beyond", MYTHICAL_CREATURE_FORM_FLAG, {
+            ...form,
+            willOfCreatorAccumulation:nextAccumulation,
+            willOfCreatorRollCount:rollCount,
+            willOfCreatorTakeover:takeover
+        });
+        ui.notifications[resisted ? "info" : "warn"](resisted
+            ? "You resisted the Original Creator's will."
+            : "The Original Creator's will prevails; the Narrator takes one character action per scene.");
     }
 
     async _onClearMythicalFormStrain(event) {
@@ -5842,9 +6148,21 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelectorAll("[data-combat-status-toggle]").forEach(checkbox => {
             checkbox.addEventListener("change", event => void this._onCombatTurnStatusToggle(event));
         });
+        this.element.querySelectorAll("[data-combat-position]").forEach(select => {
+            select.addEventListener("change", event => void this._onCombatPositionChange(event));
+        });
+        this.element.querySelector("[data-use-combat-maneuver]")?.addEventListener("click", event => {
+            void this._onCombatManeuverUse(event);
+        });
 
         this.element.querySelector("[data-mythical-form-toggle]")?.addEventListener("click", event => {
             void this._onMythicalFormToggle(event);
+        });
+        this.element.querySelector("[data-mythical-form-witness]")?.addEventListener("click", event => {
+            void this._onMythicalFormWitness(event);
+        });
+        this.element.querySelector("[data-will-of-creator-roll]")?.addEventListener("click", event => {
+            void this._onWillOfCreatorRoll(event);
         });
         this.element.querySelectorAll("[data-mythical-form-round]").forEach(button => {
             button.addEventListener("click", event => void this._onMythicalFormRound(event));
@@ -6056,8 +6374,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         if (this._anchorChangeHandler) this.element.removeEventListener("change", this._anchorChangeHandler, true);
         this._anchorChangeHandler = event => {
-            if (!event.target?.matches?.("[data-anchor-name]")) return;
-            void this._onAnchorNameChange(event);
+            if (!event.target?.matches?.("[data-anchor-field]")) return;
+            void this._onAnchorFieldChange(event);
         };
         this.element.addEventListener("change", this._anchorChangeHandler, true);
 
@@ -6076,6 +6394,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelector("[data-stability-roll]")?.addEventListener("click", event => {
             event.preventDefault();
             void this._onStabilityRoll();
+        });
+
+        this.element.querySelector("[data-cogitation-roll]")?.addEventListener("click", event => {
+            void this._onCogitationRoll(event);
         });
 
         this.element.querySelector("[data-determination-roll]")?.addEventListener("click", event => {

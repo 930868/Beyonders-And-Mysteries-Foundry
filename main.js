@@ -20,6 +20,7 @@ import {initializeLastingEffectCombatHook} from "./modules/actor/lastingEffects.
 import {initializeRoundEndCardHook} from "./modules/actor/roundEndCards.js";
 import {initializeIntegrityConsequences} from "./modules/actor/integrityConsequences.js";
 import {initializeExtendedRollChatActions} from "./modules/rolls/extendedRolls.js";
+import {applyCombatTokenSize, COMBAT_SIZE_OPTIONS, getCombatPosition} from "./modules/actor/combatPosition.js";
 
 console.log("Beyond | main.js loaded");
 
@@ -30,6 +31,29 @@ Hooks.once("init", () => {
         if (typeof data?.tokenVision === "boolean") return;
         if (data && typeof data === "object") data.tokenVision = false;
         scene.updateSource({tokenVision:false});
+    });
+
+    Hooks.on("renderTokenHUD", (app, html) => {
+        const root = html?.[0] ?? html;
+        const token = app?.object;
+        const actor = token?.actor;
+        if (!(root instanceof HTMLElement) || !actor || (!game.user.isGM && !actor.isOwner)) return;
+        if (root.querySelector("[data-beyond-token-size]")) return;
+        const position = getCombatPosition(actor);
+        const control = document.createElement("label");
+        control.className = "beyond-token-size-control";
+        control.title = "Change size; token dimensions and size modifiers update with it.";
+        control.innerHTML = `<span>Size</span><select data-beyond-token-size aria-label="Token size">${Object.entries(COMBAT_SIZE_OPTIONS).map(([value, label]) => `<option value="${value}" ${value === position.size ? "selected" : ""}>${label}</option>`).join("")}</select>`;
+        const host = root.querySelector(".col.right") ?? root.querySelector(".col") ?? root;
+        host.append(control);
+        control.querySelector("select")?.addEventListener("change", async event => {
+            try {
+                await applyCombatTokenSize(actor, event.currentTarget.value, token);
+            } catch (error) {
+                console.error("Beyond | Could not change token size", error);
+                ui.notifications.error("Could not change the token size.");
+            }
+        });
     });
 
     // Keep each Beyonder Power's item image matched to its assigned Pathway.

@@ -605,6 +605,21 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
                 const recovery = await applyIntegrityHealing(target, amounts);
                 summary.push(`${target.name}: healed ${recovery.healed} Integrity level${recovery.healed === 1 ? "" : "s"} (${recovery.healedByType.aggravated} Aggravated, ${recovery.healedByType.lethal} Lethal, ${recovery.healedByType.bashing} Bashing).`);
             } else {
+                const formDefense = await requestTargetOwner(target, "mythical-form-damage-check-request", {
+                    sourceActorUuid:caster.uuid,
+                    sourceName:name || caster.name,
+                    sourceSequence:Number(caster.system?.pathway?.sequence?.number),
+                    damageType,
+                    levels
+                });
+                if (!formDefense || formDefense.cancelled) {
+                    summary.push(`${target.name}: damage was not resolved because the Mythical Form check was cancelled.`);
+                    continue;
+                }
+                if (formDefense.affected === false) {
+                    summary.push(`${target.name}: their Mythical Creature Form is unaffected by this source.`);
+                    continue;
+                }
                 const damageSummary = await applyDamage(target, levels, damageType, name || caster.name);
                 if (damageSummary === null) {
                     summary.push(`${target.name}: Damage was not applied because the immunity confirmation was cancelled.`);

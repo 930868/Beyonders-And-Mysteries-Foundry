@@ -111,6 +111,30 @@
                 <input type="checkbox" data-combat-status-toggle="reactionUsed" {{#if combatTurnStatus.reactionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
                 <span>Reaction</span>
             </label>
+            <label class="combat-turn-position-field">Cover
+                <select data-combat-position="cover" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.coverOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label class="combat-turn-position-field">Concealment
+                <select data-combat-position="concealment" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.concealmentOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label class="combat-turn-position-field">Size
+                <select data-combat-position="size" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.sizeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <div class="combat-turn-maneuver-field">
+                <label for="combat-maneuver-select">Maneuver</label>
+                <div class="combat-turn-maneuver-controls">
+                    <select id="combat-maneuver-select" data-combat-maneuver {{#unless editable}}disabled{{/unless}}>
+                        {{#each combatTurnStatus.maneuverOptions as |option|}}<option value="{{option.key}}" title="{{option.description}}">{{option.label}}</option>{{/each}}
+                    </select>
+                    <button type="button" data-use-combat-maneuver title="Use selected maneuver" aria-label="Use selected maneuver" {{#unless editable}}disabled{{/unless}}>Use</button>
+                </div>
+            </div>
         </section>
     {{/if}}
 
@@ -736,6 +760,14 @@
                         <span>{{mythicalForm.safeDuration}}</span>
                     </header>
                     <p>Rounds elapsed: {{mythicalForm.roundsElapsed}} · Scenes completed: {{mythicalForm.scenesElapsed}} · Spirituality spent: {{mythicalForm.spiritualitySpent}}</p>
+                    {{#if mythicalForm.showWitnessButton}}
+                        <button type="button" data-mythical-form-witness {{#unless editable}}disabled{{/unless}}>Witness Form (target witnesses)</button>
+                        <p>Containment: {{#if mythicalForm.containmentEntireScene}}whole scene{{else}}{{mythicalForm.containedWitnessCount}} protected; {{mythicalForm.witnessProtectionSlots}} protection slots remain{{/if}}</p>
+                    {{/if}}
+                    <p>Original Creator's Will: {{mythicalForm.willOfCreatorAccumulation}} / {{mythicalForm.willOfCreatorTarget}} scene points{{#if mythicalForm.willOfCreatorTakeover}} · Narrator controls one action per scene{{/if}}</p>
+                    {{#if mythicalForm.willOfCreatorRollReady}}
+                        <button type="button" data-will-of-creator-roll {{#unless editable}}disabled{{/unless}}>Roll Against the Original Creator's Will</button>
+                    {{/if}}
                     {{#if mythicalForm.showTransformation}}
                         <p>Transformation: {{mythicalForm.transformationLabel}}</p>
                     {{/if}}
@@ -803,10 +835,17 @@
                     {{#if pathwayPage.anchorEntries.length}}
                         <div class="progression-anchor-list">
                             {{#each pathwayPage.anchorEntries as |anchor|}}
-                                <div class="progression-anchor-row" data-anchor-id="{{anchor.id}}">
-                                    <input type="text" aria-label="Anchor name" value="{{anchor.name}}" data-anchor-name {{#unless @root.editable}}disabled{{/unless}}>
-                                    <button type="button" data-anchor-remove="{{anchor.id}}" aria-label="Remove anchor" {{#unless @root.editable}}disabled{{/unless}}>×</button>
-                                </div>
+                                <details class="progression-anchor-card" data-anchor-id="{{anchor.id}}" data-view-state-key="anchor-{{anchor.id}}">
+                                    <summary><span><strong>{{#if anchor.name}}{{anchor.name}}{{else}}New Anchor{{/if}}</strong><small>{{anchor.typeLabel}}</small></span></summary>
+                                    <div class="progression-anchor-card-fields">
+                                        <label>Name<input type="text" aria-label="Anchor name" value="{{anchor.name}}" data-anchor-field="name" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label>Type<select data-anchor-field="type" {{#unless @root.editable}}disabled{{/unless}}>
+                                            {{#each @root.pathwayPage.anchorTypeOptions as |option|}}<option value="{{option.value}}" {{#if (eq option.value anchor.type)}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                        </select></label>
+                                        <label>Description<textarea rows="2" data-anchor-field="description" {{#unless @root.editable}}disabled{{/unless}}>{{anchor.description}}</textarea></label>
+                                        <button type="button" data-anchor-remove="{{anchor.id}}" aria-label="Remove anchor" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                    </div>
+                                </details>
                             {{/each}}
                         </div>
                     {{else}}
@@ -999,9 +1038,11 @@
                             <p>Roll one die per effective maximum Determination.</p>
                             <div class="progression-stability-actions">
                                 <button type="button" class="progression-history-link" data-open-stability-history>History ({{stabilityHistoryCount}})</button>
+                                <button type="button" data-cogitation-roll {{#unless editable}}disabled{{/unless}}>Cogitation</button>
                                 <button type="button" data-stability-roll {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canRollStability}}disabled{{/unless}}>Roll Stability</button>
                             </div>
                         </header>
+                        {{#if stabilityCogitation.active}}<small class="progression-cogitation-pending">Next Stability roll: −{{stabilityCogitation.difficultyReduction}} difficulty{{#if stabilityCogitation.preventsDerangement}}; prevents Derangement from a Catastrophic Failure{{/if}}.</small>{{/if}}
 
                         {{#if stabilityHistory.length}}
                             <ol class="progression-stability-history" hidden>

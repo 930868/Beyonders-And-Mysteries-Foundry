@@ -39,11 +39,15 @@
                     </select>
                 </label>
                 {{#if isRanged}}
-                    <label>Range
-                        <input type="text" maxlength="100" value="{{system.range}}" data-inventory-field="range" placeholder="e.g. 30 m" {{#unless editable}}disabled{{/unless}}>
+                    <label>Minimum Range (m)
+                        <input type="number" min="0" max="1000000" step="1" value="{{minimumRange}}" data-inventory-field="minimumRange" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <label>Maximum Range (m)
+                        <input type="number" min="0" max="1000000" step="1" value="{{maximumRange}}" data-nullable="true" data-inventory-field="maximumRange" placeholder="No maximum set" {{#unless editable}}disabled{{/unless}}>
                     </label>
                 {{/if}}
             </div>
+            {{#if isRanged}}<small>Outside the minimum–maximum range: −2 dice. Beyond twice the maximum: −4 dice.</small>{{/if}}
 
             {{#if isRanged}}
                 <fieldset class="inventory-item-reload">

@@ -4,7 +4,7 @@ import {
     createDefaultAbilityModifiers,
     createDefaultAttributeModifiers
 } from "../models/beyonderPower.js";
-import {INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
+import {getWeaponRangeMeters, INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
 import {captureSheetViewState, preserveSheetViewState} from "../sheets/sheetViewState.js";
 import {cloneSheetData as cloneData} from "./modifierSheetHelpers.js";
 
@@ -95,6 +95,9 @@ export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         context.isMelee = system.weaponType !== "ranged";
         context.isShield = system.armorType === "shield";
         context.isArmorType = system.armorType !== "shield";
+        const weaponRange = getWeaponRangeMeters(system);
+        context.minimumRange = weaponRange?.minimum ?? Math.max(0, Math.trunc(Number(system.minimumRange) || 0));
+        context.maximumRange = weaponRange?.maximum ?? "";
         context.damageTypes = Object.entries(INVENTORY_DAMAGE_TYPES).map(([value, label]) => ({value, label, selected:system.damageType === value}));
         context.weaponTypes = [{value:"melee", label:"Melee"}, {value:"ranged", label:"Ranged"}]
             .map(option => ({...option, selected:system.weaponType === option.value}));
@@ -162,6 +165,12 @@ export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         if (property === "name") value = String(value).slice(0, 100);
         if (property === "slots") value = Math.max(0, Math.min(100, Number(value) || 0));
         if (property === "damageModifier") value = Math.max(-100, Math.min(100, Number(value) || 0));
+        if (property === "minimumRange" || property === "maximumRange") {
+            if (value !== null) value = Math.max(0, Math.min(1000000, Math.trunc(Number(value) || 0)));
+            const minimum = property === "minimumRange" ? value : Math.max(0, Math.trunc(Number(this.item.system.minimumRange) || 0));
+            const maximum = property === "maximumRange" ? value : this.item.system.maximumRange;
+            if (property === "maximumRange" && maximum !== null && maximum !== undefined && maximum < minimum) value = minimum;
+        }
         if (property === "defenseDice") value = Math.max(0, Math.min(100, Number(value) || 0));
         if (property === "minimumStrength") value = Math.max(0, Math.min(10, Number(value) || 0));
         if (property.startsWith("protection.")) value = Math.max(0, Math.min(100, Number(value) || 0));
@@ -174,6 +183,13 @@ export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         let update = property === "name"
             ? {name:value}
             : {[`system.${property}`]:value};
+        if (property === "minimumRange") {
+            const currentRange = getWeaponRangeMeters(this.item.system);
+            const maximum = currentRange?.maximum;
+            if (maximum !== null && maximum !== undefined) update["system.maximumRange"] = Math.max(maximum, value);
+            update["system.range"] = "";
+        }
+        if (property === "maximumRange") update["system.range"] = "";
         if (property === "shots") {
             const previousCapacity = Math.max(1, Math.trunc(Number(this.item.system.shots) || 1));
             const previousRemaining = Math.max(0, Math.trunc(Number(this.item.system.shotsRemaining ?? previousCapacity) || 0));

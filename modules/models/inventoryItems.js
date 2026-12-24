@@ -29,6 +29,29 @@ export const WEAPON_PROPERTIES = Object.freeze({
     improvised:"-2 dice on the attack."
 });
 
+export function parseWeaponRangeMeters(value) {
+    const text = String(value ?? "").trim();
+    const match = text.match(/(\d+(?:\.\d+)?)\s*(km|kilometers?|m|meters?|ft|feet|mi|miles?)?/i);
+    if (!match) return null;
+    let distance = Number(match[1]);
+    const unit = String(match[2] ?? "m").toLowerCase();
+    if (unit.startsWith("km")) distance *= 1000;
+    else if (unit.startsWith("mi")) distance *= 1609.344;
+    else if (unit === "ft" || unit.startsWith("feet")) distance *= 0.3048;
+    return Number.isFinite(distance) && distance >= 0 ? distance : null;
+}
+
+export function getWeaponRangeMeters(system = {}) {
+    const minimum = Math.max(0, Number(system.minimumRange) || 0);
+    const explicitMaximum = system.maximumRange;
+    if (explicitMaximum !== null && explicitMaximum !== undefined && explicitMaximum !== "") {
+        return {minimum, maximum:Math.max(minimum, Math.max(0, Number(explicitMaximum) || 0))};
+    }
+    const legacyMaximum = parseWeaponRangeMeters(system.range);
+    if (legacyMaximum !== null) return {minimum, maximum:Math.max(minimum, legacyMaximum)};
+    return minimum > 0 ? {minimum, maximum:null} : null;
+}
+
 const MODIFIER_FIELD = () => new fields.SchemaField({
     enabled:new fields.BooleanField({required:true, initial:false}),
     modifier:new fields.NumberField({required:true, integer:true, min:-100, max:100, initial:0}),
@@ -65,6 +88,8 @@ export class WeaponData extends foundry.abstract.TypeDataModel {
             weaponType:new fields.StringField({required:true, initial:"melee", choices:{melee:"Melee", ranged:"Ranged"}}),
             meleeAttribute:new fields.StringField({required:true, initial:"strength", choices:{strength:"Strength", dexterity:"Dexterity"}}),
             range:new fields.StringField({required:true, blank:true, initial:""}),
+            minimumRange:new fields.NumberField({required:true, integer:true, min:0, max:1000000, initial:0}),
+            maximumRange:new fields.NumberField({required:true, nullable:true, integer:true, min:0, max:1000000, initial:null}),
             damageModifier:new fields.NumberField({required:true, integer:true, min:-100, max:100, initial:0}),
             damageType:new fields.StringField({required:true, initial:"bashing", choices:INVENTORY_DAMAGE_TYPES}),
             shots:new fields.NumberField({required:true, integer:true, min:1, max:100, initial:1}),

@@ -326,7 +326,15 @@ export class PathwayDM extends foundry.abstract.DataModel {
             anchorEntries: new fields.ArrayField(
                 new fields.SchemaField({
                     id:new fields.StringField({required:true, initial:""}),
-                    name:new fields.StringField({required:true, blank:true, initial:""})
+                    name:new fields.StringField({required:true, blank:true, initial:""}),
+                    type:new fields.StringField({required:true, initial:"personalBond", choices:{
+                        personalBond:"Personal Bond",
+                        personalObject:"Personal Object",
+                        routine:"Routine",
+                        believers:"Believers",
+                        communityFaithOrder:"Community of Faith and Order"
+                    }}),
+                    description:new fields.StringField({required:true, blank:true, initial:""})
                 }),
                 {initial:[]}
             ),

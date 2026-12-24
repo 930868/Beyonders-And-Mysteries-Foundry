@@ -22,7 +22,15 @@ export function getMaxMovementMetersForActor(actor) {
     if (!Number.isFinite(dexterity)) return null;
 
     const score = Math.max(0, Math.min(10, Math.trunc(dexterity)));
-    const movement = DEXTERITY_MOVEMENT_METERS[score] * getConditionMovementMultiplier(actor);
+    let formMovement = DEXTERITY_MOVEMENT_METERS[score];
+    const form = actor?.getFlag?.("Beyond", "mythicalCreatureForm");
+    if (form?.active === true) {
+        const sequence = Math.trunc(Number(form.sequence));
+        if (sequence === 4) formMovement *= 1.5;
+        else if (sequence === 3) formMovement *= 2;
+        else if (sequence <= 2 && sequence >= 0) formMovement = 100;
+    }
+    const movement = formMovement * getConditionMovementMultiplier(actor);
     const overloadCap = getInventoryMovementCapMeters(actor);
     return overloadCap === null ? movement : Math.min(movement, overloadCap);
 }

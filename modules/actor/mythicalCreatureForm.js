@@ -4,6 +4,7 @@ export const MYTHICAL_CREATURE_FORM_FLAG = "mythicalCreatureForm";
 export const MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG = "mythicalFormLockedSpirituality";
 export const MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG = "mythicalFormLossControlPenalty";
 export const MYTHICAL_FORM_RECOVERY_FLAG = "mythicalFormRecovery";
+export const MYTHICAL_FORM_WILL_FLAG = "mythicalFormWill";
 
 export const MYTHICAL_FORM_STAGE_LIMITS = Object.freeze({
     4:Object.freeze({mythicDice:2, mythicBoxes:2, overflowAttributes:0, tokenSizes:["Large"], sequenceDice:1}),
