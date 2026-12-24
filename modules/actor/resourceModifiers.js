@@ -1,4 +1,5 @@
 import {getEffectiveBeyonderPowerVersion, NEW_RESOURCE_VALUES_FLAG, normalizeNewResource} from "../models/beyonderPower.js";
+import {getSealedArtifactModifierSources} from "../models/advantage.js";
 
 /** Return all New Resource tied modifiers whose threshold is currently met. */
 export function getActiveNewResourceTiedModifiers(actor) {
@@ -13,12 +14,34 @@ export function getActiveNewResourceTiedModifiers(actor) {
             : ["Advantage", "Transgression", "Derangement"].includes(item.type) ? normalizeNewResource(item.system?.newResource) : null;
         if (!String(resource?.name ?? "").trim()) continue;
 
-        const rawAmount = Object.hasOwn(amounts, item.id) ? Number(amounts[item.id]) : resource.minimum;
+        const resourceId = String(item.id);
+        const rawAmount = Object.hasOwn(amounts, resourceId) ? Number(amounts[resourceId]) : resource.minimum;
         const current = Math.min(resource.maximum, Math.max(resource.minimum,
             Math.trunc(Number.isFinite(rawAmount) ? rawAmount : resource.minimum)));
         for (const [index, tied] of Array.from(resource.tiedModifiers ?? []).entries()) {
             if (current <= tied.threshold) continue;
-            active.push({item, resource, tied, index, current});
+            active.push({item, resource, tied, index, current, resourceId, sourceName:item.name, sourceCategory:item.type});
+        }
+    }
+
+    for (const source of getSealedArtifactModifierSources(actor.items)) {
+        const resource = normalizeNewResource(source.system?.newResource);
+        if (!String(resource?.name ?? "").trim()) continue;
+        const rawAmount = Object.hasOwn(amounts, source.id) ? Number(amounts[source.id]) : resource.minimum;
+        const current = Math.min(resource.maximum, Math.max(resource.minimum,
+            Math.trunc(Number.isFinite(rawAmount) ? rawAmount : resource.minimum)));
+        for (const [index, tied] of Array.from(resource.tiedModifiers ?? []).entries()) {
+            if (current <= tied.threshold) continue;
+            active.push({
+                item:source.item,
+                resource,
+                tied,
+                index,
+                current,
+                resourceId:source.id,
+                sourceName:source.name,
+                sourceCategory:"SealedArtifact"
+            });
         }
     }
     return active;

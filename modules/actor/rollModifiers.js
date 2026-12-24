@@ -7,7 +7,7 @@ import {
     normalizeOnTheBrinkModifier
 } from "../models/beyonderPower.js";
 import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
-import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
+import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../models/advantage.js";
 
 /** Collect the optional Power, Advantage and Disadvantage modifiers for a roll. */
 export function getActorRollModifiers(actor, abilityKey = null, attributeKey = null, rollType = null, rollCategory = null) {
@@ -66,15 +66,18 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
         : rollContext === "weaponDamage" ? "damage" : null;
     const modifiers = [];
 
-    for (const {item, resource, tied, index} of getActiveNewResourceTiedModifiers(actor)) {
-        const id = String(item.id) + ":new-resource-tied:" + index;
-        const name = item.name + " · " + resource.name + " · Tied " + (index + 1);
+    for (const entry of getActiveNewResourceTiedModifiers(actor)) {
+        const {item, resource, tied, index} = entry;
+        const id = String(entry.resourceId ?? item.id) + ":new-resource-tied:" + index;
+        const name = String(entry.sourceName ?? item.name) + " · " + resource.name + " · Tied " + (index + 1);
         const appliesWhen = tied.description || (resource.name + " is above " + tied.threshold + ".");
         const normalizedAttributeKey = String(attributeKey ?? "").split(".").at(-1);
         const modifier = {
             id,
             name,
-            sourceCategory:item.type === "Transgression"
+            sourceCategory:entry.sourceCategory === "SealedArtifact"
+                ? "sealedArtifact"
+                : item.type === "Transgression"
                 ? "transgression"
                 : item.type === "Derangement"
                     ? "derangement"
@@ -196,14 +199,30 @@ export function getSanityPenaltyModifierSources(actor) {
         });
     }
 
-    for (const {item, resource, tied, index} of getActiveNewResourceTiedModifiers(actor)) {
+    for (const source of getSealedArtifactModifierSources(actor.items)) {
+        if (!source.system?.modifierTypes?.includes("reduceSanityPenalty")) continue;
+        sources.push({
+            id:source.id,
+            item:source.item,
+            name:source.name,
+            sourceType:"Sealed Artifact",
+            image:String(source.item?.img ?? ""),
+            description:String(source.system?.description ?? "").trim(),
+            amount:Math.max(1, Math.min(10, Math.trunc(Number(source.system?.sanityPenaltyReduction?.amount) || 2)))
+        });
+    }
+
+    for (const entry of getActiveNewResourceTiedModifiers(actor)) {
+        const {item, resource, tied, index} = entry;
         if (tied.modifierType !== "reduceSanityPenalty") continue;
-        const id = String(item.id) + ":new-resource-tied:" + index;
+        const id = String(entry.resourceId ?? item.id) + ":new-resource-tied:" + index;
         sources.push({
             id,
             item,
-            name:String(item.name ?? "Power"),
-            sourceType:item.type === "Transgression"
+            name:String(entry.sourceName ?? item.name ?? "Power"),
+            sourceType:entry.sourceCategory === "SealedArtifact"
+                ? "Sealed Artifact"
+                : item.type === "Transgression"
                 ? "Transgression"
                 : item.type === "Derangement"
                     ? "Derangement"
@@ -241,6 +260,10 @@ export function getDigestionTarget(actor) {
             reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(item.system?.digestionTargetReduction) || 0)));
         }
     }
+    for (const source of getSealedArtifactModifierSources(actor?.items)) {
+        if (!source.system?.modifierTypes?.includes("reduceDigestionTarget") && source.system?.digestionTargetReductionConfigured !== true) continue;
+        reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(source.system?.digestionTargetReduction) || 0)));
+    }
     for (const {tied} of getActiveNewResourceTiedModifiers(actor)) {
         if (tied.modifierType === "reduceDigestionTarget") {
             reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(tied.digestionTargetReduction) || 0)));
@@ -272,6 +295,17 @@ export function getActorOnTheBrinkRollModifiers(actor) {
             id:item.id,
             name:item.name,
             sourceCategory,
+            onTheBrinkModifier,
+            modifierActiveByDefault:true
+        });
+    }
+    for (const source of getSealedArtifactModifierSources(actor?.items)) {
+        const onTheBrinkModifier = normalizeOnTheBrinkModifier(source.system?.onTheBrinkModifier);
+        if (!onTheBrinkModifier.extraDice && !onTheBrinkModifier.difficultyReduction && !onTheBrinkModifier.automaticSuccesses) continue;
+        modifiers.push({
+            id:source.id,
+            name:source.name,
+            sourceCategory:"sealedArtifact",
             onTheBrinkModifier,
             modifierActiveByDefault:true
         });

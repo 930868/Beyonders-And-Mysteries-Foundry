@@ -8,8 +8,9 @@ import {BeyonderPowerData, getPathwaySymbolIcon} from "./modules/models/beyonder
 import {BeyonderPowerSheet} from "./modules/item/beyonderPowerSheet.js";
 import {AdvantageData, TransgressionData, DerangementData, getAdvantageIcon} from "./modules/models/advantage.js";
 import {AdvantageSheet} from "./modules/item/advantageSheet.js";
-import {WeaponData, ArmorData, OtherItemData, ContainerData} from "./modules/models/inventoryItems.js";
+import {WeaponData, ArmorData, OtherItemData, ContainerData, SealedArtifactData} from "./modules/models/inventoryItems.js";
 import {InventoryItemSheet} from "./modules/item/inventoryItemSheet.js";
+import {SealedArtifactSheet} from "./modules/item/sealedArtifactSheet.js";
 import {BeyondCombat} from "./modules/actor/beyondCombat.js";
 import {BeyondTokenRuler} from "./modules/actor/movementRuler.js";
 import {initializeDamageImmunitySocket} from "./modules/actor/damageImmunities.js";
@@ -126,7 +127,8 @@ Hooks.once("init", () => {
         Weapon: WeaponData,
         Armor: ArmorData,
         Other: OtherItemData,
-        Container: ContainerData
+        Container: ContainerData,
+        SealedArtifact: SealedArtifactData
     };
     CONFIG.Item.typeLabels = {
         ...CONFIG.Item.typeLabels,
@@ -138,7 +140,8 @@ Hooks.once("init", () => {
         Weapon:"Weapon",
         Armor:"Armor / Shield",
         Other:"Other Inventory Item",
-        Container:"Container"
+        Container:"Container",
+        SealedArtifact:"Sealed Artifact"
     };
     CONFIG.Item.typeIcons = {
         ...CONFIG.Item.typeIcons,
@@ -150,7 +153,8 @@ Hooks.once("init", () => {
         Weapon:"fa-solid fa-khanda",
         Armor:"fa-solid fa-shield-halved",
         Other:"fa-solid fa-box-open",
-        Container:"fa-solid fa-boxes-stacked"
+        Container:"fa-solid fa-boxes-stacked",
+        SealedArtifact:"fa-solid fa-lock"
     };
 
     foundry.applications.apps.DocumentSheetConfig.registerSheet(
@@ -207,6 +211,16 @@ Hooks.once("init", () => {
         InventoryItemSheet,
         {
             types:["Weapon", "Armor", "Other", "Container"],
+            makeDefault:true
+        }
+    );
+
+    foundry.applications.apps.DocumentSheetConfig.registerSheet(
+        foundry.documents.Item,
+        game.system.id,
+        SealedArtifactSheet,
+        {
+            types:["SealedArtifact"],
             makeDefault:true
         }
     );

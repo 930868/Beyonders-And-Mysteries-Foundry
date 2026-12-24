@@ -1,4 +1,5 @@
 import {getEffectiveBeyonderPowerVersion} from "../models/beyonderPower.js";
+import {getSealedArtifactModifierSources} from "../models/advantage.js";
 import {
     advanceMythicalFormRound,
     getMythicalCreatureForm,
@@ -27,11 +28,17 @@ function getActorRoundReminders(actor) {
         reminders.push({itemName:item.name, content});
     }
 
-    for (const {item, resource, tied, index} of getActiveNewResourceTiedModifiers(actor)) {
+    for (const source of getSealedArtifactModifierSources(actor.items)) {
+        const content = String(source.system?.endOfRoundCard ?? "").trim();
+        if (content) reminders.push({itemName:source.name, content});
+    }
+
+    for (const entry of getActiveNewResourceTiedModifiers(actor)) {
+        const {item, resource, tied, index} = entry;
         if (tied.modifierType !== "endOfRoundCard") continue;
         const content = String(tied.endOfRoundCard ?? "").trim();
         if (!content) continue;
-        reminders.push({itemName:item.name + " · " + resource.name + " · Tied " + (index + 1), content});
+        reminders.push({itemName:String(entry.sourceName ?? item.name) + " · " + resource.name + " · Tied " + (index + 1), content});
     }
 
     return reminders;

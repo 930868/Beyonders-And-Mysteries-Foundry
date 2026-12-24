@@ -1582,6 +1582,39 @@
                     {{/if}}
                 </div>
             </section>
+            <section class="sealed-artifacts-section" data-sealed-artifact-drop data-view-state-key="inventory-sealed-artifacts">
+                <div class="load-add-buttons">
+                    <button type="button" class="sealed-artifact-add-button" data-add-sealed-artifact title="Add sealed artifact" aria-label="Add sealed artifact" {{#unless editable}}disabled{{/unless}}>+</button>
+                </div>
+                <h2>Sealed Artifacts</h2>
+                {{#if sealedArtifacts.length}}
+                    <div class="load-item-list sealed-artifact-list">
+                        {{#each sealedArtifacts as |artifact|}}
+                            <article class="load-item-card" data-item-type="SealedArtifact">
+                                <details data-view-state-key="sealed-artifact-{{artifact.id}}">
+                                    <summary>
+                                        <span class="load-item-name">{{artifact.name}}</span>
+                                        <span class="load-item-summary">Sealed Artifact</span>
+                                    </summary>
+                                    <div class="load-item-details">
+                                        {{#if artifact.mainEffectDescription}}<p class="load-item-description"><strong>Main Effect:</strong> {{artifact.mainEffectDescription}}</p>{{/if}}
+                                        {{#if artifact.flawDescription}}<p class="load-item-description"><strong>Flaw:</strong> {{artifact.flawDescription}}</p>{{/if}}
+                                        {{#if artifact.sealingProtocolDescription}}<p class="load-item-description"><strong>Sealing Protocol:</strong> {{artifact.sealingProtocolDescription}}</p>{{/if}}
+                                        <p class="load-item-summary">Protocol {{#if artifact.protocolIntact}}intact; flaw modifiers suppressed{{else}}broken; flaw modifiers active{{/if}}</p>
+                                        {{#if artifact.description}}<p class="load-item-description">{{artifact.description}}</p>{{/if}}
+                                    </div>
+                                </details>
+                                <div class="load-item-actions">
+                                    <button type="button" class="load-item-edit" data-edit-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                    <button type="button" class="load-item-remove" data-remove-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                </div>
+                            </article>
+                        {{/each}}
+                    </div>
+                {{else}}
+                    <p class="load-empty">No sealed artifacts on this character. Drag an existing item here or add one with +.</p>
+                {{/if}}
+            </section>
             <section class="crafting-section" data-view-state-key="inventory-crafting">
                 <h2>Crafting &amp; Repair</h2>
                 {{#if crafting.active}}

@@ -41,7 +41,7 @@ import {
     MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG,
     MYTHICAL_FORM_RECOVERY_FLAG
 } from "./mythicalCreatureForm.js";
-import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
+import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../models/advantage.js";
 import {getDigestionTarget} from "./rollModifiers.js";
 import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./integrityRecovery.js";
 import {applyDamage, withIntegrityUpdateLock} from "./damageApplication.js";
@@ -936,7 +936,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ...context.beyonderPowers.map(power => ({itemId:power.id, sourceName:power.name, resource:power.newResource})),
             ...this.actor.items
                 .filter(item => item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement")
-                .map(item => ({itemId:item.id, sourceName:item.name, resource:normalizeNewResource(item.system?.newResource)}))
+                .map(item => ({itemId:item.id, sourceName:item.name, resource:normalizeNewResource(item.system?.newResource)})),
+            ...getSealedArtifactModifierSources(this.actor.items)
+                .map(source => ({itemId:source.id, sourceName:source.name, resource:normalizeNewResource(source.system?.newResource)}))
         ];
         context.newResources = resourceSources
             .map(source => {
@@ -1491,6 +1493,18 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             socialSuitability:Math.max(-3, Math.min(3, Math.trunc(Number(context.system.inventory?.socialSuitability) || 0))),
             hasItems:inventoryItems.length > 0
         };
+        context.sealedArtifacts = Array.from(this.actor.items ?? [])
+            .filter(item => item.type === "SealedArtifact")
+            .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+            .map(item => ({
+                id:item.id,
+                name:String(item.name ?? "Sealed Artifact"),
+                description:String(item.system?.description ?? "").trim(),
+                mainEffectDescription:String(item.system?.mainEffect?.description ?? "").trim(),
+                flawDescription:String(item.system?.flaw?.description ?? "").trim(),
+                sealingProtocolDescription:String(item.system?.sealingProtocol?.description ?? "").trim(),
+                protocolIntact:item.system?.sealingProtocol?.intact !== false
+            }));
 
         const savedCraftingSetup = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {};
         const savedCraftingTask = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
@@ -1669,6 +1683,25 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         return context;
     }
 
+    async _onAddSealedArtifact(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+
+        this._saveScrollPosition();
+        try {
+            const [item] = await this.actor.createEmbeddedDocuments("Item", [{
+                name:"New Sealed Artifact",
+                type:"SealedArtifact",
+                system:{description:""}
+            }]);
+            if (item?.sheet) await item.sheet.render({force:true});
+        } catch (error) {
+            console.error("Beyond | Could not create Sealed Artifact", error);
+            ui.notifications.error("Could not create this Sealed Artifact.");
+        }
+    }
+
     async _onAddInventoryItem(event) {
         event.preventDefault();
         event.stopPropagation();
@@ -1693,7 +1726,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         event.stopPropagation();
         if (!this.isEditable) return;
         const item = this.actor.items.get(event.currentTarget.dataset.editInventoryItem);
-        if (!item || !INVENTORY_ITEM_TYPES.has(item.type)) return;
+        if (!item || (!INVENTORY_ITEM_TYPES.has(item.type) && item.type !== "SealedArtifact")) return;
 
         this._saveScrollPosition();
         try {
@@ -1727,7 +1760,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         event.stopPropagation();
         if (!this.isEditable) return;
         const item = this.actor.items.get(event.currentTarget.dataset.removeInventoryItem);
-        if (!item || !INVENTORY_ITEM_TYPES.has(item.type)) return;
+        if (!item || (!INVENTORY_ITEM_TYPES.has(item.type) && item.type !== "SealedArtifact")) return;
 
         this._saveScrollPosition();
         try {
@@ -4296,12 +4329,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     async _setNewResourceAmount(entry, requested) {
         if (!this.isEditable || !entry) return;
         const itemId = String(entry.dataset.newResourceId ?? "");
-        const item = this.actor.items.get(itemId);
+        const [sourceItemId, artifactEffectKey] = itemId.split(":");
+        const item = this.actor.items.get(sourceItemId);
         const sequence = this.actor.system.pathway?.sequence?.number;
         const resource = item?.type === "BeyonderPower"
             ? getEffectiveBeyonderPowerVersion(item.system, sequence).newResource
             : ["Advantage", "Transgression", "Derangement"].includes(item?.type)
                 ? normalizeNewResource(item.system?.newResource)
+                : item?.type === "SealedArtifact" && ["mainEffect", "flaw"].includes(artifactEffectKey)
+                    ? normalizeNewResource(item.system?.[artifactEffectKey]?.newResource)
                 : null;
         if (!String(resource?.name ?? "").trim()) return;
 
@@ -4442,6 +4478,25 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
 
     async _onDropItem(event, item) {
+        if (item.type === "SealedArtifact" && event.target?.closest?.("[data-sealed-artifact-drop]")) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!this.isEditable) return null;
+
+            this._saveScrollPosition();
+            const alreadyOwned = item.parent?.uuid === this.actor.uuid;
+            if (alreadyOwned) return item;
+            try {
+                const addedItem = await super._onDropItem(event, item);
+                if (addedItem) ui.notifications.info(`${item.name} added to Sealed Artifacts.`);
+                return addedItem;
+            } catch (error) {
+                console.error("Beyond | Could not add dropped Sealed Artifact", error);
+                ui.notifications.error(`Could not add ${item.name} to Sealed Artifacts.`);
+                return null;
+            }
+        }
+
         if (item.type === "Transgression" && event.target?.closest?.("[data-transgression-drop]")) {
             event.preventDefault();
             event.stopPropagation();
@@ -5269,6 +5324,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         this.element.querySelectorAll("[data-add-inventory-item]").forEach(button => {
             button.addEventListener("click", event => void this._onAddInventoryItem(event));
+        });
+        this.element.querySelector("[data-add-sealed-artifact]")?.addEventListener("click", event => {
+            void this._onAddSealedArtifact(event);
         });
         this.element.querySelectorAll("[data-edit-inventory-item]").forEach(button => {
             button.addEventListener("click", event => void this._onEditInventoryItem(event));

@@ -51,7 +51,7 @@ import {
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ItemSheetV2} = foundry.applications.sheets;
 
-function getModifierTypes(system) {
+export function getModifierTypes(system) {
     const types = new Set(Array.from(system?.modifierTypes ?? []));
     for (const [type, property] of [
         ["stabilityRoll", "stabilityRollModifier"],

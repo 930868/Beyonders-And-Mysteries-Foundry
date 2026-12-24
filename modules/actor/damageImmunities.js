@@ -1,4 +1,5 @@
 import {DAMAGE_IMMUNITY_EFFECTS, DAMAGE_TYPE_OPTIONS, getEffectiveBeyonderPowerVersion, normalizeDamageImmunities} from "../models/beyonderPower.js";
+import {getSealedArtifactModifierSources} from "../models/advantage.js";
 import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
 import {escapeHTML as escape, safeCount} from "../utils.js";
 
@@ -40,16 +41,38 @@ function readActorDamageImmunities(actor, damageType) {
         });
     }
 
-    for (const {item, resource, tied, index:tiedIndex} of getActiveNewResourceTiedModifiers(actor)) {
+    for (const source of getSealedArtifactModifierSources(actor.items)) {
+        const rules = normalizeDamageImmunities(source.system?.damageImmunities)[damageType]?.rules ?? [];
+        rules.forEach((rule, index) => {
+            const effect = Object.hasOwn(DAMAGE_IMMUNITY_EFFECTS, rule.effect) ? rule.effect : "reduce";
+            candidates.push({
+                id:`${source.id}:${damageType}:${index}`,
+                index:index + 1,
+                name:source.name,
+                sourceType:"Sealed Artifact",
+                damageType,
+                effect,
+                effectLabel:DAMAGE_IMMUNITY_EFFECTS[effect],
+                amount:Math.max(1, Math.min(100, safeCount(rule.amount) || 1)),
+                changeTo:DAMAGE_TYPE_OPTIONS.some(option => option.value === rule.changeTo) ? rule.changeTo : "bashing",
+                description:String(rule.description ?? "").trim()
+            });
+        });
+    }
+
+    for (const entry of getActiveNewResourceTiedModifiers(actor)) {
+        const {item, resource, tied, index:tiedIndex} = entry;
         if (tied.modifierType !== "damageImmunities") continue;
         const rules = normalizeDamageImmunities(tied.damageImmunities)[damageType]?.rules ?? [];
         rules.forEach((rule, index) => {
             const effect = Object.hasOwn(DAMAGE_IMMUNITY_EFFECTS, rule.effect) ? rule.effect : "reduce";
             candidates.push({
-                id:`${item.id}:new-resource-tied:${tiedIndex}:${damageType}:${index}`,
+                id:`${entry.resourceId ?? item.id}:new-resource-tied:${tiedIndex}:${damageType}:${index}`,
                 index:index + 1,
-                name:`${item.name} · ${resource.name}`,
-                sourceType:item.type === "Transgression"
+                name:`${entry.sourceName ?? item.name} · ${resource.name}`,
+                sourceType:entry.sourceCategory === "SealedArtifact"
+                    ? "Sealed Artifact Resource"
+                    : item.type === "Transgression"
                     ? "Transgression Resource"
                     : item.type === "Derangement"
                         ? "Derangement Resource"

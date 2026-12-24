@@ -2,6 +2,7 @@ import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
 } from "./beyonderPower.js";
+import {AdvantageData} from "./advantage.js";
 
 const fields = foundry.data.fields;
 
@@ -114,6 +115,32 @@ export class ContainerData extends foundry.abstract.TypeDataModel {
             slots:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0}),
             minimumStrength:new fields.NumberField({required:true, integer:true, min:0, max:10, initial:0}),
             penalty:makeArmorModifierGroup()
+        };
+    }
+}
+
+export class SealedArtifactData extends foundry.abstract.TypeDataModel {
+    static defineSchema() {
+        const createModifierSchema = () => {
+            const schema = AdvantageData.defineSchema();
+            for (const key of ["polarity", "points", "description", "applicableDuringRoll"]) delete schema[key];
+            return schema;
+        };
+        return {
+            // Kept for older artifacts created before the structured fields were added.
+            description:new fields.StringField({required:true, blank:true, initial:""}),
+            mainEffect:new fields.SchemaField({
+                description:new fields.StringField({required:true, blank:true, initial:""}),
+                ...createModifierSchema()
+            }),
+            flaw:new fields.SchemaField({
+                description:new fields.StringField({required:true, blank:true, initial:""}),
+                ...createModifierSchema()
+            }),
+            sealingProtocol:new fields.SchemaField({
+                description:new fields.StringField({required:true, blank:true, initial:""}),
+                intact:new fields.BooleanField({required:true, initial:true})
+            })
         };
     }
 }

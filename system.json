@@ -85,7 +85,8 @@
             "Weapon": {},
             "Armor": {},
             "Other": {},
-            "Container": {}
+            "Container": {},
+            "SealedArtifact": {}
         }
     }
 }

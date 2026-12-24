@@ -1,0 +1,28 @@
+<form class="inventory-item-editor beyonder-power-editor sealed-artifact-editor" autocomplete="off">
+    <header class="inventory-item-editor-header">
+        <label>Item Name
+            <input type="text" maxlength="100" value="{{item.name}}" data-sealed-artifact-field="name" {{#unless editable}}disabled{{/unless}}>
+        </label>
+    </header>
+
+    {{#each modifierBlocks as |block|}}
+        <section class="inventory-item-editor-section sealed-artifact-effect-section">
+            <h2>{{block.label}}</h2>
+            <label class="inventory-item-description">Description
+                <textarea rows="4" maxlength="4000" data-sealed-artifact-field="{{block.key}}.description" {{#unless @root.editable}}disabled{{/unless}}>{{block.description}}</textarea>
+            </label>
+            {{{block.modifierEditor}}}
+        </section>
+    {{/each}}
+
+    <section class="inventory-item-editor-section sealed-artifact-protocol-section">
+        <h2>Sealing Protocol</h2>
+        <label class="inventory-item-description">Description
+            <textarea rows="4" maxlength="4000" data-sealed-artifact-field="sealingProtocol.description" {{#unless editable}}disabled{{/unless}}>{{system.sealingProtocol.description}}</textarea>
+        </label>
+        <label class="inventory-item-check-row sealed-artifact-protocol-toggle">
+            <input type="checkbox" data-sealed-artifact-field="sealingProtocol.intact" {{#if system.sealingProtocol.intact}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+            <span>Protocol intact (suppresses Flaw modifiers)</span>
+        </label>
+    </section>
+</form>

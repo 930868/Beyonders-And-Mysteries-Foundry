@@ -535,7 +535,7 @@ export async function rollD10Pool({
             return {
                 id:String(power.id ?? power.name ?? ""),
                 name:String(power.name ?? "Beyonder Power"),
-                category:["advantage", "disadvantage", "equipment", "transgression"].includes(power.sourceCategory)
+                category:["advantage", "disadvantage", "equipment", "transgression", "sealedArtifact"].includes(power.sourceCategory)
                     ? power.sourceCategory
                     : "power",
                 modifier,
@@ -860,6 +860,7 @@ export async function rollD10Pool({
             disadvantage:"Disadvantage",
             transgression:"Transgression",
             derangement:"Derangement",
+            sealedArtifact:"Sealed Artifact",
             equipment:"Equipment"
         };
         for (const power of powerOptions.filter(option => selectedPowerIds.has(option.id))) {
@@ -1069,6 +1070,7 @@ export async function rollD10Pool({
             {key:"disadvantage", label:"Disadvantages"},
             {key:"transgression", label:"Transgression Marks"},
             {key:"derangement", label:"Derangements"},
+            {key:"sealedArtifact", label:"Sealed Artifacts"},
             {key:"equipment", label:"Equipment"}
         ];
         const groups = categories.map(category => ({
@@ -1092,7 +1094,7 @@ export async function rollD10Pool({
         ? `
             <details class="beyond-roll-powers">
                 <summary>
-                    <strong>Applicable Powers, Advantages, Disadvantages, Transgression Marks &amp; Derangements</strong>
+                    <strong>Applicable Powers, Advantages, Disadvantages, Transgression Marks, Derangements &amp; Sealed Artifacts</strong>
                     <small data-selected-power-count>${powerOptions.filter(power => power.activeByDefault).length} selected</small>
                 </summary>
                 <div class="beyond-roll-power-options" data-power-options-list>

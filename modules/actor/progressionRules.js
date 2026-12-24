@@ -1,5 +1,6 @@
 import {MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, MYTHICAL_FORM_RECOVERY_FLAG} from "./mythicalCreatureForm.js";
 import {getEffectiveBeyonderPowerVersion, normalizeIgnoreConditions} from "../models/beyonderPower.js";
+import {getSealedArtifactModifierSources} from "../models/advantage.js";
 import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
 
 export const INTEGRITY_STATE_FLAG = "integrityState";
@@ -94,6 +95,11 @@ function collectConditionIgnoreLevels(actor) {
             entries = normalizeIgnoreConditions(item.system?.ignoreConditions);
         }
         for (const entry of entries) {
+            totals.set(entry.condition, (totals.get(entry.condition) ?? 0) + Math.max(1, Math.trunc(Number(entry.levels) || 1)));
+        }
+    }
+    for (const source of getSealedArtifactModifierSources(actor.items)) {
+        for (const entry of normalizeIgnoreConditions(source.system?.ignoreConditions)) {
             totals.set(entry.condition, (totals.get(entry.condition) ?? 0) + Math.max(1, Math.trunc(Number(entry.levels) || 1)));
         }
     }

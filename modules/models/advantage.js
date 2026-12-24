@@ -17,6 +17,10 @@ import {
     normalizeUnspecifiedRollModifier,
     normalizeDamagePenaltyReduction,
     normalizeSanityPenaltyReduction,
+    normalizeOnTheBrinkModifier,
+    normalizeDamageImmunities,
+    normalizeIgnoreConditions,
+    normalizeNewResource,
     normalizeIntegrityRecovery,
     getEffectiveBeyonderPowerVersion,
     getBeyonderPowerAbilityModifiers,
@@ -35,28 +39,59 @@ export function getAdvantageIcon(polarity) {
     return `systems/Beyond/assets/icons/${filename}`;
 }
 
+/** Return the Main Effect and any unsuppressed Flaw modifier systems on artifacts. */
+export function getSealedArtifactModifierSources(items) {
+    return Array.from(items ?? [])
+        .filter(item => item.type === "SealedArtifact")
+        .flatMap(item => [
+            {key:"mainEffect", label:"Main Effect", enabled:true},
+            {key:"flaw", label:"Flaw", enabled:item.system?.sealingProtocol?.intact === false}
+        ].filter(effect => effect.enabled).map(effect => ({
+            id:`${item.id}:${effect.key}`,
+            name:`${item.name} · ${effect.label}`,
+            sourceCategory:"sealedArtifact",
+            item,
+            effectKey:effect.key,
+            system:item.system?.[effect.key] ?? {}
+        })));
+}
+
 /** Make enabled Advantages and Disadvantages available as optional roll modifiers. */
 export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null, rollType = null, rollCategory = null} = {}) {
-    return Array.from(items ?? [])
+    const itemList = Array.from(items ?? []);
+    const applicableItems = itemList
         .filter(item => ["Advantage", "Transgression", "Derangement"].includes(item.type) && item.system?.applicableDuringRoll === true)
-        .map(item => {
-            const version = getEffectiveBeyonderPowerVersion(item.system, null);
+        .concat(getSealedArtifactModifierSources(itemList).map(effect => ({...effect, type:"SealedArtifactEffect"})));
+
+    return applicableItems.map(item => {
+            const isArtifactEffect = item.type === "SealedArtifactEffect";
+            const version = isArtifactEffect
+                ? {
+                    ...item.system,
+                    abilityConfigured:item.system?.abilityModifiersConfigured === true ||
+                        Object.values(item.system?.abilityModifiers ?? {}).some(setting => setting?.enabled === true),
+                    attributeConfigured:item.system?.attributeModifiersConfigured === true ||
+                        Object.values(item.system?.attributeModifiers ?? {}).some(setting => setting?.enabled === true)
+                }
+                : getEffectiveBeyonderPowerVersion(item.system, null);
             const abilitySetting = abilityKey
-                ? getBeyonderPowerAbilityModifiers(item.system, null, version).find(ability => ability.key === abilityKey)
+                ? getBeyonderPowerAbilityModifiers(isArtifactEffect ? {} : item.system, null, version).find(ability => ability.key === abilityKey)
                 : null;
-            const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, null, version)
+            const attributeModifiers = getBeyonderPowerAttributeModifiers(isArtifactEffect ? {} : item.system, null, version)
                 .filter(attribute => !attributeKey || attribute.key === attributeKey);
-            const attackSetting = rollType ? normalizeAttackModifiers(item.system.attackModifiers)?.[rollType] : null;
-            const unspecifiedRoll = normalizeUnspecifiedRollModifier(item.system.unspecifiedRoll);
+            const attackSetting = rollType ? normalizeAttackModifiers(version.attackModifiers)?.[rollType] : null;
+            const unspecifiedRoll = normalizeUnspecifiedRollModifier(version.unspecifiedRoll);
             const targetedRoll = rollCategory
-                ? normalizeRollModifierSettings(item.system[`${rollCategory}RollModifier`])
+                ? normalizeRollModifierSettings(version[`${rollCategory}RollModifier`])
                 : null;
-            const damagePenaltyReduction = normalizeDamagePenaltyReduction(item.system.damagePenaltyReduction);
+            const damagePenaltyReduction = normalizeDamagePenaltyReduction(version.damagePenaltyReduction);
 
             return {
                 id:item.id,
                 name:item.name,
-                sourceCategory:item.type === "Transgression"
+                sourceCategory:isArtifactEffect
+                    ? "sealedArtifact"
+                    : item.type === "Transgression"
                     ? "transgression"
                     : item.type === "Derangement"
                         ? "derangement"
@@ -77,8 +112,15 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 damagePenaltyReduction:damagePenaltyReduction.amount,
                 damagePenaltyReductionActiveByDefault:damagePenaltyReduction.activeByDefault,
                 damagePenaltyReductionDescription:damagePenaltyReduction.description,
-                integrityRecovery:normalizeIntegrityRecovery(item.system.integrityRecovery),
-                allowStandaloneIntegrityRecovery:true
+                integrityRecovery:normalizeIntegrityRecovery(version.integrityRecovery),
+                allowStandaloneIntegrityRecovery:true,
+                sanityPenaltyReduction:normalizeSanityPenaltyReduction(version.sanityPenaltyReduction),
+                digestionTargetReduction:Math.max(0, Math.trunc(Number(version.digestionTargetReduction) || 0)),
+                onTheBrinkModifier:normalizeOnTheBrinkModifier(version.onTheBrinkModifier),
+                damageImmunities:normalizeDamageImmunities(version.damageImmunities),
+                ignoreConditions:normalizeIgnoreConditions(version.ignoreConditions),
+                endOfRoundCard:String(version.endOfRoundCard ?? ""),
+                newResource:normalizeNewResource(version.newResource)
             };
         })
         .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
