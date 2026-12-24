@@ -24,6 +24,14 @@ import {
     makeNewResourceContext
 } from "./modifierSheetHelpers.js";
 import {captureSheetViewState, preserveSheetViewState} from "../sheets/sheetViewState.js";
+import {
+    SEALED_ARTIFACT_EFFECT_TIER_OPTIONS,
+    SEALED_ARTIFACT_ACTIVE_POOL_TYPES,
+    SEALED_ARTIFACT_FLAW_OPTIONS,
+    SEALED_ARTIFACT_GRADE_OPTIONS,
+    getSealedArtifactFlawRule,
+    getSealedArtifactFlaws
+} from "../models/sealedArtifacts.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ItemSheetV2} = foundry.applications.sheets;
@@ -84,24 +92,41 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
         context.system = this.document.system;
         context.editable = this.isEditable;
         context.modifierBlocks = [];
-
-        for (const [key, label] of [["mainEffect", "Main Effect"], ["flaw", "Flaw"]]) {
-            const effect = this.document.system?.[key] ?? {};
-            const rendered = await renderTemplate("systems/Beyond/templates/item/advantage-sheet.hbs", makeModifierContext(effect, this.isEditable));
-            const parsed = new DOMParser().parseFromString(rendered, "text/html");
-            const modifierEditor = parsed.querySelector(".beyonder-power-version");
-            modifierEditor?.querySelectorAll("[data-view-state-key]").forEach(element => {
-                element.dataset.viewStateKey = `sealed-artifact-${key}-${element.dataset.viewStateKey}`;
-            });
-            context.modifierBlocks.push({
-                key,
-                label,
-                description:String(effect.description ?? ""),
-                modifierEditor:modifierEditor
-                    ? `<div data-sealed-artifact-modifier-section="${key}">${modifierEditor.outerHTML}</div>`
-                    : ""
-            });
-        }
+        const passiveEffects = this.document.system?.mainEffect ?? {};
+        const rendered = await renderTemplate("systems/Beyond/templates/item/advantage-sheet.hbs", makeModifierContext(passiveEffects, this.isEditable));
+        const parsed = new DOMParser().parseFromString(rendered, "text/html");
+        const modifierEditor = parsed.querySelector(".beyonder-power-version");
+        modifierEditor?.querySelectorAll("[data-view-state-key]").forEach(element => {
+            element.dataset.viewStateKey = `sealed-artifact-passive-${element.dataset.viewStateKey}`;
+        });
+        context.passiveModifierEditor = modifierEditor
+            ? `<div data-sealed-artifact-modifier-section="mainEffect">${modifierEditor.outerHTML}</div>`
+            : "";
+        context.gradeOptions = SEALED_ARTIFACT_GRADE_OPTIONS.map(option => ({...option, selected:Number(context.system.grade) === option.value}));
+        context.effectTierOptions = SEALED_ARTIFACT_EFFECT_TIER_OPTIONS.map(option => ({...option, selected:String(context.system.effectTier) === option.value}));
+        context.flawTypeOptions = SEALED_ARTIFACT_FLAW_OPTIONS;
+        context.flaws = getSealedArtifactFlaws(context.system).map((flaw, index) => ({
+            ...flaw,
+            displayIndex:index,
+            label:SEALED_ARTIFACT_FLAW_OPTIONS.find(option => option.value === flaw.type)?.label ?? flaw.type,
+            rule:getSealedArtifactFlawRule(flaw.type, context.system.grade)
+        }));
+        context.activeEffects = Array.from(context.system.activeEffects ?? []).map((effect, index) => {
+            const poolType = SEALED_ARTIFACT_ACTIVE_POOL_TYPES[effect.poolType] ? effect.poolType : "ability";
+            return {
+                ...effect,
+                index,
+                poolType,
+                customPool:Math.max(0, Math.min(100, Math.trunc(Number(effect.customPool ?? 1) || 0))),
+                customPoolLabel:String(effect.customPoolLabel || "Custom Pool"),
+                isAbilityPool:poolType === "ability",
+                hasAttributePool:poolType === "ability" || poolType === "attribute",
+                isCustomPool:poolType === "custom",
+                poolTypeOptions:Object.entries(SEALED_ARTIFACT_ACTIVE_POOL_TYPES).map(([value, label]) => ({value, label:value === "ability" ? "Ability + Attribute" : label, selected:value === poolType})),
+                attributeOptions:BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => ({value:option.value, label:option.label, selected:option.value === effect.attribute})),
+                abilityOptions:[{value:"none", label:"None", selected:effect.ability === "none"}, ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => ({value:option.value, label:option.label, selected:option.value === effect.ability}))]
+            };
+        });
         return context;
     }
 
@@ -118,6 +143,36 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
         if (form && Number.isFinite(this._savedScrollTop)) form.scrollTop = this._savedScrollTop;
         this.element.querySelectorAll("[data-sealed-artifact-field]").forEach(field => {
             field.addEventListener("change", event => void this._onFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-sealed-artifact-active-effect-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onActiveEffectFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-sealed-artifact-flaw-description]").forEach(field => {
+            field.addEventListener("change", event => void this._onFlawDescriptionChange(event));
+        });
+        this.element.querySelectorAll("[data-add-sealed-artifact-flaw]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onAddFlaw(event);
+            });
+        });
+        this.element.querySelectorAll("[data-remove-sealed-artifact-flaw]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onRemoveFlaw(event);
+            });
+        });
+        this.element.querySelector("[data-add-sealed-artifact-active-effect]")?.addEventListener("click", event => {
+            event.preventDefault();
+            void this._onAddActiveEffect();
+        });
+        this.element.querySelectorAll("[data-remove-sealed-artifact-active-effect]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                void this._onRemoveActiveEffect(event);
+            });
         });
 
         const changeHandlers = [
@@ -206,6 +261,18 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
         if (!property) return;
         let value = field.type === "checkbox" ? field.checked : String(field.value ?? "");
         if (property === "name") value = String(value).trim().slice(0, 100);
+        else if (property === "grade") {
+            value = Number(value);
+            if (!SEALED_ARTIFACT_GRADE_OPTIONS.some(option => option.value === value)) return;
+        } else if (property === "effectTier") {
+            value = String(value);
+            if (!SEALED_ARTIFACT_EFFECT_TIER_OPTIONS.some(option => option.value === value)) return;
+        } else if (property === "slots") {
+            value = Math.max(0, Math.min(100, Math.trunc(Number(value) || 0)));
+        } else if (property === "flaw.type") {
+            value = String(value);
+            if (value && !SEALED_ARTIFACT_FLAW_OPTIONS.some(option => option.value === value)) return;
+        }
         else if (typeof value === "string") value = value.slice(0, 4000);
         this._saveScrollPosition();
         try {
@@ -213,6 +280,156 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
         } catch (error) {
             console.error("Beyond | Could not save Sealed Artifact", error);
             ui.notifications.error("Could not save this Sealed Artifact.");
+        }
+    }
+
+    async _onAddActiveEffect() {
+        if (!this.isEditable) return;
+        const activeEffects = foundry.utils.deepClone(Array.from(this.document.system.activeEffects ?? []));
+        activeEffects.push({name:"", poolType:"ability", attribute:"strength", ability:"talents.Initiative", difficulty:6, successEffect:""});
+        this._saveScrollPosition();
+        try {
+            await this.document.update({"system.activeEffects":activeEffects});
+        } catch (error) {
+            console.error("Beyond | Could not add Sealed Artifact Active Effect", error);
+            ui.notifications.error("Could not add this Active Effect.");
+        }
+    }
+
+    async _onAddFlaw(event) {
+        if (!this.isEditable) return;
+        const type = String(event.currentTarget.dataset.addSealedArtifactFlaw ?? "");
+        if (!SEALED_ARTIFACT_FLAW_OPTIONS.some(option => option.value === type)) return;
+        const flaws = foundry.utils.deepClone(Array.from(this.document.system.flaws ?? []));
+        flaws.push({type, description:"", markedScene:""});
+        this._saveScrollPosition();
+        try {
+            await this.document.update({"system.flaws":flaws});
+        } catch (error) {
+            console.error("Beyond | Could not add Sealed Artifact Flaw", error);
+            ui.notifications.error("Could not add this Flaw.");
+        }
+    }
+
+    async _onRemoveFlaw(event) {
+        if (!this.isEditable) return;
+        const storage = String(event.currentTarget.dataset.flawStorage ?? "list");
+        const index = Number(event.currentTarget.dataset.removeSealedArtifactFlaw);
+        if (!Number.isInteger(index)) return;
+        this._saveScrollPosition();
+        try {
+            if (storage === "legacy") {
+                await this.document.update({"system.flaw.type":"", "system.flaw.description":"", "system.flaw.markedScene":""});
+                return;
+            }
+            const flaws = foundry.utils.deepClone(Array.from(this.document.system.flaws ?? []));
+            if (index < 0 || index >= flaws.length) return;
+            flaws.splice(index, 1);
+            await this.document.update({"system.flaws":flaws});
+        } catch (error) {
+            console.error("Beyond | Could not remove Sealed Artifact Flaw", error);
+            ui.notifications.error("Could not remove this Flaw.");
+        }
+    }
+
+    async _onFlawDescriptionChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const storage = String(field.dataset.flawStorage ?? "list");
+        const index = Number(field.dataset.flawIndex);
+        const previousDescription = storage === "legacy"
+            ? String(this.document.system.flaw?.description ?? "")
+            : String(this.document.system.flaws?.[index]?.description ?? "");
+        const description = String(field.value ?? "").slice(0, 4000);
+        this._saveScrollPosition();
+        try {
+            if (storage === "legacy") {
+                await this.document.update({"system.flaw.description":description});
+                return;
+            }
+            const flaws = foundry.utils.deepClone(Array.from(this.document.system.flaws ?? []));
+            if (!Number.isInteger(index) || index < 0 || !flaws[index]) return;
+            flaws[index].description = description;
+            await this.document.update({"system.flaws":flaws});
+        } catch (error) {
+            console.error("Beyond | Could not save Sealed Artifact Flaw", error);
+            ui.notifications.error("Could not save this Flaw.");
+            field.value = previousDescription;
+        }
+    }
+
+    async _onRemoveActiveEffect(event) {
+        if (!this.isEditable) return;
+        const index = Number(event.currentTarget.dataset.removeSealedArtifactActiveEffect);
+        if (!Number.isInteger(index)) return;
+        const activeEffects = foundry.utils.deepClone(Array.from(this.document.system.activeEffects ?? []));
+        if (index < 0 || index >= activeEffects.length) return;
+        activeEffects.splice(index, 1);
+        this._saveScrollPosition();
+        try {
+            await this.document.update({"system.activeEffects":activeEffects});
+        } catch (error) {
+            console.error("Beyond | Could not remove Sealed Artifact Active Effect", error);
+            ui.notifications.error("Could not remove this Active Effect.");
+        }
+    }
+
+    async _onActiveEffectFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const index = Number(field.dataset.sealedArtifactActiveEffectIndex);
+        const property = String(field.dataset.sealedArtifactActiveEffectField ?? "");
+        const allowed = new Set(["name", "poolType", "attribute", "ability", "customPool", "customPoolLabel", "difficulty", "successEffect"]);
+        if (!Number.isInteger(index) || index < 0 || !allowed.has(property)) return;
+        const activeEffects = foundry.utils.deepClone(Array.from(this.document.system.activeEffects ?? []));
+        if (!activeEffects[index]) return;
+        const previousValue = activeEffects[index][property];
+        let value = field.value;
+        if (property === "name") value = String(value ?? "").trim().slice(0, 100);
+        else if (property === "successEffect") value = String(value ?? "").slice(0, 4000);
+        else if (property === "poolType") {
+            value = String(value ?? "");
+            if (!SEALED_ARTIFACT_ACTIVE_POOL_TYPES[value]) {
+                field.value = String(previousValue ?? "");
+                return;
+            }
+        } else if (property === "attribute") {
+            value = String(value ?? "");
+            if (!BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === value)) {
+                field.value = String(previousValue ?? "");
+                return;
+            }
+        } else if (property === "ability") {
+            value = String(value ?? "");
+            if (value !== "none" && !BEYONDER_POWER_ABILITY_OPTIONS.some(option => option.value === value)) {
+                field.value = String(previousValue ?? "");
+                return;
+            }
+        } else if (property === "customPool") {
+            value = Number(value);
+            if (!Number.isInteger(value) || value < 0 || value > 100) {
+                ui.notifications.warn("Custom pool must be a whole number from 0 to 100.");
+                field.value = String(previousValue ?? 1);
+                return;
+            }
+        } else if (property === "customPoolLabel") {
+            value = String(value ?? "").trim().slice(0, 80);
+        } else if (property === "difficulty") {
+            value = Number(value);
+            if (!Number.isInteger(value) || value < 3 || value > 10) {
+                ui.notifications.warn("Active effect difficulty must be a whole number from 3 to 10.");
+                field.value = String(activeEffects[index].difficulty ?? 6);
+                return;
+            }
+        }
+        activeEffects[index][property] = value;
+        this._saveScrollPosition();
+        try {
+            await this.document.update({"system.activeEffects":activeEffects});
+        } catch (error) {
+            console.error("Beyond | Could not save Sealed Artifact Active Effect", error);
+            ui.notifications.error("Could not save this Active Effect.");
+            field.value = String(previousValue ?? "");
         }
     }
 }

@@ -99,6 +99,21 @@
         </div>
     </header>
 
+    {{#if combatTurnStatus.visible}}
+        <section class="combat-turn-status" aria-label="Combat turn status">
+            <div class="combat-turn-status-value"><span>Initiative:</span><strong data-combat-initiative-value>{{combatTurnStatus.initiativeLabel}}</strong></div>
+            <label class="combat-turn-status-toggle">
+                <input type="checkbox" data-combat-status-toggle="mainActionUsed" {{#if combatTurnStatus.mainActionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Main Action</span>
+            </label>
+            <div class="combat-turn-status-value combat-turn-movement"><span>Movement:</span><strong>{{combatTurnStatus.movementLabel}} / {{combatTurnStatus.maxMovementLabel}} M</strong></div>
+            <label class="combat-turn-status-toggle">
+                <input type="checkbox" data-combat-status-toggle="reactionUsed" {{#if combatTurnStatus.reactionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Reaction</span>
+            </label>
+        </section>
+    {{/if}}
+
     <div class="fields">
         <div class="field-tab-row">
             <button type="button" class="field-tab active" data-page="attributes">Attributes</button>
@@ -1377,7 +1392,56 @@
             {{/if}}
         </div>
         <div class="sheet-page" data-page="mysticism" hidden></div>
-        <div class="sheet-page" data-page="social" hidden></div>
+        <div class="sheet-page social-combat-page" data-page="social" hidden>
+            <section class="social-combat-composure social-combat-panel" data-view-state-key="social-composure">
+                <h2>Composure</h2>
+                <div class="social-composure-summary"><strong>{{socialCombatPage.composure.strain}} / {{socialCombatPage.composure.maximum}}</strong><span>{{socialCombatPage.composure.condition}}</span><small>{{socialCombatPage.composure.penalty}}</small></div>
+                <div class="social-composure-track" aria-label="Composure strain">
+                    {{#each socialCombatPage.composure.boxes as |box|}}
+                        <button type="button" class="social-composure-box {{#if box.marked}}marked{{/if}}" data-social-strain="{{box.value}}" title="Set strain to {{box.value}}" aria-label="Composure strain {{box.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>
+                    {{/each}}
+                </div>
+                <button type="button" class="social-composure-recovery" data-social-determination-recovery {{#unless socialCombatPage.composure.canRecover}}disabled{{/unless}}>Determination Recovery</button>
+            </section>
+
+            <div class="social-combat-top-row" data-social-controls>
+                <section class="social-combat-panel social-initiative-panel" data-view-state-key="social-initiative">
+                    <h2>Social Initiative</h2>
+                    <div class="social-combat-fields">
+                        <label>Ground<select data-social-field="ground" {{#unless editable}}disabled{{/unless}}>{{#each socialCombatPage.groundOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                        <label>Audience<select data-social-field="audience" {{#unless editable}}disabled{{/unless}}>{{#each socialCombatPage.audienceOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                    </div>
+                    <div class="social-combat-action-row"><button type="button" data-social-initiative-roll {{#unless editable}}disabled{{/unless}}>Roll Social Initiative</button>{{#if socialCombatPage.hasInitiativeRoll}}<span>Initiative successes: <strong>{{socialCombatPage.initiativeSuccesses}}</strong></span>{{/if}}</div>
+                </section>
+
+                <section class="social-combat-panel social-attack-panel" data-view-state-key="social-attacks">
+                    <h2>Social Attacks</h2>
+                    <label>Attack vector<select data-social-field="attackVector" {{#unless editable}}disabled{{/unless}}>{{#each socialCombatPage.attackVectorOptions as |option|}}<option value="{{option.key}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                    <p class="social-combat-description">{{socialCombatPage.attackVectorDescription}}{{#if socialCombatPage.attackVectorStandardDefense}}<br><strong>Standard defense:</strong> {{socialCombatPage.attackVectorStandardDefense}}{{/if}}</p>
+                    <button type="button" class="social-combat-primary" data-social-action="attack" {{#unless editable}}disabled{{/unless}}>Roll Social Attack (target one token)</button>
+                </section>
+            </div>
+
+            <div class="social-combat-bottom-row" data-social-controls>
+                <section class="social-combat-panel social-maneuver-panel" data-view-state-key="social-maneuvers">
+                    <h2>Social Maneuvers</h2>
+                    {{#if socialCombatPage.hasNextAttackBonus}}<p class="social-next-defense-penalty">Flattery: next Social Attack against the same target has −{{socialCombatPage.nextAttackDifficultyReduction}} difficulty.</p>{{/if}}
+                    <label>Maneuver<select data-social-field="maneuver" {{#unless editable}}disabled{{/unless}}><option value="">Choose a maneuver</option>{{#each socialCombatPage.maneuverOptions as |option|}}<option value="{{option.key}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                    <p class="social-combat-description">{{socialCombatPage.selectedManeuverDescription}}</p>
+                    <button type="button" data-social-action="maneuver" {{#unless socialCombatPage.canUseManeuver}}disabled{{/unless}}>Use Maneuver (target one token)</button>
+                </section>
+
+                <section class="social-combat-panel social-conditions-panel" data-view-state-key="social-conditions">
+                    <h2>Social Conditions</h2>
+                    {{#if socialCombatPage.nextDefensePenalty}}<p class="social-next-defense-penalty">Next social defense: −{{socialCombatPage.nextDefensePenalty}}d</p>{{/if}}
+                    <div class="social-condition-list">
+                        {{#each socialCombatPage.conditions as |condition|}}
+                            <label class="social-condition" title="{{condition.description}}"><input type="checkbox" data-condition-field="system.conditions.social.{{condition.key}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>{{condition.label}}</span><small>{{condition.description}}</small></label>
+                        {{/each}}
+                    </div>
+                </section>
+            </div>
+        </div>
         <div class="sheet-page" data-page="inventory" hidden>
             <div class="inventory-layout">
             <section class="wallet-section" data-view-state-key="inventory-wallet">
@@ -1434,7 +1498,7 @@
                     <div class="load-slots {{#if load.overloaded}}overloaded{{/if}}">
                         <span>Slots Used</span>
                         <strong>{{load.usedSlots}} / {{load.capacity}}</strong>
-                        <small>Base {{load.baseCapacity}} + Containers {{load.containerCapacity}}</small>
+                        <small>Base {{load.baseCapacity}} + Containers {{load.containerCapacity}} · Sealed Artifacts {{load.carriedArtifactSlots}} slots</small>
                         {{#if load.overloaded}}<small>Over capacity by {{load.overage}} slots</small><small>{{load.overloadDescription}}</small>{{/if}}
                         {{#if load.canApplyOverloadExhaustion}}<button type="button" class="load-overload-exhaustion" data-load-overload-exhaustion {{#unless editable}}disabled{{/unless}}>Apply Exhaustion at Scene End</button>{{/if}}
                     </div>
@@ -1583,37 +1647,123 @@
                 </div>
             </section>
             <section class="sealed-artifacts-section" data-sealed-artifact-drop data-view-state-key="inventory-sealed-artifacts">
-                <div class="load-add-buttons">
-                    <button type="button" class="sealed-artifact-add-button" data-add-sealed-artifact title="Add sealed artifact" aria-label="Add sealed artifact" {{#unless editable}}disabled{{/unless}}>+</button>
-                </div>
                 <h2>Sealed Artifacts</h2>
-                {{#if sealedArtifacts.length}}
-                    <div class="load-item-list sealed-artifact-list">
-                        {{#each sealedArtifacts as |artifact|}}
-                            <article class="load-item-card" data-item-type="SealedArtifact">
-                                <details data-view-state-key="sealed-artifact-{{artifact.id}}">
-                                    <summary>
-                                        <span class="load-item-name">{{artifact.name}}</span>
-                                        <span class="load-item-summary">Sealed Artifact</span>
-                                    </summary>
-                                    <div class="load-item-details">
-                                        {{#if artifact.mainEffectDescription}}<p class="load-item-description"><strong>Main Effect:</strong> {{artifact.mainEffectDescription}}</p>{{/if}}
-                                        {{#if artifact.flawDescription}}<p class="load-item-description"><strong>Flaw:</strong> {{artifact.flawDescription}}</p>{{/if}}
-                                        {{#if artifact.sealingProtocolDescription}}<p class="load-item-description"><strong>Sealing Protocol:</strong> {{artifact.sealingProtocolDescription}}</p>{{/if}}
-                                        <p class="load-item-summary">Protocol {{#if artifact.protocolIntact}}intact; flaw modifiers suppressed{{else}}broken; flaw modifiers active{{/if}}</p>
-                                        {{#if artifact.description}}<p class="load-item-description">{{artifact.description}}</p>{{/if}}
-                                    </div>
-                                </details>
-                                <div class="load-item-actions">
-                                    <button type="button" class="load-item-edit" data-edit-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
-                                    <button type="button" class="load-item-remove" data-remove-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
-                                </div>
-                            </article>
-                        {{/each}}
-                    </div>
-                {{else}}
-                    <p class="load-empty">No sealed artifacts on this character. Drag an existing item here or add one with +.</p>
-                {{/if}}
+                <button type="button" class="sealed-artifact-add-button" data-add-sealed-artifact title="Add sealed artifact" aria-label="Add sealed artifact" {{#unless editable}}disabled{{/unless}}>+</button>
+                <div class="sealed-artifact-columns">
+                    <section class="sealed-artifact-column">
+                        <h3>Carried ({{sealedArtifactsCarried.length}})</h3>
+                        {{#if sealedArtifactsCarried.length}}
+                            <div class="load-item-list sealed-artifact-list">
+                                {{#each sealedArtifactsCarried as |artifact|}}
+                                    <article class="load-item-card" data-item-type="SealedArtifact">
+                                        <details data-view-state-key="sealed-artifact-{{artifact.id}}">
+                                            <summary>
+                                                <span class="load-item-name">{{artifact.name}}</span>
+                                                <span class="load-item-summary">{{artifact.gradeLabel}} · {{artifact.effectTierLabel}}</span>
+                                                <span class="load-item-slots">{{artifact.slots}} slots</span>
+                                                {{#if artifact.activeEffects.length}}
+                                                    <span class="sealed-artifact-summary-actions">
+                                                        {{#each artifact.activeEffects as |effect|}}<button type="button" class="sealed-artifact-use-button" title="Use {{effect.name}}" aria-label="Use {{effect.name}}" data-use-sealed-artifact-effect="{{effect.artifactId}}" data-sealed-artifact-effect-index="{{effect.index}}" {{#unless @root.editable}}disabled{{/unless}}>Use</button>{{/each}}
+                                                    </span>
+                                                {{/if}}
+                                            </summary>
+                                            <div class="load-item-details">
+                                                {{#if artifact.mainEffectDescription}}<p class="load-item-description"><strong>Passive Effects:</strong> {{artifact.mainEffectDescription}}</p>{{/if}}
+                                                <p><strong>Effect Tier:</strong> {{artifact.effectTierLabel}} · <strong>Grade:</strong> {{artifact.gradeLabel}}</p>
+                                                {{#each artifact.flaws as |flaw|}}
+                                                    <p class="load-item-description"><strong>Flaw · {{flaw.label}}:</strong> {{flaw.rule}}</p>
+                                                    {{#if flaw.description}}<p class="load-item-description">{{flaw.description}}</p>{{/if}}
+                                                {{/each}}
+                                                {{#if artifact.sealingProtocolDescription}}<p class="load-item-description"><strong>Sealing Protocol:</strong> {{artifact.sealingProtocolDescription}}</p>{{/if}}
+                                                <p class="load-item-summary">Protocol {{#if artifact.protocolIntact}}intact; Flaw dormant{{else}}broken; Flaw active{{/if}}</p>
+                                                {{#if artifact.activeEffects.length}}
+                                                    <div class="sealed-artifact-actor-active-effects">
+                                                        <h4>Active Effects</h4>
+                                                        {{#each artifact.activeEffects as |effect|}}
+                                                            <article class="sealed-artifact-actor-active-effect">
+                                                                <div><strong>{{effect.name}}</strong><span>{{effect.poolSummary}} · Difficulty {{effect.difficulty}}</span></div>
+                                                                {{#if effect.successEffect}}<p>{{effect.successEffect}}</p>{{/if}}
+                                                            </article>
+                                                        {{/each}}
+                                                    </div>
+                                                {{/if}}
+                                                <div class="sealed-artifact-contamination-track" aria-label="Contamination failures with this artifact">
+                                                    <span>Contamination failures</span>
+                                                    {{#each artifact.contaminationFailureDots as |dot|}}
+                                                        <button type="button" class="sealed-artifact-contamination-dot {{#if dot.active}}active{{/if}}" data-artifact-contamination-dot="{{artifact.id}}" data-dot-value="{{dot.value}}" title="Set repeated contamination failures to {{dot.value}}" aria-label="Contamination failure {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>
+                                                    {{/each}}
+                                                    <small>{{artifact.contaminationFailures}} / 3</small>
+                                                </div>
+                                                <div class="load-item-actions">
+                                                    <button type="button" class="load-item-edit" data-edit-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                                    <button type="button" class="load-item-carry-toggle" data-toggle-sealed-artifact-carried="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Move to Not Carried</button>
+                                                    <button type="button" class="load-item-carry-toggle" data-toggle-sealed-artifact-protocol="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>{{#if artifact.protocolIntact}}Mark Protocol Broken{{else}}Mark Protocol Intact{{/if}}</button>
+                                                    <button type="button" class="load-item-remove" data-remove-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                                </div>
+                                            </div>
+                                        </details>
+                                    </article>
+                                {{/each}}
+                            </div>
+                        {{else}}
+                            <p class="load-empty">No carried sealed artifacts.</p>
+                        {{/if}}
+                    </section>
+                    <section class="sealed-artifact-column">
+                        <h3>Not Carried ({{sealedArtifactsStored.length}})</h3>
+                        {{#if sealedArtifactsStored.length}}
+                            <div class="load-item-list sealed-artifact-list">
+                                {{#each sealedArtifactsStored as |artifact|}}
+                                    <article class="load-item-card" data-item-type="SealedArtifact">
+                                        <details data-view-state-key="sealed-artifact-{{artifact.id}}">
+                                            <summary>
+                                                <span class="load-item-name">{{artifact.name}}</span>
+                                                <span class="load-item-summary">{{artifact.gradeLabel}} · {{artifact.effectTierLabel}}</span>
+                                                <span class="load-item-slots">{{artifact.slots}} slots</span>
+                                            </summary>
+                                            <div class="load-item-details">
+                                                {{#if artifact.mainEffectDescription}}<p class="load-item-description"><strong>Passive Effects:</strong> {{artifact.mainEffectDescription}}</p>{{/if}}
+                                                {{#each artifact.flaws as |flaw|}}
+                                                    <p class="load-item-description"><strong>Flaw · {{flaw.label}}:</strong> {{flaw.rule}}</p>
+                                                    {{#if flaw.description}}<p class="load-item-description">{{flaw.description}}</p>{{/if}}
+                                                {{/each}}
+                                                {{#if artifact.sealingProtocolDescription}}<p class="load-item-description"><strong>Sealing Protocol:</strong> {{artifact.sealingProtocolDescription}}</p>{{/if}}
+                                                <p class="load-item-summary">Not carried; its effects are inactive for this character.</p>
+                                                {{#if artifact.activeEffects.length}}
+                                                    <div class="sealed-artifact-actor-active-effects">
+                                                        <h4>Active Effects</h4>
+                                                        {{#each artifact.activeEffects as |effect|}}
+                                                            <article class="sealed-artifact-actor-active-effect">
+                                                                <div><strong>{{effect.name}}</strong><span>{{effect.poolSummary}} · Difficulty {{effect.difficulty}}</span></div>
+                                                                {{#if effect.successEffect}}<p>{{effect.successEffect}}</p>{{/if}}
+                                                            </article>
+                                                        {{/each}}
+                                                    </div>
+                                                {{/if}}
+                                                <div class="sealed-artifact-contamination-track" aria-label="Contamination failures with this artifact">
+                                                    <span>Contamination failures</span>
+                                                    {{#each artifact.contaminationFailureDots as |dot|}}
+                                                        <button type="button" class="sealed-artifact-contamination-dot {{#if dot.active}}active{{/if}}" data-artifact-contamination-dot="{{artifact.id}}" data-dot-value="{{dot.value}}" title="Set repeated contamination failures to {{dot.value}}" aria-label="Contamination failure {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>
+                                                    {{/each}}
+                                                    <small>{{artifact.contaminationFailures}} / 3</small>
+                                                </div>
+                                                <div class="load-item-actions">
+                                                    <button type="button" class="load-item-edit" data-edit-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                                    <button type="button" class="load-item-carry-toggle" data-toggle-sealed-artifact-carried="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Move to Carried</button>
+                                                    <button type="button" class="load-item-carry-toggle" data-toggle-sealed-artifact-protocol="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>{{#if artifact.protocolIntact}}Mark Protocol Broken{{else}}Mark Protocol Intact{{/if}}</button>
+                                                    <button type="button" class="load-item-remove" data-remove-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                                </div>
+                                            </div>
+                                        </details>
+                                    </article>
+                                {{/each}}
+                            </div>
+                        {{else}}
+                            <p class="load-empty">No sealed artifacts stored or left behind.</p>
+                        {{/if}}
+                    </section>
+                </div>
+                {{#unless sealedArtifacts.length}}<p class="load-empty">Drag a Sealed Artifact here or add one with +.</p>{{/unless}}
             </section>
             <section class="crafting-section" data-view-state-key="inventory-crafting">
                 <h2>Crafting &amp; Repair</h2>

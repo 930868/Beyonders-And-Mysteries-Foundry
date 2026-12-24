@@ -181,6 +181,14 @@ export class ConditionsDM extends foundry.abstract.DataModel {
                 possessed:condition(),
                 maddened:condition()
             }),
+            social:new fields.SchemaField({
+                pinned:condition(),
+                exposed:condition(),
+                discredited:condition(),
+                captivated:condition(),
+                subjugated:condition(),
+                outraged:condition()
+            }),
             lastingEffects:new fields.SchemaField({
                 bleedingLevel:new fields.NumberField({required:true, nullable:false, integer:true, initial:0, min:0, max:4}),
                 burning:condition(),

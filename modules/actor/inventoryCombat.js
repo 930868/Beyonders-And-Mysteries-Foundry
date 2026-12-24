@@ -9,6 +9,7 @@ import {
 import {getConditionActionBlockReason, getIntegrityPenalty, isConditionIgnored} from "./progressionRules.js";
 import {getActorRollModifiers} from "./rollModifiers.js";
 import {escapeHTML as escape, safeCount} from "../utils.js";
+import {handleSocialTargetRequest} from "./socialCombat.js";
 
 const INVENTORY_COMBAT_SOCKET = "system.Beyond";
 const DAMAGE_TYPE_LABELS = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated"};
@@ -402,6 +403,7 @@ async function applyGrappledCondition(actor) {
 }
 
 async function handleTargetRequest(actor, requestType, payload) {
+    if (requestType === "social-defense-request") return handleSocialTargetRequest(actor, requestType, payload);
     if (requestType === "inventory-defense-request") return chooseDefense(actor, payload);
     if (requestType === "inventory-damage-request") return resolveDamageAtTarget(actor, payload);
     if (requestType === "inventory-grapple-request") return applyGrappledCondition(actor);
@@ -658,7 +660,7 @@ export function initializeInventoryCombatSocket() {
     game.socket.on(INVENTORY_COMBAT_SOCKET, async message => {
         if (message?.targetUserId === game.user.id && [
             "inventory-defense-request", "inventory-damage-request", "inventory-grapple-request",
-            "inventory-condition-defense-request"
+            "inventory-condition-defense-request", "social-defense-request"
         ].includes(message.type)) {
             const requester = game.users.get(message.requesterUserId);
             let result = {cancelled:true};
@@ -669,7 +671,9 @@ export function initializeInventoryCombatSocket() {
                 }
             } catch (error) {
                 console.error("Beyond | Could not resolve inventory combat request", error);
-                ui.notifications.error("Could not finish the weapon attack against this target.");
+                ui.notifications.error(message.type === "social-defense-request"
+                    ? "Could not finish the Social Attack against this target."
+                    : "Could not finish the weapon attack against this target.");
                 result = {cancelled:true, error:String(error?.message ?? error)};
             }
             if (requester?.active) {

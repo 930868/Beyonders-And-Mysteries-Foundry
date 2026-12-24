@@ -17,17 +17,21 @@ const DEXTERITY_MOVEMENT_METERS = [
 const MOVEMENT_WITHIN_LIMIT_COLOR = 0x39b96b;
 const MOVEMENT_OVER_LIMIT_COLOR = 0xd84040;
 
-function getMaxMovementMeters(token) {
-    const dexterity = Number(token?.actor?.system?.attributes?.physical?.dexterity?.value);
+export function getMaxMovementMetersForActor(actor) {
+    const dexterity = Number(actor?.system?.attributes?.physical?.dexterity?.value);
     if (!Number.isFinite(dexterity)) return null;
 
     const score = Math.max(0, Math.min(10, Math.trunc(dexterity)));
-    const movement = DEXTERITY_MOVEMENT_METERS[score] * getConditionMovementMultiplier(token.actor);
-    const overloadCap = getInventoryMovementCapMeters(token.actor);
+    const movement = DEXTERITY_MOVEMENT_METERS[score] * getConditionMovementMultiplier(actor);
+    const overloadCap = getInventoryMovementCapMeters(actor);
     return overloadCap === null ? movement : Math.min(movement, overloadCap);
 }
 
-function convertSceneDistanceToMeters(distance, units) {
+function getMaxMovementMeters(token) {
+    return getMaxMovementMetersForActor(token?.actor);
+}
+
+export function convertSceneDistanceToMeters(distance, units) {
     const numericDistance = Number(distance);
     if (!Number.isFinite(numericDistance)) return null;
 
@@ -40,6 +44,15 @@ function convertSceneDistanceToMeters(distance, units) {
 
     // The system's default grid unit is metres; blank and metre labels use that scale.
     return numericDistance;
+}
+
+export function measureTokenMovementMeters(token, start, end) {
+    if (!canvas?.grid?.measurePath || !token?.scene?.grid) return null;
+    const measured = canvas.grid.measurePath([
+        {x:Number(start?.x), y:Number(start?.y)},
+        {x:Number(end?.x), y:Number(end?.y)}
+    ]);
+    return convertSceneDistanceToMeters(measured?.distance, token.scene.grid.units ?? game.system?.grid?.units);
 }
 
 export class BeyondTokenRuler extends foundry.canvas.placeables.tokens.TokenRuler {

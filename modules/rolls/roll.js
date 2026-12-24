@@ -170,6 +170,7 @@ export async function rollD10Pool({
     baseLabel = "Base Pool",
     bonusLabel = "Sheet Bonus",
     attributeSelector = null,
+    abilitySelector = null,
     attributeKey = null,
     abilityValue = null,
     untrained = false,
@@ -227,10 +228,7 @@ export async function rollD10Pool({
             ? "determination"
             : isSequenceRoll ? "sequence" : null;
 
-    relevantPowers = [
-        ...Array.from(relevantPowers ?? []),
-        ...getActorTiedResourceRollModifiers(actor, abilityKey, attributeKey, rollContext, dedicatedRollCategory)
-    ];
+    const providedRelevantPowers = Array.from(relevantPowers ?? []);
 
     const advantageousSequenceSuccesses = getAdvantageousSequenceSuccesses(actor, {
         isStabilityRoll,
@@ -255,20 +253,7 @@ export async function rollD10Pool({
     const activeMythicForm = getMythicalCreatureForm(actor);
     const activeMythicSequence = activeMythicForm ? Math.trunc(Number(activeMythicForm.sequence)) : null;
     const mythicAuthorityCheckAvailable = activeMythicSequence !== null && activeMythicSequence <= 1;
-    const mythicProficiencyReduction = isAbilityRoll
-        ? getMythicProficiencyDifficultyReduction(actor, abilityKey)
-        : 0;
-
-    const initialAbilityValue = isAbilityRoll
-        ? Math.max(0, Math.trunc(Number(abilityValue) || 0))
-        : null;
-
-    const showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll &&
-        (untrained || initialAbilityValue === 0);
-
-    // Attribute choices contain the Attribute's actual score,
-    // plus the Ability bonus and applicable penalties.
-    const attributeOptions = Array.isArray(attributeSelector?.options)
+    const rawAttributeOptions = Array.isArray(attributeSelector?.options)
         ? attributeSelector.options.map(option => ({
             value: String(option.value),
             label: String(option.label),
@@ -276,18 +261,50 @@ export async function rollD10Pool({
             sheetBonus: Math.trunc(Number(option.sheetBonus) || 0)
         }))
         : [];
-
+    const abilityOptions = Array.isArray(abilitySelector?.options)
+        ? abilitySelector.options.map(option => ({
+            value:String(option.value),
+            label:String(option.label),
+            abilityValue:Math.max(0, Math.trunc(Number(option.abilityValue) || 0)),
+            untrained:option.untrained === true,
+            attributeOptions:Array.isArray(option.attributeOptions) ? option.attributeOptions.map(attribute => ({
+                value:String(attribute.value),
+                label:String(attribute.label),
+                attributeValue:Math.max(0, Math.trunc(Number(attribute.attributeValue) || 0)),
+                sheetBonus:Math.trunc(Number(attribute.sheetBonus) || 0)
+            })) : []
+        }))
+        : [];
+    const hasAbilitySelector = isAbilityRoll && abilityOptions.length > 1;
+    let selectedAbilityOption = isAbilityRoll && abilityOptions.length > 0
+        ? abilityOptions.find(option => option.value === String(abilitySelector?.selected ?? abilityKey ?? "")) ?? abilityOptions[0]
+        : null;
+    let abilityKeyText = selectedAbilityOption?.value ?? String(abilityKey ?? "");
+    const getAttributeOptionsForAbility = selectedAbility => {
+        const selectedOptions = selectedAbility?.attributeOptions?.length
+            ? selectedAbility.attributeOptions
+            : rawAttributeOptions;
+        return selectedOptions.map(option => ({...option}));
+    };
+    let attributeOptions = getAttributeOptionsForAbility(selectedAbilityOption);
     const hasAttributeSelector = isAbilityRoll && attributeOptions.length > 0;
-    const abilityKeyText = String(abilityKey ?? "");
-    const isSkillOrKnowledgeRoll = abilityKeyText.startsWith("skills.") || abilityKeyText.startsWith("knowledges.");
+    let initialAbilityValue = isAbilityRoll
+        ? (selectedAbilityOption?.abilityValue ?? Math.max(0, Math.trunc(Number(abilityValue) || 0)))
+        : null;
+    let showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll &&
+        (selectedAbilityOption?.untrained === true || untrained || initialAbilityValue === 0);
+    let mythicProficiencyReduction = isAbilityRoll
+        ? getMythicProficiencyDifficultyReduction(actor, abilityKeyText)
+        : 0;
+    let isSkillOrKnowledgeRoll = abilityKeyText.startsWith("skills.") || abilityKeyText.startsWith("knowledges.");
     const isOutsideCombat = !game.combat?.started;
     const eatingBonusPending = actor?.getFlag?.("Beyond", "reposeSkillBonusPending") === true;
-    const reposeSkillBonusActive = Boolean(eatingBonusPending && isSkillOrKnowledgeRoll && isOutsideCombat);
+    let reposeSkillBonusActive = Boolean(eatingBonusPending && isSkillOrKnowledgeRoll && isOutsideCombat);
     const determinationDifficultyPending = actor?.getFlag?.("Beyond", "shortRestDeterminationPending") === true;
     const reposeDeterminationBonusActive = Boolean(isDeterminationRoll && determinationDifficultyPending);
     const reposeTraining = actor?.getFlag?.("Beyond", "reposeTraining");
     const trainingExpiresAt = Number(reposeTraining?.expiresAt) || 0;
-    const trainingIsActive = Boolean(
+    let trainingIsActive = Boolean(
         reposeTraining?.abilityKey === abilityKeyText &&
         abilityKeyText &&
         trainingExpiresAt > (Number(game.time?.worldTime) || 0)
@@ -310,20 +327,21 @@ export async function rollD10Pool({
 
     // A power may apply through the selected Ability, the selected Attribute, or both.
     // When both are configured, their modifiers add together for that single power.
-    const getPowerOptionsForAttribute = selectedKey => {
+    const getPowerOptionsForAttribute = (selectedKey, selectedAbilityKey = abilityKeyText) => {
         const physicalAttributes = new Set(["strength", "dexterity", "stamina"]);
         const activeAttributeName = String(selectedKey ?? "").split(".").at(-1);
         const isPhysicalAttribute = physicalAttributes.has(activeAttributeName);
         const rollModifierSources = [
-            ...(Array.isArray(relevantPowers) ? relevantPowers : []),
+            ...providedRelevantPowers,
+            ...getActorTiedResourceRollModifiers(actor, isAbilityRoll ? selectedAbilityKey : null, selectedKey, rollContext, dedicatedRollCategory),
             ...getInventoryRollModifiers(actor, {
-                abilityKey:isAbilityRoll ? abilityKeyText : null,
+                abilityKey:isAbilityRoll ? selectedAbilityKey : null,
                 attributeKey:selectedKey
             })
         ];
         const actorModifierSources = getActorRollModifiers(
             actor,
-            isAbilityRoll ? abilityKeyText : null,
+            isAbilityRoll ? selectedAbilityKey : null,
             selectedKey,
             attackRollType,
             dedicatedRollCategory
@@ -577,7 +595,7 @@ export async function rollD10Pool({
         ? selectedAttributeOption.sheetBonus
         : Math.trunc(Number(sheetBonus) || 0);
 
-    const initialSituational = Math.trunc(Number(situational) || 0) + (reposeSkillBonusActive ? 1 : 0);
+    let initialSituational = Math.trunc(Number(situational) || 0) + (reposeSkillBonusActive ? 1 : 0);
     const initialSituationalDifficulty = Math.max(-10, Math.min(10, Math.trunc(Number(situationalDifficulty) || 0)));
 
 
@@ -1043,6 +1061,23 @@ export async function rollD10Pool({
             </div>
         `
         : "";
+    const abilitySelectorHTML = hasAbilitySelector
+        ? `
+            <div class="beyond-roll-attribute-select beyond-roll-ability-select">
+                <label for="beyond-ability-select">Ability</label>
+                <select id="beyond-ability-select" name="selectedAbility">
+                    ${abilityOptions.map(option => `
+                        <option value="${foundry.utils.escapeHTML(option.value)}" ${option.value === selectedAbilityOption.value ? "selected" : ""}>
+                            ${foundry.utils.escapeHTML(option.label)}
+                        </option>
+                    `).join("")}
+                </select>
+            </div>
+        `
+        : "";
+    const selectorHTML = attributeSelectorHTML || abilitySelectorHTML
+        ? `<div class="beyond-roll-selectors">${attributeSelectorHTML}${abilitySelectorHTML}</div>`
+        : "";
 
     const renderPowerOption = (power, index) => `
             <label class="beyond-roll-power-option" title="${foundry.utils.escapeHTML(power.sourceDescription)}">
@@ -1201,6 +1236,7 @@ export async function rollD10Pool({
                 abilityValue:String(initialAbilityValue ?? ""),
                 attributeValue:String(currentAttributeValue ?? ""),
                 selectedAttribute:String(selectedAttributeOption?.value ?? ""),
+                selectedAbility:String(selectedAbilityOption?.value ?? ""),
                 sheetBonus:String(currentSheetBonus),
                 situational:String(initialSituational),
                 situationalDifficulty:String(initialSituationalDifficulty),
@@ -1230,7 +1266,7 @@ export async function rollD10Pool({
                     ${extraDialogContent}
                     ${mythicRollScopeHTML}
                     <div data-roll-effects-container>${getApplicableRollEffects(initialEffectAttribute)}</div>
-                    ${attributeSelectorHTML}
+                    ${selectorHTML}
 
                     <div class="beyond-roll-pool-equation ${isAbilityRoll ? "ability-roll" : ""}">
                         <section class="beyond-roll-pool-group beyond-roll-base-group">
@@ -1238,9 +1274,9 @@ export async function rollD10Pool({
                             <div class="beyond-roll-base-components">
                                 ${isAbilityRoll ? `
                                     <div class="beyond-roll-pool-part beyond-roll-base beyond-roll-ability">
-                                        <label>Ability</label>
+                                        <label data-selected-ability-label>${foundry.utils.escapeHTML(selectedAbilityOption?.label ?? "Ability")}</label>
                                         <output class="beyond-roll-number">${initialAbilityValue}</output>
-                                        ${showUntrained ? `<span class="beyond-roll-untrained">Untrained</span>` : ""}
+                                        <span class="beyond-roll-untrained" data-untrained-label ${showUntrained ? "" : "hidden"}>Untrained</span>
                                         <input type="hidden" name="abilityValue" value="${initialAbilityValue}">
                                         <input type="hidden" name="basePool" value="${currentBasePool}">
                                     </div>
@@ -1541,6 +1577,7 @@ export async function rollD10Pool({
                 // Dice Pool Elements
 
                 const attributeSelect = root.querySelector("#beyond-attribute-select");
+                const abilitySelect = root.querySelector("#beyond-ability-select");
 
                 const baseDisplay = root.querySelector(
                     ".beyond-roll-base .beyond-roll-number"
@@ -1744,7 +1781,7 @@ export async function rollD10Pool({
                     });
                 };
 
-                const refreshPowerOptions = selectedKey => {
+                const refreshPowerOptions = (selectedKey, selectedAbilityKey = abilityKeyText) => {
                     if (!powerOptionsContainer) return;
 
                     const previousSelections = new Map(
@@ -1756,7 +1793,7 @@ export async function rollD10Pool({
                             .filter(([id]) => id)
                     );
 
-                    powerOptions = getPowerOptionsForAttribute(selectedKey);
+                    powerOptions = getPowerOptionsForAttribute(selectedKey, selectedAbilityKey);
                     powerOptionsContainer.innerHTML = renderPowerOptionRows(powerOptions);
 
                     powerOptions.forEach((power, index) => {
@@ -1837,7 +1874,7 @@ export async function rollD10Pool({
                     if (!selected) return;
 
                     selectedAttributeOption = selected;
-                    refreshPowerOptions(selected.value);
+                    refreshPowerOptions(selected.value, abilityKeyText);
                     refreshActiveRollEffects();
 
                     if (isAbilityRoll) {
@@ -1862,6 +1899,74 @@ export async function rollD10Pool({
                     bonusSign.textContent = currentSheetBonus < 0 ? "−" : "+";
 
                     updateTotal();
+                });
+
+                abilitySelect?.addEventListener("change", () => {
+                    const selected = abilityOptions.find(option => option.value === abilitySelect.value);
+                    if (!selected) return;
+
+                    selectedAbilityOption = selected;
+                    abilityKeyText = selected.value;
+                    initialAbilityValue = selected.abilityValue;
+                    showUntrained = !ignoreUntrainedSkillPenalty &&
+                        (selected.untrained || (abilityKeyText.startsWith("skills.") && initialAbilityValue === 0));
+                    mythicProficiencyReduction = getMythicProficiencyDifficultyReduction(actor, abilityKeyText);
+                    isSkillOrKnowledgeRoll = abilityKeyText.startsWith("skills.") || abilityKeyText.startsWith("knowledges.");
+                    reposeSkillBonusActive = Boolean(eatingBonusPending && isSkillOrKnowledgeRoll && isOutsideCombat);
+                    trainingIsActive = Boolean(
+                        reposeTraining?.abilityKey === abilityKeyText &&
+                        abilityKeyText &&
+                        trainingExpiresAt > (Number(game.time?.worldTime) || 0)
+                    );
+
+                    const preferredAttributeValue = attributeSelect?.value;
+                    attributeOptions = getAttributeOptionsForAbility(selected);
+                    selectedAttributeOption = attributeOptions.find(option => option.value === preferredAttributeValue) ?? attributeOptions[0] ?? null;
+                    if (!selectedAttributeOption) return;
+                    if (attributeSelect) {
+                        attributeSelect.innerHTML = attributeOptions.map(option => `
+                            <option value="${foundry.utils.escapeHTML(option.value)}" ${option.value === selectedAttributeOption.value ? "selected" : ""}>
+                                ${foundry.utils.escapeHTML(option.label)}
+                            </option>
+                        `).join("");
+                        attributeSelect.value = selectedAttributeOption.value;
+                    }
+
+                    currentBasePool = initialAbilityValue;
+                    currentAttributeValue = selectedAttributeOption.attributeValue;
+                    currentSheetBonus = selectedAttributeOption.sheetBonus;
+                    initialSituational = Math.trunc(Number(situational) || 0) + (reposeSkillBonusActive ? 1 : 0);
+
+                    const abilityLabel = root.querySelector("[data-selected-ability-label]");
+                    const abilityDisplay = root.querySelector(".beyond-roll-ability .beyond-roll-number");
+                    const abilityHidden = root.querySelector('input[name="abilityValue"]');
+                    const untrainedLabel = root.querySelector("[data-untrained-label]");
+                    if (abilityLabel) abilityLabel.textContent = selected.label;
+                    if (abilityDisplay) abilityDisplay.textContent = String(initialAbilityValue);
+                    if (abilityHidden) abilityHidden.value = String(initialAbilityValue);
+                    if (untrainedLabel) untrainedLabel.hidden = !showUntrained;
+                    if (baseDisplay) baseDisplay.textContent = String(currentBasePool);
+                    if (baseHidden) baseHidden.value = String(currentBasePool);
+                    if (attributeDisplay) attributeDisplay.textContent = String(currentAttributeValue);
+                    if (attributeHidden) attributeHidden.value = String(currentAttributeValue);
+                    if (bonusDisplay) bonusDisplay.textContent = String(Math.abs(currentSheetBonus));
+                    if (bonusHidden) bonusHidden.value = String(currentSheetBonus);
+                    if (bonusSign) bonusSign.textContent = currentSheetBonus < 0 ? "−" : "+";
+
+                    const situationalInput = root.querySelector(".beyond-situational-input");
+                    const situationalHidden = root.querySelector('input[name="situational"]');
+                    const situationalSign = root.querySelector("[data-situational-sign]");
+                    const situationalLabel = situationalInput?.closest(".beyond-roll-situational")?.querySelector("label");
+                    modifierSign = initialSituational < 0 ? -1 : 1;
+                    if (situationalInput) situationalInput.value = String(Math.abs(initialSituational));
+                    if (situationalHidden) situationalHidden.value = String(initialSituational);
+                    if (situationalSign) situationalSign.textContent = initialSituational < 0 ? "−" : "+";
+                    if (situationalLabel) situationalLabel.textContent = `Situational${reposeSkillBonusActive ? " · Eating +1" : ""}`;
+
+                    refreshPowerOptions(selectedAttributeOption.value, abilityKeyText);
+                    refreshActiveRollEffects();
+                    updateTotal();
+                    updateDifficultyTotal();
                 });
 
 

@@ -2,6 +2,7 @@ import {MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, MYTHICAL_FORM_RECOVERY_FLAG} fr
 import {getEffectiveBeyonderPowerVersion, normalizeIgnoreConditions} from "../models/beyonderPower.js";
 import {getSealedArtifactModifierSources} from "../models/advantage.js";
 import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
+import {getSocialConditionEffects} from "./socialCombatRules.js";
 
 export const INTEGRITY_STATE_FLAG = "integrityState";
 const conditionIgnoreCache = new WeakMap();
@@ -247,6 +248,23 @@ export function getConditionRollModifiers(actor, {
     if (loadOverage >= 7 && String(attributeKey ?? "").split(".").at(-1) === "dexterity") {
         automaticFailure = "Over capacity by 7 or more slots: Dexterity rolls automatically fail.";
         effects.push({source:"Overloaded Load", description:automaticFailure});
+    }
+
+    const socialModifiers = getSocialConditionEffects(actor, {
+        rollContext:context,
+        abilityKey,
+        attributeKey,
+        targetActor,
+        ignoredLevels
+    });
+    dice += Number(socialModifiers.dice) || 0;
+    difficultyPenalty += Number(socialModifiers.difficultyPenalty) || 0;
+    difficultyReduction += Number(socialModifiers.difficultyReduction) || 0;
+    effects.push(...(socialModifiers.effects ?? []));
+    const socialVector = String(context).split(":")[1] ?? actor?.system?.socialCombat?.attackVector;
+    if (context.startsWith("socialAttack") && socialVector === "exposeContradiction" && conditionActive(targetActor, "social.exposed", targetActor?.system?.conditions?.social?.exposed, targetIgnoredLevels)) {
+        dice += 2;
+        effects.push({source:"Exposed", description:"+2 dice on Expose Contradiction against an Exposed target."});
     }
 
     return {dice, difficultyPenalty, difficultyReduction, automaticFailure, effects};

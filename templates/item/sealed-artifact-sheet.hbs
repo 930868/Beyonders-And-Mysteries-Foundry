@@ -3,17 +3,119 @@
         <label>Item Name
             <input type="text" maxlength="100" value="{{item.name}}" data-sealed-artifact-field="name" {{#unless editable}}disabled{{/unless}}>
         </label>
+        <div class="sealed-artifact-identity-fields">
+            <label>Grade
+                <select data-sealed-artifact-field="grade" {{#unless editable}}disabled{{/unless}}>
+                    {{#each gradeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label>Effect Tier
+                <select data-sealed-artifact-field="effectTier" {{#unless editable}}disabled{{/unless}}>
+                    {{#each effectTierOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label>Slots
+                <input type="number" min="0" max="100" step="1" value="{{system.slots}}" data-sealed-artifact-field="slots" {{#unless editable}}disabled{{/unless}}>
+            </label>
+            <label class="inventory-item-check-row sealed-artifact-carried-toggle">
+                <input type="checkbox" data-sealed-artifact-field="carried" {{#if system.carried}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Carried by this character</span>
+            </label>
+        </div>
+        <p class="sealed-artifact-grade-note">Grade describes danger and containment. Effect Tier determines whether use is above the bearer’s Sequence.</p>
     </header>
 
-    {{#each modifierBlocks as |block|}}
-        <section class="inventory-item-editor-section sealed-artifact-effect-section">
-            <h2>{{block.label}}</h2>
-            <label class="inventory-item-description">Description
-                <textarea rows="4" maxlength="4000" data-sealed-artifact-field="{{block.key}}.description" {{#unless @root.editable}}disabled{{/unless}}>{{block.description}}</textarea>
-            </label>
-            {{{block.modifierEditor}}}
-        </section>
-    {{/each}}
+    <section class="inventory-item-editor-section sealed-artifact-effect-section">
+        <h2>Passive Effects</h2>
+        <label class="inventory-item-description">Description
+            <textarea rows="4" maxlength="4000" data-sealed-artifact-field="mainEffect.description" {{#unless editable}}disabled{{/unless}}>{{system.mainEffect.description}}</textarea>
+        </label>
+        {{{passiveModifierEditor}}}
+    </section>
+
+    <section class="inventory-item-editor-section sealed-artifact-flaw-section">
+        <header class="sealed-artifact-flaws-header">
+            <h2>Flaws</h2>
+            <details class="modifier-add-menu">
+                <summary aria-label="Add a Flaw" title="Add a Flaw" {{#unless editable}}aria-disabled="true"{{/unless}}>+</summary>
+                <div class="modifier-add-menu-options">
+                    {{#each flawTypeOptions as |option|}}
+                        <button type="button" data-add-sealed-artifact-flaw="{{option.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{option.label}}</button>
+                    {{/each}}
+                </div>
+            </details>
+        </header>
+        {{#if flaws.length}}
+            <div class="sealed-artifact-flaw-list">
+                {{#each flaws as |flaw|}}
+                    <details class="sealed-artifact-flaw-entry" data-view-state-key="sealed-artifact-flaw-{{flaw.storage}}-{{flaw.index}}">
+                        <summary>{{flaw.label}}</summary>
+                        <p class="sealed-artifact-flaw-rule">{{flaw.rule}}</p>
+                        <label class="inventory-item-description">Artifact-specific details
+                            <textarea rows="3" maxlength="4000" data-sealed-artifact-flaw-description data-flaw-storage="{{flaw.storage}}" data-flaw-index="{{flaw.index}}" placeholder="Pathway, habit, sign, or other table details" {{#unless @root.editable}}disabled{{/unless}}>{{flaw.description}}</textarea>
+                        </label>
+                        <button type="button" class="sealed-artifact-remove-effect" data-remove-sealed-artifact-flaw="{{flaw.index}}" data-flaw-storage="{{flaw.storage}}" {{#unless @root.editable}}disabled{{/unless}}>Remove Flaw</button>
+                    </details>
+                {{/each}}
+            </div>
+        {{else}}
+            <p class="sealed-artifact-empty">No flaws configured.</p>
+        {{/if}}
+    </section>
+
+    <section class="inventory-item-editor-section sealed-artifact-active-effects-section">
+        <header class="sealed-artifact-active-effects-header">
+            <h2>Active Effects</h2>
+            <button type="button" class="sealed-artifact-add-button" data-add-sealed-artifact-active-effect title="Add active effect" aria-label="Add active effect" {{#unless editable}}disabled{{/unless}}>+</button>
+        </header>
+        <p class="sealed-artifact-grade-note">Each Active Effect has its own roll and success description. It can be used from the carried artifact card.</p>
+        {{#if activeEffects.length}}
+            <div class="sealed-artifact-active-effect-list">
+                {{#each activeEffects as |effect|}}
+                    <details class="sealed-artifact-active-effect" data-view-state-key="sealed-artifact-active-effect-{{effect.index}}">
+                        <summary>{{#if effect.name}}{{effect.name}}{{else}}Active Effect{{/if}}</summary>
+                        <div class="sealed-artifact-active-effect-fields">
+                            <label>Name
+                                <input type="text" maxlength="100" value="{{effect.name}}" data-sealed-artifact-active-effect-index="{{effect.index}}" data-sealed-artifact-active-effect-field="name" {{#unless @root.editable}}disabled{{/unless}}>
+                            </label>
+                            <label>Base Pool
+                                <select data-sealed-artifact-active-effect-index="{{effect.index}}" data-sealed-artifact-active-effect-field="poolType" {{#unless @root.editable}}disabled{{/unless}}>
+                                    {{#each effect.poolTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                </select>
+                            </label>
+                            {{#if effect.hasAttributePool}}<label>Attribute
+                                <select data-sealed-artifact-active-effect-index="{{effect.index}}" data-sealed-artifact-active-effect-field="attribute" {{#unless @root.editable}}disabled{{/unless}}>
+                                    {{#each effect.attributeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                </select>
+                            </label>{{/if}}
+                            {{#if effect.isAbilityPool}}<label>Ability
+                                <select data-sealed-artifact-active-effect-index="{{effect.index}}" data-sealed-artifact-active-effect-field="ability" {{#unless @root.editable}}disabled{{/unless}}>
+                                    {{#each effect.abilityOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                </select>
+                            </label>{{/if}}
+                            {{#if effect.isCustomPool}}
+                                <label>Pool Name
+                                    <input type="text" maxlength="80" value="{{effect.customPoolLabel}}" data-sealed-artifact-active-effect-index="{{effect.index}}" data-sealed-artifact-active-effect-field="customPoolLabel" {{#unless @root.editable}}disabled{{/unless}}>
+                                </label>
+                                <label>Custom Dice
+                                    <input type="number" min="0" max="100" step="1" value="{{effect.customPool}}" data-sealed-artifact-active-effect-index="{{effect.index}}" data-sealed-artifact-active-effect-field="customPool" {{#unless @root.editable}}disabled{{/unless}}>
+                                </label>
+                            {{/if}}
+                            <label>Difficulty
+                                <input type="number" min="3" max="10" step="1" value="{{effect.difficulty}}" data-sealed-artifact-active-effect-index="{{effect.index}}" data-sealed-artifact-active-effect-field="difficulty" {{#unless @root.editable}}disabled{{/unless}}>
+                            </label>
+                        </div>
+                        <label class="inventory-item-description">Effect / what each success gives
+                            <textarea rows="3" maxlength="4000" data-sealed-artifact-active-effect-index="{{effect.index}}" data-sealed-artifact-active-effect-field="successEffect" {{#unless @root.editable}}disabled{{/unless}}>{{effect.successEffect}}</textarea>
+                        </label>
+                        <button type="button" class="sealed-artifact-remove-effect" data-remove-sealed-artifact-active-effect="{{effect.index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove Active Effect</button>
+                    </details>
+                {{/each}}
+            </div>
+        {{else}}
+            <p class="sealed-artifact-empty">No active effects configured.</p>
+        {{/if}}
+    </section>
 
     <section class="inventory-item-editor-section sealed-artifact-protocol-section">
         <h2>Sealing Protocol</h2>
@@ -22,7 +124,7 @@
         </label>
         <label class="inventory-item-check-row sealed-artifact-protocol-toggle">
             <input type="checkbox" data-sealed-artifact-field="sealingProtocol.intact" {{#if system.sealingProtocol.intact}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
-            <span>Protocol intact (suppresses Flaw modifiers)</span>
+            <span>Protocol intact (Flaw dormant)</span>
         </label>
     </section>
 </form>

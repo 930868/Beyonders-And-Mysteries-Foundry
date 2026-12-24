@@ -26,6 +26,7 @@ import {
     getBeyonderPowerAbilityModifiers,
     getBeyonderPowerAttributeModifiers
 } from "./beyonderPower.js";
+import {getSealedArtifactFlawLabel, getSealedArtifactFlaws} from "./sealedArtifacts.js";
 
 const fields = foundry.data.fields;
 
@@ -39,21 +40,65 @@ export function getAdvantageIcon(polarity) {
     return `systems/Beyond/assets/icons/${filename}`;
 }
 
+function makeSealedArtifactFlawModifierSystem(item, flaw) {
+    const grade = Number(item?.system?.grade ?? 3);
+    const abilityModifiers = {};
+    const attributeModifiers = {};
+    const setting = modifier => ({
+        enabled:true,
+        activeByDefault:true,
+        modifier,
+        difficultyReduction:0,
+        automaticSuccesses:0,
+        doubleDice:false,
+        description:"Sealed Artifact Flaw"
+    });
+
+    if (flaw.type === "whispers") {
+        attributeModifiers.mental_perception = setting(grade >= 2 ? -1 : -2);
+    }
+    if (flaw.type === "mark" && grade >= 2) {
+        const sceneId = String(globalThis.canvas?.scene?.id ?? globalThis.game?.scenes?.current?.id ?? "world");
+        const sceneCount = Math.max(0, Math.trunc(Number(item.parent?.getFlag?.("Beyond", "narrativeSceneCount")) || 0));
+        if (String(flaw.markedScene ?? "") === `${sceneId}:${sceneCount}`) {
+            abilityModifiers.skills_Stealth = setting(-2);
+            abilityModifiers.talents_Subterfuge = setting(-2);
+        }
+    }
+
+    return {
+        ...flaw,
+        abilityModifiers,
+        abilityModifiersConfigured:Object.values(abilityModifiers).some(entry => entry.enabled),
+        attributeModifiers,
+        attributeModifiersConfigured:Object.values(attributeModifiers).some(entry => entry.enabled)
+    };
+}
+
 /** Return the Main Effect and any unsuppressed Flaw modifier systems on artifacts. */
 export function getSealedArtifactModifierSources(items) {
     return Array.from(items ?? [])
-        .filter(item => item.type === "SealedArtifact")
+        .filter(item => item.type === "SealedArtifact" && item.system?.carried !== false)
         .flatMap(item => [
-            {key:"mainEffect", label:"Main Effect", enabled:true},
-            {key:"flaw", label:"Flaw", enabled:item.system?.sealingProtocol?.intact === false}
-        ].filter(effect => effect.enabled).map(effect => ({
-            id:`${item.id}:${effect.key}`,
-            name:`${item.name} · ${effect.label}`,
-            sourceCategory:"sealedArtifact",
-            item,
-            effectKey:effect.key,
-            system:item.system?.[effect.key] ?? {}
-        })));
+            {
+                id:`${item.id}:mainEffect`,
+                name:`${item.name} · Passive Effect`,
+                sourceCategory:"sealedArtifact",
+                item,
+                effectKey:"mainEffect",
+                system:item.system?.mainEffect ?? {}
+            },
+            ...(item.system?.sealingProtocol?.intact === false
+                ? getSealedArtifactFlaws(item.system).map((flaw, index) => ({
+                    id:`${item.id}:flaw:${index}`,
+                    name:`${item.name} · Flaw: ${getSealedArtifactFlawLabel(flaw.type)}`,
+                    sourceCategory:"sealedArtifact",
+                    item,
+                    effectKey:"flaw",
+                    system:makeSealedArtifactFlawModifierSystem(item, flaw)
+                }))
+                : [])
+        ]);
 }
 
 /** Make enabled Advantages and Disadvantages available as optional roll modifiers. */

@@ -13,6 +13,7 @@ import {InventoryItemSheet} from "./modules/item/inventoryItemSheet.js";
 import {SealedArtifactSheet} from "./modules/item/sealedArtifactSheet.js";
 import {BeyondCombat} from "./modules/actor/beyondCombat.js";
 import {BeyondTokenRuler} from "./modules/actor/movementRuler.js";
+import {initializeCombatTurnStatusHooks} from "./modules/actor/combatTurnStatus.js";
 import {initializeDamageImmunitySocket} from "./modules/actor/damageImmunities.js";
 import {initializeInventoryCombatSocket} from "./modules/actor/inventoryCombat.js";
 import {initializeLastingEffectCombatHook} from "./modules/actor/lastingEffects.js";
@@ -74,6 +75,7 @@ Hooks.once("init", () => {
     Hooks.once("ready", async () => {
         initializeDamageImmunitySocket();
         initializeInventoryCombatSocket();
+        await initializeCombatTurnStatusHooks();
         initializeLastingEffectCombatHook();
         initializeRoundEndCardHook();
         initializeIntegrityConsequences();

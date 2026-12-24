@@ -16,6 +16,21 @@ export class BaseActor extends foundry.abstract.TypeDataModel {
                 advantageousSequences: new fields.BooleanField({required:true, initial:false}),
                 averageEnemySequence: new fields.NumberField({required:true, nullable:true, integer:true, initial:null, min:0, max:9})
             }),
+            socialCombat: new fields.SchemaField({
+                strain: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:20}),
+                ground: new fields.StringField({required:true, initial:"neutral", choices:{home:"home", neutral:"neutral", intruder:"intruder"}}),
+                audience: new fields.StringField({required:true, initial:"neutral", choices:{neutral:"neutral", favorable:"favorable", hostile:"hostile", numerous:"numerous"}}),
+                initiativeAttribute: new fields.StringField({required:true, initial:"presence", choices:{presence:"presence", manipulation:"manipulation"}}),
+                initiativeAbility: new fields.StringField({required:true, initial:"skills.Etiquette", choices:{"skills.Etiquette":"skills.Etiquette", "talents.Subterfuge":"talents.Subterfuge"}}),
+                attackVector: new fields.StringField({required:true, initial:"coercion"}),
+                attackPool: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:10}),
+                maneuver: new fields.StringField({required:true, initial:""}),
+                initiativeSuccesses: new fields.NumberField({required:true, integer:true, nullable:true, initial:null, min:0}),
+                captivatedBy: new fields.StringField({required:true, initial:""}),
+                nextDefensePenalty: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:100}),
+                nextAttackTargetUuid: new fields.StringField({required:true, initial:""}),
+                nextAttackDifficultyReduction: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:3})
+            }),
             inventory: new fields.SchemaField({
                 socialSuitability: new fields.NumberField({required:true, integer:true, min:-3, max:3, initial:0}),
                 wallet: new fields.SchemaField({

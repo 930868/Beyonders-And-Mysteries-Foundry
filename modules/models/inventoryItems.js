@@ -3,6 +3,12 @@ import {
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
 } from "./beyonderPower.js";
 import {AdvantageData} from "./advantage.js";
+import {
+    SEALED_ARTIFACT_EFFECT_TIER_OPTIONS,
+    SEALED_ARTIFACT_ACTIVE_POOL_TYPES,
+    SEALED_ARTIFACT_FLAW_OPTIONS,
+    SEALED_ARTIFACT_GRADE_OPTIONS
+} from "./sealedArtifacts.js";
 
 const fields = foundry.data.fields;
 
@@ -126,17 +132,45 @@ export class SealedArtifactData extends foundry.abstract.TypeDataModel {
             for (const key of ["polarity", "points", "description", "applicableDuringRoll"]) delete schema[key];
             return schema;
         };
+        const attributeChoices = Object.fromEntries(BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => [option.value, option.label]));
+        const abilityChoices = Object.fromEntries([
+            ["none", "None"],
+            ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.value, option.label])
+        ]);
+        const flawSchema = () => new fields.SchemaField({
+            type:new fields.StringField({required:true, choices:Object.fromEntries(SEALED_ARTIFACT_FLAW_OPTIONS.map(option => [option.value, option.label])), initial:"hunger"}),
+            description:new fields.StringField({required:true, blank:true, initial:""}),
+            markedScene:new fields.StringField({required:true, blank:true, initial:""})
+        });
+        const activeEffectSchema = new fields.SchemaField({
+            name:new fields.StringField({required:true, blank:true, initial:""}),
+            poolType:new fields.StringField({required:true, choices:SEALED_ARTIFACT_ACTIVE_POOL_TYPES, initial:"ability"}),
+            attribute:new fields.StringField({required:true, choices:attributeChoices, initial:"strength"}),
+            ability:new fields.StringField({required:true, choices:abilityChoices, initial:"talents.Initiative"}),
+            customPool:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:1}),
+            customPoolLabel:new fields.StringField({required:true, blank:true, initial:"Custom Pool", maxLength:80}),
+            difficulty:new fields.NumberField({required:true, integer:true, min:3, max:10, initial:6}),
+            successEffect:new fields.StringField({required:true, blank:true, initial:""})
+        });
         return {
             // Kept for older artifacts created before the structured fields were added.
             description:new fields.StringField({required:true, blank:true, initial:""}),
+            carried:new fields.BooleanField({required:true, initial:true}),
+            slots:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0}),
+            grade:new fields.NumberField({required:true, integer:true, choices:Object.fromEntries(SEALED_ARTIFACT_GRADE_OPTIONS.map(option => [option.value, option.label])), initial:3}),
+            effectTier:new fields.StringField({required:true, choices:Object.fromEntries(SEALED_ARTIFACT_EFFECT_TIER_OPTIONS.map(option => [option.value, option.label])), initial:"9-7"}),
+            contaminationFailures:new fields.NumberField({required:true, integer:true, min:0, max:3, initial:0}),
             mainEffect:new fields.SchemaField({
                 description:new fields.StringField({required:true, blank:true, initial:""}),
                 ...createModifierSchema()
             }),
             flaw:new fields.SchemaField({
+                type:new fields.StringField({required:true, blank:true, choices:Object.fromEntries([["", "No flaw selected"], ...SEALED_ARTIFACT_FLAW_OPTIONS.map(option => [option.value, option.label])]), initial:""}),
                 description:new fields.StringField({required:true, blank:true, initial:""}),
-                ...createModifierSchema()
+                markedScene:new fields.StringField({required:true, blank:true, initial:""}),
             }),
+            flaws:new fields.ArrayField(flawSchema(), {initial:() => []}),
+            activeEffects:new fields.ArrayField(activeEffectSchema, {initial:() => []}),
             sealingProtocol:new fields.SchemaField({
                 description:new fields.StringField({required:true, blank:true, initial:""}),
                 intact:new fields.BooleanField({required:true, initial:true})

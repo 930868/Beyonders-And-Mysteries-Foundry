@@ -6,6 +6,7 @@ import {
 } from "../models/beyonderPower.js";
 import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
 import {getConditionActionBlockReason, getIntegrityPenalty, isConditionIgnored} from "./progressionRules.js";
+import {resetCombatTurnStatusForCombat} from "./combatTurnStatus.js";
 
 const SUPPORTED_ACTOR_TYPES = new Set(["Beyonder", "Antagonist"]);
 const INITIATIVE_ABILITY_KEY = "talents.Initiative";
@@ -115,6 +116,32 @@ async function rollBeyonderInitiative(combat, combatant) {
 }
 
 export class BeyondCombat extends foundry.documents.Combat {
+    _sortCombatants(a, b) {
+        const aInitiative = Number(a.initiative);
+        const bInitiative = Number(b.initiative);
+        const aHasInitiative = a.initiative !== null && a.initiative !== undefined && Number.isFinite(aInitiative);
+        const bHasInitiative = b.initiative !== null && b.initiative !== undefined && Number.isFinite(bInitiative);
+        if (aHasInitiative !== bHasInitiative) return aHasInitiative ? -1 : 1;
+        if (!aHasInitiative) return super._sortCombatants(a, b);
+        if (aHasInitiative && aInitiative !== bInitiative) return bInitiative - aInitiative;
+
+        const aDexterity = Number(a.actor?.system?.attributes?.physical?.dexterity?.value) || 0;
+        const bDexterity = Number(b.actor?.system?.attributes?.physical?.dexterity?.value) || 0;
+        if (aDexterity !== bDexterity) return bDexterity - aDexterity;
+
+        const aCoinFlip = Number(a.getFlag("Beyond", "initiativeTieBreak"));
+        const bCoinFlip = Number(b.getFlag("Beyond", "initiativeTieBreak"));
+        if (Number.isFinite(aCoinFlip) && Number.isFinite(bCoinFlip) && aCoinFlip !== bCoinFlip) {
+            return bCoinFlip - aCoinFlip;
+        }
+        return super._sortCombatants(a, b);
+    }
+
+    async _onStartRound(context) {
+        await super._onStartRound(context);
+        await resetCombatTurnStatusForCombat(this);
+    }
+
     async rollInitiative(ids, options = {}) {
         const combatantIds = Array.isArray(ids) ? ids : [ids];
         const beyonderIds = [];

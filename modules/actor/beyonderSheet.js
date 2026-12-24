@@ -42,6 +42,15 @@ import {
     MYTHICAL_FORM_RECOVERY_FLAG
 } from "./mythicalCreatureForm.js";
 import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../models/advantage.js";
+import {
+    getSealedArtifactFlawLabel,
+    getSealedArtifactFlawRule,
+    getSealedArtifactGradeLabel,
+    getSealedArtifactTierLabel,
+    getSealedArtifactUseRules,
+    getSealedArtifactFlaws,
+    SEALED_ARTIFACT_ACTIVE_POOL_TYPES
+} from "../models/sealedArtifacts.js";
 import {getDigestionTarget} from "./rollModifiers.js";
 import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./integrityRecovery.js";
 import {applyDamage, withIntegrityUpdateLock} from "./damageApplication.js";
@@ -56,7 +65,10 @@ import {
 } from "./integrityConsequences.js";
 import {resolveIncomingDamage} from "./damageImmunities.js";
 import {postEffectDurationSceneReminder} from "./roundEndCards.js";
+import {getCombatTurnStatus, updateCombatTurnStatus} from "./combatTurnStatus.js";
 import {reloadWeapon, runWeaponAttack} from "./inventoryCombat.js";
+import {SOCIAL_ATTACK_VECTORS, SOCIAL_CONDITION_OPTIONS, SOCIAL_MANEUVER_OPTIONS, rollSocialInitiative, runSocialAttack} from "./socialCombat.js";
+import {getComposureTrack} from "./socialCombatRules.js";
 import {INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
 import {
     castEffectMaker,
@@ -534,6 +546,20 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
+    async _onCombatTurnStatusToggle(event) {
+        if (!this.isEditable) return;
+        const checkbox = event.currentTarget;
+        const statusKey = checkbox.dataset.combatStatusToggle;
+        if (statusKey !== "mainActionUsed" && statusKey !== "reactionUsed") return;
+        this._saveScrollPosition();
+        try {
+            await updateCombatTurnStatus(this.actor, {[statusKey]:checkbox.checked});
+        } catch (error) {
+            console.error("Beyond | Could not update combat turn status", error);
+            ui.notifications.error("Could not update the combat action tracker.");
+        }
+    }
+
 
     /* ============================================
        1. PREPARE SHEET CONTEXT
@@ -546,6 +572,58 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         context.system = this.actor.system;
         context.editable = this.isEditable;
         context.isGM = game.user.isGM;
+        const combatStatus = getCombatTurnStatus(this.actor);
+        const displayMeters = amount => Number.isInteger(amount) ? String(amount) : Number(amount).toFixed(1).replace(/\.0$/, "");
+        context.combatTurnStatus = {
+            ...combatStatus,
+            initiativeLabel:combatStatus.initiative === null || combatStatus.initiative === undefined ? "—" : combatStatus.initiative,
+            movementLabel:displayMeters(combatStatus.movementMeters),
+            maxMovementLabel:displayMeters(combatStatus.maxMovementMeters)
+        };
+        const socialState = context.system.socialCombat ?? {};
+        const composure = getComposureTrack(this.actor);
+        const socialConditions = context.system.conditions?.social ?? {};
+        const currentVector = SOCIAL_ATTACK_VECTORS.find(entry => entry.key === socialState.attackVector) ?? SOCIAL_ATTACK_VECTORS[0];
+        const selectedManeuver = SOCIAL_MANEUVER_OPTIONS.find(entry => entry.key === socialState.maneuver) ?? null;
+        const standardDefenseMarker = ". Standard defense:";
+        const standardDefenseIndex = currentVector.description.indexOf(standardDefenseMarker);
+        const attackVectorDescription = standardDefenseIndex >= 0
+            ? currentVector.description.slice(0, standardDefenseIndex + 1)
+            : currentVector.description;
+        const attackVectorStandardDefense = standardDefenseIndex >= 0
+            ? currentVector.description.slice(standardDefenseIndex + standardDefenseMarker.length).trim()
+            : "";
+        const socialDeterminationTemp = Math.max(0, Math.trunc(Number(context.system.determination?.determination?.temp) || 0));
+        context.socialCombatPage = {
+            composure:{
+                ...composure,
+                boxes:Array.from({length:composure.maximum}, (_, index) => ({value:index + 1, marked:index < composure.strain})),
+                canRecover:context.editable && composure.strain > 0 && socialDeterminationTemp > 0
+            },
+            groundOptions:[
+                {value:"home", label:"Home ground · Difficulty 4"},
+                {value:"neutral", label:"Neutral ground · Difficulty 6"},
+                {value:"intruder", label:"Intruder · Difficulty 8"}
+            ].map(option => ({...option, selected:(socialState.ground ?? "neutral") === option.value})),
+            audienceOptions:[
+                {value:"neutral", label:"Neutral"},
+                {value:"favorable", label:"Favorable (+1 die to social attacks and defenses)"},
+                {value:"hostile", label:"Hostile (−1 die to social attacks and defenses)"},
+                {value:"numerous", label:"Neutral, numerous (+2 dice for Protocol; +1 difficulty to open Coercion)"}
+            ].map(option => ({...option, selected:(socialState.audience ?? "neutral") === option.value})),
+            initiativeSuccesses:socialState.initiativeSuccesses,
+            hasInitiativeRoll:socialState.initiativeSuccesses !== null && socialState.initiativeSuccesses !== undefined,
+            nextDefensePenalty:Math.max(0, Math.trunc(Number(socialState.nextDefensePenalty) || 0)),
+            nextAttackDifficultyReduction:Math.max(0, Math.trunc(Number(socialState.nextAttackDifficultyReduction) || 0)),
+            hasNextAttackBonus:Boolean(socialState.nextAttackTargetUuid && Number(socialState.nextAttackDifficultyReduction) > 0),
+            attackVectorOptions:SOCIAL_ATTACK_VECTORS.map(entry => ({...entry, selected:entry.key === currentVector.key})),
+            attackVectorDescription,
+            attackVectorStandardDefense,
+            maneuverOptions:SOCIAL_MANEUVER_OPTIONS.map(entry => ({...entry, selected:entry.key === socialState.maneuver})),
+            canUseManeuver:context.editable && Boolean(selectedManeuver),
+            selectedManeuverDescription:selectedManeuver?.description ?? "Select a maneuver to read its rules.",
+            conditions:SOCIAL_CONDITION_OPTIONS.map(entry => ({...entry, checked:socialConditions[entry.key] === true}))
+        };
         const averageEnemySequence = context.system.combatRules?.averageEnemySequence;
         context.hasAverageEnemySequence = Number.isInteger(Number(averageEnemySequence)) &&
             averageEnemySequence !== null && averageEnemySequence !== undefined;
@@ -1467,7 +1545,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             Math.max(0, Math.trunc(Number(context.system.attributes?.physical?.stamina?.value) || 0));
         const containerCapacity = carriedItems.reduce((total, item) => total + (item.isContainer ? item.containerCapacity : 0), 0);
         const loadCapacity = baseLoadCapacity + containerCapacity;
-        const usedSlots = carriedItems.reduce((total, item) => total + (item.isContainer ? 0 : item.slots), 0);
+        const carriedArtifactItems = Array.from(this.actor.items ?? []).filter(item => item.type === "SealedArtifact" && item.system?.carried !== false);
+        const carriedArtifactSlots = carriedArtifactItems.reduce((total, item) => total + Math.max(0, Math.trunc(Number(item.system?.slots) || 0)), 0);
+        const usedSlots = carriedItems.reduce((total, item) => total + (item.isContainer ? 0 : item.slots), 0) + carriedArtifactSlots;
         const loadOverage = getInventoryLoadOverage(this.actor);
         const wornArmorCount = inventoryItems.filter(item => item.isArmorType && item.carried && item.equipped).length;
         const wornShieldCount = inventoryItems.filter(item => item.isShield && item.carried && item.equipped).length;
@@ -1478,6 +1558,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             capacity:loadCapacity,
             baseCapacity:baseLoadCapacity,
             containerCapacity,
+            carriedArtifactSlots,
             usedSlots,
             remainingSlots:loadCapacity - usedSlots,
             overloaded:loadOverage > 0,
@@ -1491,7 +1572,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             wornShieldCount,
             hasWornArmor:wornArmorCount > 0,
             socialSuitability:Math.max(-3, Math.min(3, Math.trunc(Number(context.system.inventory?.socialSuitability) || 0))),
-            hasItems:inventoryItems.length > 0
+            hasItems:inventoryItems.length > 0 || carriedArtifactItems.length > 0
         };
         context.sealedArtifacts = Array.from(this.actor.items ?? [])
             .filter(item => item.type === "SealedArtifact")
@@ -1499,12 +1580,52 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             .map(item => ({
                 id:item.id,
                 name:String(item.name ?? "Sealed Artifact"),
+                carried:item.system?.carried !== false,
+                slots:Math.max(0, Math.trunc(Number(item.system?.slots) || 0)),
+                grade:Number(item.system?.grade ?? 3),
+                gradeLabel:getSealedArtifactGradeLabel(item.system?.grade),
+                effectTier:String(item.system?.effectTier ?? "9-7"),
+                effectTierLabel:getSealedArtifactTierLabel(item.system?.effectTier),
                 description:String(item.system?.description ?? "").trim(),
                 mainEffectDescription:String(item.system?.mainEffect?.description ?? "").trim(),
-                flawDescription:String(item.system?.flaw?.description ?? "").trim(),
+                flaws:getSealedArtifactFlaws(item.system).map(flaw => ({
+                    storage:flaw.storage,
+                    index:flaw.index,
+                    label:getSealedArtifactFlawLabel(flaw.type),
+                    rule:getSealedArtifactFlawRule(flaw.type, item.system?.grade),
+                    description:String(flaw.description ?? "").trim()
+                })),
                 sealingProtocolDescription:String(item.system?.sealingProtocol?.description ?? "").trim(),
-                protocolIntact:item.system?.sealingProtocol?.intact !== false
+                protocolIntact:item.system?.sealingProtocol?.intact !== false,
+                contaminationFailures:Math.max(0, Math.min(3, Math.trunc(Number(item.system?.contaminationFailures) || 0))),
+                contaminationFailureDots:Array.from({length:3}, (_, index) => ({
+                    value:index + 1,
+                    active:Math.max(0, Math.min(3, Math.trunc(Number(item.system?.contaminationFailures) || 0))) >= index + 1
+                })),
+                activeEffects:Array.from(item.system?.activeEffects ?? []).map((effect, index) => {
+                    const ability = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === effect.ability);
+                    const attribute = ABILITY_ATTRIBUTE_OPTIONS.find(option => option.key === effect.attribute);
+                    const poolType = SEALED_ARTIFACT_ACTIVE_POOL_TYPES[effect.poolType] ? effect.poolType : "ability";
+                    const poolSummary = poolType === "ability" && effect.ability !== "none"
+                        ? `${ability?.label ?? effect.ability} + ${attribute?.label ?? effect.attribute}`
+                        : poolType === "attribute" || (poolType === "ability" && effect.ability === "none")
+                            ? attribute?.label ?? effect.attribute
+                            : poolType === "determination" ? "Effective Determination"
+                                : poolType === "sequence" ? "Sequence Points"
+                                    : `${String(effect.customPoolLabel || "Custom Pool")} · ${Math.max(0, Math.min(100, Math.trunc(Number(effect.customPool ?? 1) || 0)))} dice`;
+                    return {
+                        artifactId:item.id,
+                        index,
+                        name:String(effect.name || poolSummary),
+                        poolType,
+                        poolSummary,
+                        difficulty:Math.max(3, Math.min(10, Math.trunc(Number(effect.difficulty) || 6))),
+                        successEffect:String(effect.successEffect ?? "")
+                    };
+                })
             }));
+        context.sealedArtifactsCarried = context.sealedArtifacts.filter(artifact => artifact.carried);
+        context.sealedArtifactsStored = context.sealedArtifacts.filter(artifact => !artifact.carried);
 
         const savedCraftingSetup = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {};
         const savedCraftingTask = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
@@ -1753,6 +1874,304 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             console.error("Beyond | Could not change inventory carry state", error);
             ui.notifications.error("Could not move this item between Carried and Stored.");
         }
+    }
+
+    async _onToggleSealedArtifactCarried(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const item = this.actor.items.get(event.currentTarget.dataset.toggleSealedArtifactCarried);
+        if (item?.type !== "SealedArtifact") return;
+        this._saveScrollPosition();
+        try {
+            await item.update({"system.carried":item.system.carried === false});
+        } catch (error) {
+            console.error("Beyond | Could not change Sealed Artifact carry state", error);
+            ui.notifications.error("Could not move this Sealed Artifact between Carried and Not Carried.");
+        }
+    }
+
+    async _onToggleSealedArtifactProtocol(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const item = this.actor.items.get(event.currentTarget.dataset.toggleSealedArtifactProtocol);
+        if (item?.type !== "SealedArtifact") return;
+        this._saveScrollPosition();
+        try {
+            await item.update({"system.sealingProtocol.intact":item.system.sealingProtocol?.intact === false});
+        } catch (error) {
+            console.error("Beyond | Could not change Sealed Artifact protocol state", error);
+            ui.notifications.error("Could not change the Sealing Protocol state.");
+        }
+    }
+
+    async _onArtifactContaminationDot(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const item = this.actor.items.get(event.currentTarget.dataset.artifactContaminationDot);
+        if (item?.type !== "SealedArtifact") return;
+        const dot = Number(event.currentTarget.dataset.dotValue);
+        if (!Number.isInteger(dot) || dot < 1 || dot > 3) return;
+        const current = Math.max(0, Math.min(3, Math.trunc(Number(item.system.contaminationFailures) || 0)));
+        const next = dot <= current ? dot - 1 : dot;
+        this._saveScrollPosition();
+        try {
+            await item.update({"system.contaminationFailures":next});
+        } catch (error) {
+            console.error("Beyond | Could not update Sealed Artifact contamination track", error);
+            ui.notifications.error("Could not update this artifact's contamination failures.");
+        }
+    }
+
+    async _onUseSealedArtifactEffect(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const button = event.currentTarget;
+        const artifact = this.actor.items.get(button.dataset.useSealedArtifactEffect);
+        const effectIndex = Number(button.dataset.sealedArtifactEffectIndex);
+        if (artifact?.type !== "SealedArtifact" || !Number.isInteger(effectIndex)) return;
+        if (artifact.system.carried === false) {
+            ui.notifications.warn("This Sealed Artifact is not carried.");
+            return;
+        }
+        const effect = artifact.system.activeEffects?.[effectIndex];
+        if (!effect) return;
+        const actionBlock = getConditionActionBlockReason(this.actor, "beyonderEffect");
+        if (actionBlock) {
+            ui.notifications.warn(actionBlock);
+            return;
+        }
+
+        const sequence = Number(this.actor.system.pathway?.sequence?.number);
+        const useRules = getSealedArtifactUseRules(artifact.system.effectTier, sequence);
+        if (!useRules.valid) {
+            ui.notifications.warn("Assign a valid Pathway Sequence before using this Sealed Artifact.");
+            return;
+        }
+        const activeFlaws = artifact.system.sealingProtocol?.intact === false
+            ? getSealedArtifactFlaws(artifact.system)
+            : [];
+        const spiritualityHungerCost = Number(artifact.system.grade) >= 2
+            ? activeFlaws.filter(flaw => flaw.type === "hunger").length
+            : 0;
+        const lethalHungerDamage = Number(artifact.system.grade) < 2
+            ? activeFlaws.filter(flaw => flaw.type === "hunger").length
+            : 0;
+        if (spiritualityHungerCost > 0 && getUsableSpirituality(this.actor) < spiritualityHungerCost) {
+            ui.notifications.warn(`${artifact.name}'s Hunger Flaw costs ${spiritualityHungerCost} Spirituality per use; this character does not have enough available.`);
+            return;
+        }
+
+        if (!useRules.safe) {
+            if (!this.isEditable) {
+                ui.notifications.warn("You need permission to resolve this artifact's Determination roll.");
+                return;
+            }
+            this._saveScrollPosition();
+            const contaminationResult = await rollD10Pool({
+                basePool:getEffectiveDeterminationMax(this.actor),
+                sheetBonus:0,
+                situational:0,
+                difficulty:useRules.difficulty,
+                baseLabel:"Effective Determination",
+                bonusLabel:"Determination Modifier",
+                label:`Artifact Contamination: ${artifact.name}`,
+                actor:this.actor,
+                maxPool:10,
+                minDifficulty:3,
+                maxDifficulty:10,
+                allowDifficultyEdit:false,
+                hideDifficultyControl:true,
+                allowWhenActionBlocked:true,
+                isDeterminationRoll:true,
+                dialogClasses:["beyond-progression-dialog"],
+                successDescription:"At least one success avoids the listed contamination loss. The artifact can still be used."
+            });
+            if (!contaminationResult) return;
+            if (contaminationResult.successes < 1) {
+                await this._applySealedArtifactContaminationFailure(artifact);
+            }
+        }
+
+        if (Number(artifact.system.grade) >= 2) {
+            const markUpdates = {};
+            for (const flaw of activeFlaws.filter(entry => entry.type === "mark")) {
+                const path = flaw.storage === "legacy"
+                    ? "system.flaw.markedScene"
+                    : `system.flaws.${flaw.index}.markedScene`;
+                markUpdates[path] = getNarrativeSceneKey(this.actor);
+            }
+            if (Object.keys(markUpdates).length) await artifact.update(markUpdates);
+        }
+
+        if (spiritualityHungerCost > 0) {
+            const current = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.value) || 0));
+            await this.actor.update({"system.pathway.spirituality.value":current - spiritualityHungerCost});
+            await recordMythicalFormSpiritualitySpend(this.actor, spiritualityHungerCost);
+        }
+        if (lethalHungerDamage > 0) {
+            const damageResult = await applyDamage(this.actor, lethalHungerDamage, "lethal", `${artifact.name}: Hunger Flaw`);
+            if (damageResult) ui.notifications.warn(damageResult);
+        }
+
+        await this._rollSealedArtifactActiveEffect(artifact, effect);
+    }
+
+    async _applySealedArtifactContaminationFailure(artifact) {
+        const tier = String(artifact.system.effectTier ?? "9-7");
+        const determination = this.actor.system.determination?.determination ?? {};
+        const currentTemporary = Math.max(0, Math.trunc(Number(determination.temp) || 0));
+        const update = {};
+        let consequence = "";
+        if (tier === "6-5") {
+            update["system.determination.determination.temp"] = Math.max(0, currentTemporary - 2);
+            consequence = "Lose 2 temporary Determination and add a Derangement chosen with the Narrator.";
+        } else if (tier === "4-2") {
+            update["system.determination.determination.temp"] = 0;
+            consequence = "Temporary Determination falls to 0; the Narrator declares a physical mutation.";
+        } else if (tier === "1-0") {
+            update["system.determination.control.value"] = 4;
+            consequence = "Immediate Absolute Loss of Control (rung 4). Resolve the character’s fate with the Narrator.";
+        } else {
+            return;
+        }
+        await this.actor.update(update);
+        await ChatMessage.create({
+            speaker:ChatMessage.getSpeaker({actor:this.actor}),
+            content:`<div class="beyond-roll-card sealed-artifact-contamination-card"><div class="beyond-roll-header"><h2>${foundry.utils.escapeHTML(artifact.name)} · Contamination Failure</h2></div><p>${foundry.utils.escapeHTML(consequence)}</p><p>Update one of the three contamination failure dots manually on the artifact card if appropriate.</p></div>`
+        });
+    }
+
+    async _rollSealedArtifactActiveEffect(artifact, effect) {
+        const poolType = SEALED_ARTIFACT_ACTIVE_POOL_TYPES[effect.poolType] ? effect.poolType : "ability";
+        const [abilityCategory, abilityName] = String(effect.ability ?? "").split(".");
+        const abilityOption = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === effect.ability);
+        const attributeOption = ABILITY_ATTRIBUTE_OPTIONS.find(option => option.key === effect.attribute);
+        const hasAbilityBase = poolType === "ability" && effect.ability !== "none";
+        const hasAttributeBase = poolType === "attribute" || (poolType === "ability" && !hasAbilityBase);
+        const abilityRecord = hasAbilityBase ? this.actor.system.abilities?.[abilityCategory]?.[abilityName] : null;
+        const attributeRecord = attributeOption && (hasAbilityBase || hasAttributeBase)
+            ? this.actor.system.attributes?.[attributeOption.category]?.[attributeOption.key]
+            : null;
+        if (hasAbilityBase && (!abilityOption || !attributeOption || !abilityRecord || !attributeRecord)) {
+            ui.notifications.error("This Active Effect has an invalid Attribute or Ability selection.");
+            return;
+        }
+        if (hasAttributeBase && (!attributeOption || !attributeRecord)) {
+            ui.notifications.error("This Active Effect has an invalid Attribute selection.");
+            return;
+        }
+
+        let basePool = 0;
+        let baseLabel = "Base Pool";
+        let bonusLabel = "Sheet Bonus";
+        let sheetBonus = 0;
+        let attributeSelector = null;
+        let attributeKey = null;
+        let sequenceRoll = false;
+        const abilityValue = hasAbilityBase ? Math.max(0, Math.trunc(Number(abilityRecord.value) || 0)) : null;
+        const untrained = hasAbilityBase && abilityValue === 0;
+        const attributeValue = attributeRecord ? Math.max(0, Math.trunc(Number(attributeRecord.value) || 0)) : 0;
+
+        if (hasAbilityBase) {
+            basePool = abilityValue;
+            baseLabel = "Ability Rating";
+            bonusLabel = "Ability Bonus";
+            const conditionPenalty = attributeOption.category === "physical" ? getIntegrityPenalty(this.actor) : 0;
+            const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
+            sheetBonus = (Number(abilityRecord.bonus) || 0) + conditionPenalty + untrainedPenalty;
+            attributeSelector = {selected:attributeOption.key, options:[{
+                value:attributeOption.key,
+                label:attributeOption.label,
+                attributeValue,
+                sheetBonus
+            }]};
+        } else if (hasAttributeBase) {
+            basePool = attributeValue;
+            baseLabel = `Attribute: ${attributeOption.label}`;
+            bonusLabel = "Attribute Bonus";
+            attributeKey = attributeOption.key;
+            sheetBonus = (Number(attributeRecord.bonus) || 0) + (attributeOption.category === "physical" ? getIntegrityPenalty(this.actor) : 0);
+        } else if (poolType === "determination") {
+            basePool = getEffectiveDeterminationMax(this.actor);
+            baseLabel = "Effective Determination";
+        } else if (poolType === "custom") {
+            basePool = Math.max(0, Math.min(100, Math.trunc(Number(effect.customPool ?? 1) || 0)));
+            baseLabel = String(effect.customPoolLabel || "Custom Pool").trim() || "Custom Pool";
+        } else {
+            const currentSequence = Number(this.actor.system.pathway?.sequence?.number);
+            if (!Number.isInteger(currentSequence) || currentSequence < 0 || currentSequence > 9) {
+                ui.notifications.warn("A Sequence roll needs a character with a valid Sequence.");
+                return;
+            }
+            basePool = 10 - currentSequence;
+            baseLabel = "Sequence Points";
+            sequenceRoll = true;
+        }
+
+        const currentSequence = this.actor.system.pathway?.sequence?.number;
+        const relevantPowers = hasAbilityBase || hasAttributeBase
+            ? this.actor.items
+                .filter(item => item.type === "BeyonderPower")
+                .map(item => {
+                    const abilitySetting = hasAbilityBase
+                        ? getBeyonderPowerAbilityModifiers(item.system, currentSequence).find(entry => entry.key === effect.ability)
+                        : null;
+                    return {
+                        id:item.id,
+                        name:item.name,
+                        sourceCategory:"power",
+                        abilityModifier:abilitySetting?.modifier ?? 0,
+                        abilityDifficultyReduction:abilitySetting?.difficultyReduction ?? 0,
+                        abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
+                        abilityActiveByDefault:abilitySetting?.activeByDefault === true,
+                        abilityDescription:abilitySetting?.description ?? "",
+                        attributeModifiers:getBeyonderPowerAttributeModifiers(item.system, currentSequence)
+                    };
+                })
+                .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
+                    item.attributeModifiers.some(entry => entry.modifier !== 0 || entry.difficultyReduction > 0 || entry.automaticSuccesses > 0 || entry.doubleDice))
+            : [];
+        if (hasAbilityBase || hasAttributeBase) {
+            relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
+                ...(hasAbilityBase ? {abilityKey:effect.ability} : {}),
+                attributeKey:attributeOption.key
+            }));
+        }
+
+        this._saveScrollPosition();
+        const activeFlaws = artifact.system.sealingProtocol?.intact === false
+            ? getSealedArtifactFlaws(artifact.system)
+            : [];
+        const flawNote = activeFlaws.map(flaw =>
+            `Flaw (${getSealedArtifactFlawLabel(flaw.type)}): ${getSealedArtifactFlawRule(flaw.type, artifact.system.grade)}`
+        ).join("\n");
+        return rollD10Pool({
+            basePool,
+            abilityValue,
+            sheetBonus,
+            situational:0,
+            difficulty:Math.max(3, Math.min(10, Math.trunc(Number(effect.difficulty) || 6))),
+            label:`${artifact.name}: ${String(effect.name || "Active Effect")}`,
+            actor:this.actor,
+            maxPool:100,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:true,
+            baseLabel,
+            bonusLabel,
+            attributeSelector,
+            attributeKey,
+            untrained,
+            relevantPowers,
+            isSequenceRoll:sequenceRoll,
+            isDeterminationRoll:poolType === "determination",
+            abilityKey:hasAbilityBase ? effect.ability : null,
+            successDescription:String(effect.successEffect ?? "").trim(),
+            powerDescription:[String(effect.successEffect ?? "").trim(), flawNote].filter(Boolean).join("\n\n")
+        });
     }
 
     async _onRemoveInventoryItem(event) {
@@ -2517,7 +2936,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
     }
 
-    async _onStabilityRoll() {
+    async _onStabilityRoll({triggerName = null, allowRepeat = false} = {}) {
         if (!this.isEditable) return;
 
         const history = Array.from(this.actor.system.determination?.stability?.history ?? []);
@@ -2540,12 +2959,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             });
         }
         const triggers = [...triggerMap.values()];
-        const triggerChoices = triggers.filter(trigger => !history.some(entry =>
+        const forcedTrigger = String(triggerName ?? "").trim();
+        const triggerChoices = forcedTrigger
+            ? [triggerMap.get(forcedTrigger.toLocaleLowerCase())].filter(Boolean)
+            : triggers.filter(trigger => !history.some(entry =>
                 String(entry.trigger ?? "").trim().toLocaleLowerCase() === trigger.name.toLocaleLowerCase() &&
                 String(entry.sceneId ?? "") === sceneId
             ));
         const triggerOptions = triggerChoices.map((trigger, index) =>
-            `<option value="${index}">${foundry.utils.escapeHTML(trigger.name)} (Difficulty ${trigger.baseDifficulty}; ${trigger.exposures} exposure${trigger.exposures === 1 ? "" : "s"})</option>`
+            `<option value="${index}" ${index === 0 ? "selected" : ""}>${foundry.utils.escapeHTML(trigger.name)} (Difficulty ${trigger.baseDifficulty}; ${trigger.exposures} exposure${trigger.exposures === 1 ? "" : "s"})</option>`
         ).join("");
         const stabilityPenalty = getStabilityValue(this.actor) === 1 ? 1 : 0;
         const residuePenalty = this.actor.system.determination?.transgressions?.residuePending === true ? 1 : 0;
@@ -2583,7 +3005,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 exposure,
                 habituation,
                 effects,
-                usedThisScene:history.some(entry =>
+                usedThisScene:!allowRepeat && history.some(entry =>
                     String(entry.trigger ?? "").trim().toLocaleLowerCase() === triggerKey &&
                     String(entry.sceneId ?? "") === sceneId
                 ),
@@ -2598,10 +3020,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     Trigger category
                     <select name="stabilityTriggerChoice">
                         ${triggerOptions}
-                        <option value="new" ${triggerChoices.length ? "" : "selected"}>New trigger category</option>
+                        ${forcedTrigger ? "" : `<option value="new" ${triggerChoices.length ? "" : "selected"}>New trigger category</option>`}
                     </select>
                 </label>
-                <div class="stability-roll-new-trigger">
+                ${forcedTrigger ? "" : `<div class="stability-roll-new-trigger">
                     <label>
                         New trigger category
                         <input type="text" name="stabilityNewTrigger" maxlength="120" placeholder="Describe the trigger category">
@@ -2610,7 +3032,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         Trigger difficulty
                         <input type="number" name="stabilityNewDifficulty" min="3" max="10" step="1" value="6">
                     </label>
-                </div>
+                </div>`}
                 <div class="stability-roll-preview">
                     <span>Exposure</span><strong data-stability-exposure>1</strong>
                     <span>Roll difficulty</span><strong data-stability-difficulty>6</strong>
@@ -2811,6 +3233,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             console.error("Beyond | Could not save Stability roll history", error);
             ui.notifications.error("Could not save Stability roll history.");
         }
+        return result;
     }
 
     async _onDeterminationRoll(event) {
@@ -5039,7 +5462,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 ui.notifications.info("Maddened ended with the scene.");
                 return;
             }
-            ui.notifications.info("Scene actions will be added later.");
             return;
         }
         if (!this.isEditable) return;
@@ -5334,6 +5756,18 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelectorAll("[data-toggle-inventory-carried]").forEach(button => {
             button.addEventListener("click", event => void this._onToggleInventoryCarried(event));
         });
+        this.element.querySelectorAll("[data-toggle-sealed-artifact-carried]").forEach(button => {
+            button.addEventListener("click", event => void this._onToggleSealedArtifactCarried(event));
+        });
+        this.element.querySelectorAll("[data-toggle-sealed-artifact-protocol]").forEach(button => {
+            button.addEventListener("click", event => void this._onToggleSealedArtifactProtocol(event));
+        });
+        this.element.querySelectorAll("[data-artifact-contamination-dot]").forEach(button => {
+            button.addEventListener("click", event => void this._onArtifactContaminationDot(event));
+        });
+        this.element.querySelectorAll("[data-use-sealed-artifact-effect]").forEach(button => {
+            button.addEventListener("click", event => void this._onUseSealedArtifactEffect(event));
+        });
         this.element.querySelectorAll("[data-remove-inventory-item]").forEach(button => {
             button.addEventListener("click", event => void this._onRemoveInventoryItem(event));
         });
@@ -5404,6 +5838,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
         this.element.querySelector("[data-advantageous-sequences-average]")?.addEventListener("change", event => {
             void this._onAdvantageousSequenceSettingChange(event);
+        });
+        this.element.querySelectorAll("[data-combat-status-toggle]").forEach(checkbox => {
+            checkbox.addEventListener("change", event => void this._onCombatTurnStatusToggle(event));
         });
 
         this.element.querySelector("[data-mythical-form-toggle]")?.addEventListener("click", event => {
@@ -5520,6 +5957,85 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         this.element.querySelector("[data-sequence-roll]")?.addEventListener("click", event => {
             void this._onSequenceRoll(event);
+        });
+
+        this.element.querySelectorAll("[data-social-field]").forEach(field => {
+            field.addEventListener("change", async event => {
+                if (!this.isEditable) return;
+                const input = event.currentTarget;
+                const key = String(input.dataset.socialField ?? "");
+                if (!key) return;
+                const value = input.type === "number" ? Math.trunc(Number(input.value) || 0) : String(input.value ?? "");
+                const update = {[`system.socialCombat.${key}`]:value};
+                if (key === "maneuver" && value) {
+                    const selectedManeuver = SOCIAL_MANEUVER_OPTIONS.find(option => option.key === value);
+                    if (selectedManeuver) {
+                        const currentVector = this.actor.system.socialCombat?.attackVector;
+                        update["system.socialCombat.attackVector"] = selectedManeuver.key === "press" && currentVector === "argument"
+                            ? "argument"
+                            : selectedManeuver.vector;
+                    }
+                }
+                this._saveScrollPosition();
+                await this.actor.update(update);
+            });
+        });
+
+        this.element.querySelectorAll("[data-social-strain]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                if (!this.isEditable) return;
+                const maximum = getComposureTrack(this.actor).maximum;
+                const clicked = Math.max(0, Math.min(maximum, Math.trunc(Number(event.currentTarget.dataset.socialStrain) || 0)));
+                const current = getComposureTrack(this.actor).strain;
+                const strain = clicked <= current ? Math.max(0, clicked - 1) : clicked;
+                this._saveScrollPosition();
+                await this.actor.update({"system.socialCombat.strain":strain});
+            });
+        });
+
+        this.element.querySelector("[data-social-initiative-roll]")?.addEventListener("click", async event => {
+            event.preventDefault();
+            if (!this.isEditable || this._socialRollPending) return;
+            this._saveScrollPosition();
+            this._socialRollPending = true;
+            try { await rollSocialInitiative(this.actor); }
+            catch (error) {
+                console.error("Beyond | Could not roll Social Initiative", error);
+                ui.notifications.error("Could not finish the Social Initiative roll.");
+            } finally { this._socialRollPending = false; }
+        });
+
+        this.element.querySelector("[data-social-determination-recovery]")?.addEventListener("click", async event => {
+            event.preventDefault();
+            if (!this.isEditable) return;
+            const determination = this.actor.system.determination?.determination ?? {};
+            const track = getComposureTrack(this.actor);
+            if (track.strain < 1 || Number(determination.temp) < 1) return;
+            this._saveScrollPosition();
+            await this.actor.update({
+                "system.determination.determination.temp":Math.max(0, Math.trunc(Number(determination.temp) || 0) - 1),
+                "system.socialCombat.strain":Math.max(0, track.strain - 1)
+            });
+        });
+
+        this.element.querySelectorAll("[data-social-action]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                if (!this.isEditable || this._socialRollPending) return;
+                const root = event.currentTarget.closest("[data-social-controls]") ?? this.element.querySelector("[data-social-controls]");
+                const vectorKey = root?.querySelector('[data-social-field="attackVector"]')?.value ?? this.actor.system.socialCombat?.attackVector ?? "coercion";
+                const maneuverKey = event.currentTarget.dataset.socialAction === "maneuver"
+                    ? (root?.querySelector('[data-social-field="maneuver"]')?.value ?? this.actor.system.socialCombat?.maneuver ?? "")
+                    : "";
+                this._saveScrollPosition();
+                this._socialRollPending = true;
+                try { await runSocialAttack(this.actor, {vectorKey, maneuverKey}); }
+                catch (error) {
+                    console.error("Beyond | Could not resolve Social Attack", error);
+                    ui.notifications.error("Could not finish the Social Attack.");
+                } finally { this._socialRollPending = false; }
+            });
         });
 
         this.element.querySelector("[data-clear-digestion-overflow]")?.addEventListener("contextmenu", event => {
@@ -6061,6 +6577,19 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 if (!this.isEditable) return;
                 const path = event.currentTarget.dataset.conditionField;
                 const update = {[path]:event.currentTarget.checked};
+                if (path === "system.conditions.social.captivated") {
+                    if (event.currentTarget.checked) {
+                        const targets = Array.from(game.user.targets ?? []).map(token => token.actor).filter(Boolean);
+                        if (targets.length !== 1) {
+                            event.currentTarget.checked = false;
+                            ui.notifications.warn("Target exactly one token first to set who caused Captivated.");
+                            return;
+                        }
+                        update["system.socialCombat.captivatedBy"] = targets[0].uuid;
+                    } else {
+                        update["system.socialCombat.captivatedBy"] = "";
+                    }
+                }
                 if (!event.currentTarget.checked && path === "system.conditions.lastingEffects.burning") {
                     update["system.conditions.lastingEffects.burningMystical"] = false;
                 }
