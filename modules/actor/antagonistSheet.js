@@ -3,8 +3,9 @@ import {rollD10Pool} from "../rolls/roll.js";
 import {grantEligibleBeyonderPowers} from "./beyonderPowerProgression.js";
 import {getPathwayItemForActor} from "./pathwayProgression.js";
 import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
-import {INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
+import {getWeaponRangeMeters, INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
 import {reloadWeapon, runAntagonistWeaponAttack} from "./inventoryCombat.js";
+import {getMythicalCreatureForm} from "./mythicalCreatureForm.js";
 import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
@@ -18,6 +19,8 @@ import {getIntegrityPenalty} from "./progressionRules.js";
 function makeId() {
     return globalThis.foundry?.utils?.randomID?.() ?? `antagonist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+
+const ANTAGONIST_TIERS = Object.freeze(["Mundane", "Low", "Mid", "High", "Above"]);
 
 export class AntagonistSheet extends BeyonderSheet {
     static DEFAULT_OPTIONS = {
@@ -43,6 +46,14 @@ export class AntagonistSheet extends BeyonderSheet {
         context.antagonistAbilityOptions = BEYONDER_POWER_ABILITY_OPTIONS.map(option => ({...option, selected:false}));
         context.antagonistHasPathway = Boolean(context.system.pathway?.pathway?.name);
         context.antagonistGrantSaved = this.actor.getFlag("Beyond", "antagonistAutoGrantPathwayPowers") === true;
+        context.tierLabel = ANTAGONIST_TIERS.includes(context.system.pathway?.tier)
+            ? context.system.pathway.tier
+            : "Mundane";
+        context.antagonistTierOptions = ANTAGONIST_TIERS.map(value => ({
+            value,
+            label:value,
+            selected:value === context.tierLabel
+        }));
 
         // Antagonist attributes have a fixed ceiling of 10, with no pathway advancement rules.
         context.attributeLocked = false;
@@ -109,29 +120,44 @@ export class AntagonistSheet extends BeyonderSheet {
             {key:"block", name:"Block", attributeKey:"strength", abilityKey:"talents.Athletics", attributeLabel:"Strength", abilityLabel:"Athletics", expandable:true, defenseDice:blockDefenseDice}
         ].map(roll => ({...roll, poolLabel:this._formatPool(roll.attributeKey, roll.abilityKey)}));
 
-        context.antagonistAttacks = Array.from(context.system.antagonist?.attacks ?? []).map((attack, index) => ({
-            ...attack,
-            index,
-            isMelee:attack.weaponType !== "ranged",
-            isRanged:attack.weaponType === "ranged",
-            weaponTypeOptions:[{value:"melee", label:"Melee"}, {value:"ranged", label:"Ranged"}]
-                .map(option => ({...option, selected:option.value === attack.weaponType})),
-            meleeAttributeOptions:[{value:"strength", label:"Strength"}, {value:"dexterity", label:"Dexterity"}]
-                .map(option => ({...option, selected:option.value === attack.meleeAttribute})),
-            damageTypeOptions:Object.entries(INVENTORY_DAMAGE_TYPES)
-                .map(([value, label]) => ({value, label, selected:value === attack.damageType})),
-            shotsRemaining:Math.max(0, Math.min(Number(attack.shots) || 1, Number(attack.shotsRemaining ?? attack.shots) || 0)),
-            outOfShots:attack.weaponType === "ranged" && Number(attack.shotsRemaining ?? attack.shots) <= 0,
-            canReload:attack.weaponType === "ranged" && attack.reloadSingleUse !== true && Number(attack.shotsRemaining ?? attack.shots) < Number(attack.shots || 1),
-            reloadActionTypeOptions:[{value:"main", label:"Main"}, {value:"move", label:"Move"}]
-                .map(option => ({...option, selected:option.value === attack.reloadActionType})),
-            weaponProperties:Object.entries(WEAPON_PROPERTIES).map(([key, description]) => ({
-                key,
-                label:key === "twoHanded" ? "Two-handed" : key.charAt(0).toUpperCase() + key.slice(1),
-                description,
-                selected:attack.properties?.[key] === true
-            }))
-        }));
+        await this._migrateLegacyAntagonistWeapons();
+        context.antagonistWeapons = Array.from(this.actor.items ?? [])
+            .filter(item => item.type === "Weapon")
+            .sort((left, right) => String(left.name).localeCompare(String(right.name)))
+            .map(item => {
+                const system = item.system ?? {};
+                const ranged = system.weaponType === "ranged";
+                const range = getWeaponRangeMeters(system);
+                const shots = Math.max(1, Math.min(100, Math.trunc(Number(system.shots) || 1)));
+                const shotsRemaining = Math.max(0, Math.min(shots, Math.trunc(Number(system.shotsRemaining ?? shots) || 0)));
+                const damageModifier = Number(system.damageModifier) || 0;
+                return {
+                    id:item.id,
+                    name:item.name,
+                    isRanged:ranged,
+                    isMelee:!ranged,
+                    weaponTypeLabel:ranged ? "Ranged" : "Melee",
+                    meleeAttributeLabel:system.meleeAttribute === "dexterity" ? "Dexterity" : "Strength",
+                    damageTypeLabel:INVENTORY_DAMAGE_TYPES[system.damageType] ?? "Bashing",
+                    damageModifier,
+                    damageModifierLabel:`${damageModifier >= 0 ? "+" : ""}${damageModifier}`,
+                    rangeLabel:range ? `${range.minimum} to ${range.maximum ?? "unlimited"} m` : "",
+                    shots,
+                    shotsRemaining,
+                    jammed:system.jammed === true,
+                    outOfShots:ranged && system.jammed !== true && shotsRemaining <= 0,
+                    canReload:ranged && system.reloadSingleUse !== true && shotsRemaining < shots,
+                    reloadTurns:Math.max(1, Math.trunc(Number(system.reloadTurns) || 1)),
+                    reloadActionType:system.reloadActionType === "move" ? "Move" : "Main",
+                    reloadActions:Math.max(1, Math.trunc(Number(system.reloadActions) || 1)),
+                    reloadPeople:system.reloadPeople,
+                    reloadSingleUse:system.reloadSingleUse === true,
+                    description:String(system.description ?? ""),
+                    weaponProperties:Object.entries(WEAPON_PROPERTIES)
+                        .filter(([key]) => system.properties?.[key] === true)
+                        .map(([key, description]) => ({label:key === "twoHanded" ? "Two-handed" : key.charAt(0).toUpperCase() + key.slice(1), description}))
+                };
+            });
         context.antagonistRolls = Array.from(context.system.antagonist?.rolls ?? []).map((roll, index) => ({
             ...roll,
             index,
@@ -139,6 +165,62 @@ export class AntagonistSheet extends BeyonderSheet {
             attributeOptions:optionRows(context.antagonistAttributeOptions).map(option => ({...option, selected:option.value === roll.attributeKey}))
         }));
         return context;
+    }
+
+    async _migrateLegacyAntagonistWeapons() {
+        const legacyAttacks = Array.from(this.actor.system.antagonist?.attacks ?? []);
+        if (!legacyAttacks.length || !this.isEditable) return;
+        if (!this._legacyWeaponMigrationPromise) {
+            this._legacyWeaponMigrationPromise = (async () => {
+                const migratedIds = new Set(Array.from(this.actor.items ?? [])
+                    .filter(item => item.type === "Weapon")
+                    .map(item => item.flags?.Beyond?.legacyAntagonistWeaponId)
+                    .filter(Boolean));
+                const weaponData = legacyAttacks.flatMap((attack, index) => {
+                    const legacyId = String(attack.id || `legacy-${index}`);
+                    if (migratedIds.has(legacyId)) return [];
+                    const weaponType = attack.weaponType === "ranged" ? "ranged" : "melee";
+                    return [{
+                        name:String(attack.name || "New Weapon").slice(0, 100),
+                        type:"Weapon",
+                        system:{
+                            carried:true,
+                            slots:0,
+                            description:String(attack.description ?? ""),
+                            weaponType,
+                            meleeAttribute:attack.meleeAttribute === "dexterity" ? "dexterity" : "strength",
+                            range:String(attack.range ?? ""),
+                            minimumRange:0,
+                            maximumRange:null,
+                            damageModifier:Number(attack.damageModifier) || 0,
+                            damageType:Object.hasOwn(INVENTORY_DAMAGE_TYPES, attack.damageType) ? attack.damageType : "bashing",
+                            shots:Math.max(1, Math.min(100, Math.trunc(Number(attack.shots) || 1))),
+                            shotsRemaining:Math.max(0, Math.min(100, Math.trunc(Number(attack.shotsRemaining ?? attack.shots) || 0))),
+                            jammed:false,
+                            reloadTurns:Math.max(1, Math.min(100, Math.trunc(Number(attack.reloadTurns) || 1))),
+                            reloadActionType:attack.reloadActionType === "move" ? "move" : "main",
+                            reloadActions:Math.max(1, Math.min(100, Math.trunc(Number(attack.reloadActions) || 1))),
+                            reloadPeople:attack.reloadPeople === null || attack.reloadPeople === undefined
+                                ? null
+                                : Math.max(1, Math.min(100, Math.trunc(Number(attack.reloadPeople) || 1))),
+                            reloadSingleUse:attack.reloadSingleUse === true,
+                            properties:Object.fromEntries(Object.keys(WEAPON_PROPERTIES).map(key => [key, attack.properties?.[key] === true]))
+                        },
+                        flags:{Beyond:{legacyAntagonistWeaponId:legacyId}}
+                    }];
+                });
+                if (weaponData.length) await this.actor.createEmbeddedDocuments("Item", weaponData);
+                await this.actor.update({"system.antagonist.attacks":[]});
+            })();
+        }
+        try {
+            await this._legacyWeaponMigrationPromise;
+        } catch (error) {
+            console.error("Beyond | Could not migrate Antagonist weapon entries to Weapon items", error);
+            ui.notifications.error("Could not convert the NPC's existing weapons to Weapon items.");
+        } finally {
+            this._legacyWeaponMigrationPromise = null;
+        }
     }
 
     _formatPool(attributeKey, abilityKey) {
@@ -241,6 +323,17 @@ export class AntagonistSheet extends BeyonderSheet {
     }
 
     async _onDropItem(event, item) {
+        if (item.type === "Weapon" && event.target?.closest?.("[data-antagonist-weapon-drop]")) {
+            if (!this.isEditable) return null;
+            this._saveScrollPosition();
+            try {
+                return await super._onDropItem(event, item);
+            } catch (error) {
+                console.error("Beyond | Could not add dropped Weapon to Antagonist", error);
+                ui.notifications.error(`Could not add ${item.name} to this NPC's Weapons.`);
+                return null;
+            }
+        }
         if (item.type !== "Pathway") return super._onDropItem(event, item);
         event.preventDefault();
         if (!this.isEditable) return null;
@@ -279,7 +372,6 @@ export class AntagonistSheet extends BeyonderSheet {
                 "system.pathway.sequence.number":selectedNumber,
                 "system.pathway.sequence.name":selectedSequence.name ?? "",
                 "system.pathway.sequence.sequencePoints":10 - selectedNumber,
-                "system.pathway.tier":this._pathwayTier(selectedNumber)
             });
             await this.actor.setFlag("Beyond", "pathwaySourceUuid", item.uuid);
             if (item.img) await this.actor.setFlag("Beyond", "pathwayIcon", item.img);
@@ -299,15 +391,6 @@ export class AntagonistSheet extends BeyonderSheet {
         }
     }
 
-    _pathwayTier(sequence) {
-        const number = Number(sequence);
-        if (number === 0) return "Above";
-        if (number >= 1 && number <= 4) return "High";
-        if (number >= 5 && number <= 7) return "Mid";
-        if (number >= 8 && number <= 9) return "Low";
-        return "Mundane";
-    }
-
     async _onAntagonistSequenceChange(event) {
         if (!this.isEditable) return;
         const number = Number(event.currentTarget.value);
@@ -319,8 +402,7 @@ export class AntagonistSheet extends BeyonderSheet {
         await this.actor.update({
             "system.pathway.sequence.number":number,
             "system.pathway.sequence.name":sequence?.name ?? "",
-            "system.pathway.sequence.sequencePoints":10 - number,
-            "system.pathway.tier":this._pathwayTier(number)
+            "system.pathway.sequence.sequencePoints":10 - number
         });
         if (this.actor.getFlag("Beyond", "antagonistAutoGrantPathwayPowers") === true) {
             if (Number.isInteger(previousNumber) && number > previousNumber) {
@@ -328,6 +410,23 @@ export class AntagonistSheet extends BeyonderSheet {
             }
             await grantEligibleBeyonderPowers(this.actor, {includeCurrentSequence:true});
         }
+    }
+
+    async _onAntagonistTierChange(event) {
+        if (!this.isEditable) return;
+        const tier = String(event.currentTarget.value ?? "");
+        if (!ANTAGONIST_TIERS.includes(tier)) return;
+        this._saveScrollPosition();
+        await this.actor.update({"system.pathway.tier":tier});
+    }
+
+    async _onMythicalFormToggle(event) {
+        const wasActive = Boolean(getMythicalCreatureForm(this.actor));
+        await super._onMythicalFormToggle(event);
+        const isActive = Boolean(getMythicalCreatureForm(this.actor));
+        if (isActive) this._activePage = "mythicalForm";
+        else if (wasActive) this._activePage = "powers";
+        if (wasActive !== isActive) await this.render({force:true});
     }
 
     async _removeHigherSequencePathwayPowers(currentSequence) {
@@ -361,7 +460,7 @@ export class AntagonistSheet extends BeyonderSheet {
         const group = input.dataset.antagonistEntryGroup;
         const index = Number(input.dataset.antagonistEntryIndex);
         const field = input.dataset.antagonistEntryField;
-        if (!['attacks', 'rolls'].includes(group) || !Number.isInteger(index) || !field) return;
+        if (group !== "rolls" || !Number.isInteger(index) || !field) return;
         const entries = foundry.utils.deepClone(Array.from(this.actor.system.antagonist?.[group] ?? []));
         const entry = entries[index];
         if (!entry || !(field.includes(".")
@@ -373,20 +472,7 @@ export class AntagonistSheet extends BeyonderSheet {
             value = field === "reloadPeople" && input.value.trim() === "" ? null : Number(value) || 0;
         }
         else if (field === "description") value = String(value ?? "").slice(0, 2000);
-        if (group === "attacks" && input.type === "number" && value !== null) {
-            const ranges = {damageModifier:[-100,100], shots:[1,100], shotsRemaining:[0,100], reloadTurns:[1,100], reloadActions:[1,100], reloadPeople:[1,100]};
-            const [minimum, maximum] = ranges[field] ?? [0,100];
-            value = Math.max(minimum, Math.min(maximum, value));
-            input.value = String(value);
-        }
         this._saveScrollPosition();
-        if (group === "attacks" && field === "shots") {
-            const previousCapacity = Math.max(1, Number(entry.shots) || 1);
-            const previousRemaining = Math.max(0, Number(entry.shotsRemaining ?? previousCapacity) || 0);
-            const nextRemaining = previousRemaining >= previousCapacity ? value : Math.min(value, previousRemaining);
-            entry.shots = value;
-            entry.shotsRemaining = nextRemaining;
-        }
         const updatedEntries = entries.map((candidate, candidateIndex) => {
             if (candidateIndex !== index) return candidate;
             foundry.utils.setProperty(candidate, field, value);
@@ -399,30 +485,9 @@ export class AntagonistSheet extends BeyonderSheet {
         event.preventDefault();
         if (!this.isEditable) return;
         const group = event.currentTarget.dataset.antagonistAddEntry;
-        if (!['attacks', 'rolls'].includes(group)) return;
+        if (group !== "rolls") return;
         const entries = foundry.utils.deepClone(Array.from(this.actor.system.antagonist?.[group] ?? []));
-        entries.push(group === "attacks"
-            ? {
-                id:makeId(),
-                name:"New Weapon",
-                weaponType:"melee",
-                meleeAttribute:"strength",
-                range:"",
-                damageModifier:0,
-                damageType:"bashing",
-                shots:1,
-                shotsRemaining:1,
-                reloadTurns:1,
-                reloadActionType:"main",
-                reloadActions:1,
-                reloadPeople:null,
-                reloadSingleUse:false,
-                properties:{fast:false, piercing:false, concealable:false, throwable:false, nonlethal:false, entangling:false, twoHanded:false, improvised:false},
-                abilityKey:"skills.Melee",
-                attributeKey:"strength",
-                difficulty:6
-            }
-            : {id:makeId(), name:"New Roll", kind:"ability", abilityKey:"talents.Initiative", attributeKey:"strength", pool:0, difficulty:6});
+        entries.push({id:makeId(), name:"New Roll", kind:"ability", abilityKey:"talents.Initiative", attributeKey:"strength", pool:0, difficulty:6});
         this._saveScrollPosition();
         await this.actor.update({[`system.antagonist.${group}`]:entries});
     }
@@ -432,63 +497,50 @@ export class AntagonistSheet extends BeyonderSheet {
         if (!this.isEditable) return;
         const group = event.currentTarget.dataset.antagonistRemoveEntry;
         const index = Number(event.currentTarget.dataset.index);
-        if (!['attacks', 'rolls'].includes(group) || !Number.isInteger(index)) return;
+        if (group !== "rolls" || !Number.isInteger(index)) return;
         const entries = Array.from(this.actor.system.antagonist?.[group] ?? []).filter((_, itemIndex) => itemIndex !== index);
         this._saveScrollPosition();
         await this.actor.update({[`system.antagonist.${group}`]:entries});
     }
 
-    _createAntagonistWeaponProxy(index) {
-        const source = this.actor.system.antagonist?.attacks?.[index];
-        if (!source) return null;
-        const system = foundry.utils.deepClone(source);
-        const sourceId = system.id;
-        const sourceIndex = index;
-        system.id ||= makeId();
-        const saveSystem = async () => {
-            const entries = foundry.utils.deepClone(Array.from(this.actor.system.antagonist?.attacks ?? []));
-            let entryIndex = entries.findIndex(entry => entry.id === system.id);
-            if (entryIndex < 0 && entries[sourceIndex]?.id === sourceId) entryIndex = sourceIndex;
-            if (entryIndex < 0) return false;
-            entries[entryIndex] = foundry.utils.deepClone(system);
-            this._saveScrollPosition();
-            await this.actor.update({"system.antagonist.attacks":entries});
-            return true;
-        };
-        return {
-            type:"Weapon",
-            id:system.id,
-            name:system.name,
-            system,
-            update:async changes => {
-                for (const [path, value] of Object.entries(changes ?? {})) {
-                    if (path.startsWith("system.")) foundry.utils.setProperty(system, path.slice(7), value);
-                }
-                return saveSystem();
-            },
-            parent:{
-                deleteEmbeddedDocuments:async (documentName, ids) => {
-                    if (documentName !== "Item" || !ids.includes(system.id)) return [];
-                    const current = Array.from(this.actor.system.antagonist?.attacks ?? []);
-                    const entryIndex = current.findIndex(entry => entry.id === system.id);
-                    const entries = current.filter((entry, currentIndex) => entryIndex >= 0
-                        ? currentIndex !== entryIndex
-                        : currentIndex !== sourceIndex);
-                    this._saveScrollPosition();
-                    await this.actor.update({"system.antagonist.attacks":entries});
-                    return ids;
-                }
-            }
-        };
+    async _onAntagonistAddWeapon(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+        try {
+            const [weapon] = await this.actor.createEmbeddedDocuments("Item", [{name:"New Weapon", type:"Weapon", system:{}}]);
+            if (weapon?.sheet) await weapon.sheet.render({force:true});
+        } catch (error) {
+            console.error("Beyond | Could not create an Antagonist Weapon item", error);
+            ui.notifications.error("Could not add a Weapon item to this NPC.");
+        }
     }
 
-    async _onAntagonistReloadClick(event) {
+    async _onAntagonistWeaponUse(event) {
         event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable || this._weaponAttackPending) return;
+        const weapon = this.actor.items.get(event.currentTarget.dataset.antagonistUseWeapon);
+        if (weapon?.type !== "Weapon") return;
+        this._weaponAttackPending = true;
+        this._saveScrollPosition();
+        try {
+            await runAntagonistWeaponAttack({attacker:this.actor, weapon});
+        } catch (error) {
+            console.error("Beyond | Antagonist weapon attack failed", error);
+            ui.notifications.error("Could not complete this weapon attack.");
+        } finally {
+            this._weaponAttackPending = false;
+        }
+    }
+
+    async _onAntagonistWeaponReload(event) {
+        event.preventDefault();
+        event.stopPropagation();
         if (!this.isEditable || this._weaponReloadPending) return;
-        const index = Number(event.currentTarget.dataset.index);
-        if (!Number.isInteger(index)) return;
-        const weapon = this._createAntagonistWeaponProxy(index);
-        if (!weapon) return;
+        const weapon = this.actor.items.get(event.currentTarget.dataset.antagonistReloadWeapon);
+        if (weapon?.type !== "Weapon") return;
         this._weaponReloadPending = true;
         this._saveScrollPosition();
         try {
@@ -498,6 +550,36 @@ export class AntagonistSheet extends BeyonderSheet {
             ui.notifications.error("Could not reload this weapon.");
         } finally {
             this._weaponReloadPending = false;
+        }
+    }
+
+    async _onAntagonistWeaponEdit(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const weapon = this.actor.items.get(event.currentTarget.dataset.antagonistEditWeapon);
+        if (weapon?.type !== "Weapon") return;
+        this._saveScrollPosition();
+        try {
+            if (weapon.sheet) await weapon.sheet.render({force:true});
+        } catch (error) {
+            console.error("Beyond | Could not open Antagonist Weapon item", error);
+            ui.notifications.error("Could not edit this Weapon.");
+        }
+    }
+
+    async _onAntagonistWeaponRemove(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable) return;
+        const weapon = this.actor.items.get(event.currentTarget.dataset.antagonistRemoveWeapon);
+        if (weapon?.type !== "Weapon") return;
+        this._saveScrollPosition();
+        try {
+            await this.actor.deleteEmbeddedDocuments("Item", [weapon.id]);
+        } catch (error) {
+            console.error("Beyond | Could not remove Antagonist Weapon item", error);
+            ui.notifications.error("Could not remove this Weapon.");
         }
     }
 
@@ -525,24 +607,6 @@ export class AntagonistSheet extends BeyonderSheet {
             return;
         }
         if (!Number.isInteger(index)) return;
-        if (group === "attacks") {
-            const attack = this.actor.system.antagonist?.attacks?.[index];
-            if (!attack || this._weaponAttackPending) return;
-            this._weaponAttackPending = true;
-            this._saveScrollPosition();
-            try {
-                await runAntagonistWeaponAttack({
-                    attacker:this.actor,
-                    weapon:this._createAntagonistWeaponProxy(index)
-                });
-            } catch (error) {
-                console.error("Beyond | Antagonist weapon attack failed", error);
-                ui.notifications.error("Could not complete this weapon attack.");
-            } finally {
-                this._weaponAttackPending = false;
-            }
-            return;
-        }
         if (group === "rolls") {
             const roll = this.actor.system.antagonist?.rolls?.[index];
             if (!roll) return;
@@ -592,6 +656,9 @@ export class AntagonistSheet extends BeyonderSheet {
         this.element.querySelectorAll("[data-antagonist-sequence]").forEach(select => {
             select.addEventListener("change", event => void this._onAntagonistSequenceChange(event));
         });
+        this.element.querySelectorAll("[data-antagonist-tier]").forEach(select => {
+            select.addEventListener("change", event => void this._onAntagonistTierChange(event));
+        });
         this.element.querySelectorAll("[data-antagonist-entry-group]").forEach(input => {
             input.addEventListener("change", event => void this._onAntagonistEntryChange(event));
         });
@@ -604,8 +671,20 @@ export class AntagonistSheet extends BeyonderSheet {
         this.element.querySelectorAll("[data-antagonist-roll]").forEach(button => {
             button.addEventListener("click", event => void this._onAntagonistRollClick(event));
         });
-        this.element.querySelectorAll("[data-antagonist-reload]").forEach(button => {
-            button.addEventListener("click", event => void this._onAntagonistReloadClick(event));
+        this.element.querySelectorAll("[data-antagonist-add-weapon]").forEach(button => {
+            button.addEventListener("click", event => void this._onAntagonistAddWeapon(event));
+        });
+        this.element.querySelectorAll("[data-antagonist-use-weapon]").forEach(button => {
+            button.addEventListener("click", event => void this._onAntagonistWeaponUse(event));
+        });
+        this.element.querySelectorAll("[data-antagonist-reload-weapon]").forEach(button => {
+            button.addEventListener("click", event => void this._onAntagonistWeaponReload(event));
+        });
+        this.element.querySelectorAll("[data-antagonist-edit-weapon]").forEach(button => {
+            button.addEventListener("click", event => void this._onAntagonistWeaponEdit(event));
+        });
+        this.element.querySelectorAll("[data-antagonist-remove-weapon]").forEach(button => {
+            button.addEventListener("click", event => void this._onAntagonistWeaponRemove(event));
         });
         this.element.querySelectorAll("[data-antagonist-resource-max]").forEach(input => {
             input.addEventListener("change", async event => {

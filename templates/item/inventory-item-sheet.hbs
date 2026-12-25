@@ -40,10 +40,10 @@
                 </label>
                 {{#if isRanged}}
                     <label>Minimum Range (m)
-                        <input type="number" min="0" max="1000000" step="1" value="{{minimumRange}}" data-inventory-field="minimumRange" {{#unless editable}}disabled{{/unless}}>
+                        <input type="number" min="0" max="1000000" step="any" value="{{minimumRange}}" data-inventory-field="minimumRange" {{#unless editable}}disabled{{/unless}}>
                     </label>
                     <label>Maximum Range (m)
-                        <input type="number" min="0" max="1000000" step="1" value="{{maximumRange}}" data-nullable="true" data-inventory-field="maximumRange" placeholder="No maximum set" {{#unless editable}}disabled{{/unless}}>
+                        <input type="number" min="0" max="1000000" step="any" value="{{maximumRange}}" data-nullable="true" data-inventory-field="maximumRange" placeholder="No maximum set" {{#unless editable}}disabled{{/unless}}>
                     </label>
                 {{/if}}
             </div>

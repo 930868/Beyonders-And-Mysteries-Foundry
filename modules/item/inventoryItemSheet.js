@@ -96,7 +96,7 @@ export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         context.isShield = system.armorType === "shield";
         context.isArmorType = system.armorType !== "shield";
         const weaponRange = getWeaponRangeMeters(system);
-        context.minimumRange = weaponRange?.minimum ?? Math.max(0, Math.trunc(Number(system.minimumRange) || 0));
+        context.minimumRange = weaponRange?.minimum ?? Math.max(0, Number(system.minimumRange) || 0);
         context.maximumRange = weaponRange?.maximum ?? "";
         context.damageTypes = Object.entries(INVENTORY_DAMAGE_TYPES).map(([value, label]) => ({value, label, selected:system.damageType === value}));
         context.weaponTypes = [{value:"melee", label:"Melee"}, {value:"ranged", label:"Ranged"}]
@@ -155,8 +155,9 @@ export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         else if (field.type === "number") {
             if (field.value.trim() === "" && field.dataset.nullable === "true") value = null;
             else value = Number(field.value);
-            if (value !== null && !Number.isSafeInteger(value)) {
-                ui.notifications.warn("Enter a whole number for this item field.");
+            const requiresWholeNumber = property !== "minimumRange" && property !== "maximumRange";
+            if (value !== null && (!Number.isFinite(value) || (requiresWholeNumber && !Number.isSafeInteger(value)))) {
+                ui.notifications.warn(requiresWholeNumber ? "Enter a whole number for this item field." : "Enter a valid range in metres.");
                 field.value = String(foundry.utils.getProperty(this.item.system, property) ?? "");
                 return;
             }
@@ -166,8 +167,8 @@ export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         if (property === "slots") value = Math.max(0, Math.min(100, Number(value) || 0));
         if (property === "damageModifier") value = Math.max(-100, Math.min(100, Number(value) || 0));
         if (property === "minimumRange" || property === "maximumRange") {
-            if (value !== null) value = Math.max(0, Math.min(1000000, Math.trunc(Number(value) || 0)));
-            const minimum = property === "minimumRange" ? value : Math.max(0, Math.trunc(Number(this.item.system.minimumRange) || 0));
+            if (value !== null) value = Math.max(0, Math.min(1000000, Number(value) || 0));
+            const minimum = property === "minimumRange" ? value : Math.max(0, Number(this.item.system.minimumRange) || 0);
             const maximum = property === "maximumRange" ? value : this.item.system.maximumRange;
             if (property === "maximumRange" && maximum !== null && maximum !== undefined && maximum < minimum) value = minimum;
         }

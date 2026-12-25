@@ -34,7 +34,11 @@
                     Profile
                 </label>
                 <label class="antagonist-tier">
-                    <input type="text" value="{{tierLabel}}" disabled>
+                    <select data-antagonist-tier {{#unless editable}}disabled{{/unless}}>
+                        {{#each antagonistTierOptions as |option|}}
+                            <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                        {{/each}}
+                    </select>
                     Tier
                 </label>
                 <label class="antagonist-auto-grant" title="Automatically grant powers from this Pathway when its sequence changes">
@@ -90,6 +94,7 @@
             <button type="button" class="field-tab active" data-page="sheet">Sheet</button>
             <button type="button" class="field-tab" data-page="powers">Powers</button>
             <button type="button" class="field-tab" data-page="social">Social</button>
+            {{#if mythicalForm.active}}<button type="button" class="field-tab" data-page="mythicalForm">Mythical Form</button>{{/if}}
         </div>
     </nav>
 
@@ -266,45 +271,40 @@
                 </div>
             </section>
 
-            <section class="antagonist-rolls-section">
-                <div class="antagonist-section-heading"><h2>Weapons</h2><button type="button" class="antagonist-add-button" data-antagonist-add-entry="attacks" {{#unless editable}}disabled{{/unless}} aria-label="Add an antagonist weapon">+</button></div>
+            <section class="antagonist-rolls-section antagonist-weapons-section" data-antagonist-weapon-drop>
+                <div class="antagonist-section-heading"><h2>Weapons</h2><button type="button" class="antagonist-add-button" data-antagonist-add-weapon {{#unless editable}}disabled{{/unless}} aria-label="Add an antagonist weapon">+</button></div>
+                <p class="antagonist-weapons-hint">Drop Weapon items here, or press + to create one.</p>
                 <div class="antagonist-entry-list">
-                    {{#each antagonistAttacks as |attack|}}
-                        <details class="antagonist-entry-card antagonist-roll-foldout" data-view-state-key="antagonist-weapon-v2-{{attack.index}}" open>
-                            <summary><input type="text" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="name" value="{{attack.name}}" placeholder="Weapon name" {{#unless @root.editable}}disabled{{/unless}}><button type="button" data-antagonist-roll="attacks" data-index="{{attack.index}}" {{#if attack.outOfShots}}disabled{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span class="antagonist-roll-action-open">Use</span><span class="antagonist-roll-action-collapsed">Use</span></button><button type="button" class="remove" data-antagonist-remove-entry="attacks" data-index="{{attack.index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button></summary>
-                            <div class="antagonist-entry-fields">
-                                <label>Type<select data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="weaponType" {{#unless @root.editable}}disabled{{/unless}}>{{#each attack.weaponTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
-                                {{#if attack.isMelee}}
-                                    <label>Melee Attribute<select data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="meleeAttribute" {{#unless @root.editable}}disabled{{/unless}}>{{#each attack.meleeAttributeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                    {{#each antagonistWeapons as |weapon|}}
+                        <details class="antagonist-entry-card antagonist-roll-foldout antagonist-weapon-item-card" data-view-state-key="antagonist-weapon-item-{{weapon.id}}">
+                            <summary>
+                                <span class="antagonist-weapon-item-name">{{weapon.name}}</span>
+                                <span class="antagonist-weapon-item-summary">{{weapon.weaponTypeLabel}} / {{weapon.damageTypeLabel}} {{weapon.damageModifierLabel}}{{#if weapon.isRanged}} / {{weapon.shotsRemaining}} of {{weapon.shots}} shots{{/if}}</span>
+                                <button type="button" data-antagonist-use-weapon="{{weapon.id}}" {{#if weapon.outOfShots}}disabled{{/if}} {{#unless @root.editable}}disabled{{/unless}}>Use</button>
+                            </summary>
+                            <div class="antagonist-weapon-item-details">
+                                {{#if weapon.isMelee}}<p><strong>Melee Attack Attribute:</strong> {{weapon.meleeAttributeLabel}}</p>{{/if}}
+                                {{#if weapon.rangeLabel}}<p><strong>Range:</strong> {{weapon.rangeLabel}}</p>{{/if}}
+                                {{#if weapon.isRanged}}
+                                    <p><strong>Reload:</strong> every {{weapon.reloadTurns}} turn{{#unless (eq weapon.reloadTurns 1)}}s{{/unless}}, {{weapon.reloadActions}} {{weapon.reloadActionType}} action{{#unless (eq weapon.reloadActions 1)}}s{{/unless}}{{#if weapon.reloadPeople}} for {{weapon.reloadPeople}} people{{/if}}{{#if weapon.reloadSingleUse}} - Single use{{/if}}</p>
+                                    {{#if weapon.jammed}}<p class="antagonist-weapon-jammed">Jammed. Use the weapon to clear the jam.</p>{{else if weapon.outOfShots}}<p class="antagonist-weapon-jammed">Out of shots.</p>{{/if}}
+                                    {{#if weapon.canReload}}<button type="button" data-antagonist-reload-weapon="{{weapon.id}}" {{#unless @root.editable}}disabled{{/unless}}>Reload</button>{{/if}}
                                 {{/if}}
-                                {{#if attack.isRanged}}
-                                    <label>Range<input type="text" maxlength="100" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="range" value="{{attack.range}}" placeholder="e.g. 30 m" {{#unless @root.editable}}disabled{{/unless}}></label>
-                                    <label>Shots<input type="number" min="1" max="100" step="1" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="shots" value="{{attack.shots}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                {{#if weapon.weaponProperties.length}}
+                                    <ul class="antagonist-weapon-item-properties">{{#each weapon.weaponProperties as |property|}}<li><strong>{{property.label}}:</strong> {{property.description}}</li>{{/each}}</ul>
                                 {{/if}}
-                                <label>Damage Modifier<input type="number" min="-100" max="100" step="1" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="damageModifier" value="{{attack.damageModifier}}" {{#unless @root.editable}}disabled{{/unless}}></label>
-                                <label>Damage Type<select data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="damageType" {{#unless @root.editable}}disabled{{/unless}}>{{#each attack.damageTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                {{#if weapon.description}}<p class="antagonist-weapon-item-description">{{weapon.description}}</p>{{/if}}
+                                <div class="antagonist-weapon-item-actions">
+                                    <button type="button" data-antagonist-edit-weapon="{{weapon.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                    <button type="button" class="remove" data-antagonist-remove-weapon="{{weapon.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                </div>
                             </div>
-                            {{#if attack.isRanged}}
-                                <div class="antagonist-weapon-ammo"><span>Shots remaining: {{attack.shotsRemaining}} / {{attack.shots}}</span><button type="button" data-antagonist-reload data-index="{{attack.index}}" {{#unless attack.canReload}}disabled{{/unless}} {{#unless @root.editable}}disabled{{/unless}}>Reload</button></div>
-                                <fieldset class="antagonist-weapon-properties antagonist-weapon-reload"><legend>Reload</legend><div class="antagonist-entry-fields">
-                                    <label>Turns<input type="number" min="1" max="100" step="1" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="reloadTurns" value="{{attack.reloadTurns}}" {{#unless @root.editable}}disabled{{/unless}}></label>
-                                    <label>Action Type<select data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="reloadActionType" {{#unless @root.editable}}disabled{{/unless}}>{{#each attack.reloadActionTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
-                                    <label>Actions<input type="number" min="1" max="100" step="1" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="reloadActions" value="{{attack.reloadActions}}" {{#unless @root.editable}}disabled{{/unless}}></label>
-                                    <label>People (optional)<input type="number" min="1" max="100" step="1" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="reloadPeople" value="{{attack.reloadPeople}}" placeholder="—" {{#unless @root.editable}}disabled{{/unless}}></label>
-                                    <label class="antagonist-weapon-single-use"><input type="checkbox" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="reloadSingleUse" {{#if attack.reloadSingleUse}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Single use</span></label>
-                                </div></fieldset>
-                            {{/if}}
-                            {{#if attack.isMelee}}
-                                <fieldset class="antagonist-weapon-properties"><legend>Melee Properties</legend><div class="antagonist-weapon-property-grid">{{#each attack.weaponProperties as |property|}}<label title="{{property.description}}"><input type="checkbox" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="properties.{{property.key}}" {{#if property.selected}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>{{property.label}}</span></label>{{/each}}</div></fieldset>
-                            {{/if}}
-                            <label class="antagonist-weapon-description">Description (optional)<textarea rows="2" maxlength="2000" data-antagonist-entry-group="attacks" data-antagonist-entry-index="{{attack.index}}" data-antagonist-entry-field="description" {{#unless @root.editable}}disabled{{/unless}}>{{attack.description}}</textarea></label>
                         </details>
                     {{else}}
-                        <p class="empty">No defined attack rolls.</p>
+                        <p class="empty antagonist-weapons-empty">No weapons yet. Drag a Weapon item here or press + to create one.</p>
                     {{/each}}
                 </div>
             </section>
-
             <section class="antagonist-rolls-section antagonist-other-rolls-section" aria-label="Other Rolls">
                 <div class="antagonist-section-heading"><h2>Other Rolls</h2><button type="button" class="antagonist-add-button" data-antagonist-add-entry="rolls" {{#unless editable}}disabled{{/unless}} aria-label="Add a roll">+</button></div>
                 <div class="antagonist-entry-list">
@@ -330,11 +330,12 @@
         </div>
 
         <div class="sheet-page antagonist-powers-page" data-page="powers" hidden>
+            <div class="antagonist-powers-page-actions">
             {{#if pathwayPage.hasPathway}}
-                <div class="antagonist-powers-page-actions">
-                    <button class="pathway-remove-button" type="button" data-remove-pathway {{#unless editable}}disabled{{/unless}}>Remove Pathway</button>
-                </div>
+                <button class="pathway-remove-button" type="button" data-remove-pathway {{#unless editable}}disabled{{/unless}}>Remove Pathway</button>
             {{/if}}
+            {{#if mythicalForm.available}}<button type="button" class="mythical-form-toggle" data-mythical-form-toggle {{#unless editable}}disabled{{/unless}}>{{mythicalForm.buttonLabel}}</button>{{/if}}
+            </div>
             <details class="effect-maker beyonder-power-list" data-effect-maker data-view-state-key="antagonist-effect-maker">
                 <summary class="effect-maker-header">Effect Maker</summary>
                 <div class="effect-maker-content">
@@ -417,5 +418,51 @@
                 </section>
             </div>
         </div>
+        {{#if mythicalForm.active}}
+            <div class="sheet-page antagonist-mythical-form-page" data-page="mythicalForm" hidden>
+                <section class="mythical-form-panel">
+                    <header>
+                        <h3>{{mythicalForm.name}} Active</h3>
+                        <span>{{mythicalForm.safeDuration}}</span>
+                    </header>
+                    <p>Rounds elapsed: {{mythicalForm.roundsElapsed}} · Scenes completed: {{mythicalForm.scenesElapsed}} · Spirituality spent: {{mythicalForm.spiritualitySpent}}</p>
+                    {{#if mythicalForm.showWitnessButton}}
+                        <button type="button" data-mythical-form-witness {{#unless editable}}disabled{{/unless}}>Witness Form (target witnesses)</button>
+                        <p>Containment: {{#if mythicalForm.containmentEntireScene}}whole scene{{else}}{{mythicalForm.containedWitnessCount}} protected; {{mythicalForm.witnessProtectionSlots}} protection slots remain{{/if}}</p>
+                    {{/if}}
+                    <p>Original Creator's Will: {{mythicalForm.willOfCreatorAccumulation}} / {{mythicalForm.willOfCreatorTarget}} scene points{{#if mythicalForm.willOfCreatorTakeover}} · Narrator controls one action per scene{{/if}}</p>
+                    {{#if mythicalForm.willOfCreatorRollReady}}
+                        <button type="button" data-will-of-creator-roll {{#unless editable}}disabled{{/unless}}>Roll Against the Original Creator's Will</button>
+                    {{/if}}
+                    {{#if mythicalForm.showTransformation}}<p>Transformation: {{mythicalForm.transformationLabel}}</p>{{/if}}
+                    <div class="mythical-form-stage-details">
+                        <span>Mythic Dice: {{#if mythicalForm.mythicDiceAttributes.length}}{{#each mythicalForm.mythicDiceAttributes as |attribute|}}{{#unless @first}}, {{/unless}}{{attribute}}{{/each}}{{else}}None{{/if}}</span>
+                        <span>Mythic Boxes: {{mythicalForm.mythicBoxes}}</span>
+                        <span>Size: {{mythicalForm.tokenSize}}</span>
+                    </div>
+                    {{#if mythicalForm.quality}}<section class="mythical-form-trait"><h4>Quality</h4><p>{{mythicalForm.quality}}</p></section>{{/if}}
+                    {{#if mythicalForm.burden}}<section class="mythical-form-trait"><h4>Burden</h4><p>{{mythicalForm.burden}}</p></section>{{/if}}
+                    {{#if mythicalForm.mythicProficiencies.length}}
+                        <section class="mythical-form-trait mythical-form-proficiencies">
+                            <h4>Mythic Proficiencies</h4>
+                            <ul>{{#each mythicalForm.mythicProficiencies as |proficiency|}}<li>{{proficiency.label}} (&minus;{{proficiency.difficultyReduction}} difficulty)</li>{{/each}}</ul>
+                        </section>
+                    {{/if}}
+                    {{#if mythicalForm.overstayRounds}}<p class="mythical-form-warning">Extended for {{mythicalForm.overstayRounds}} rounds. Loss of Control difficulty has increased by {{mythicalForm.sessionPenalty}} this session.</p>{{/if}}
+                    {{#if mythicalForm.manualRoundAvailable}}
+                        <button type="button" data-mythical-form-round {{#unless editable}}disabled{{/unless}}>Mark Round Elapsed</button>
+                    {{else}}
+                        <p>Combat rounds are tracked automatically.</p>
+                    {{/if}}
+                </section>
+                {{#if mythicalForm.physicalRecoveryPenalty}}<section class="mythical-form-recovery"><span>Physical rolls have −{{mythicalForm.physicalRecoveryPenalty}} dice until this scene ends.</span></section>{{/if}}
+                {{#if mythicalForm.sessionPenalty}}
+                    <section class="mythical-form-session-strain">
+                        <span>Loss of Control rolls: +{{mythicalForm.sessionPenalty}} difficulty until session end.</span>
+                        {{#if mythicalForm.canClearSessionPenalty}}<button type="button" data-clear-mythical-form-strain>Clear at Session End</button>{{/if}}
+                    </section>
+                {{/if}}
+            </div>
+        {{/if}}
     </div>
 </div>

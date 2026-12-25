@@ -5119,15 +5119,16 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             // Keep the existing behavior for embedded Items, which Foundry can sort.
             this._saveScrollPosition();
             const alreadyOwned = item.parent?.uuid === this.actor.uuid;
+            const destination = this.actor.type === "antagonist" && item.type === "Weapon" ? "Weapons" : "Load";
             try {
                 const addedItem = await super._onDropItem(event, item);
                 if (addedItem && !alreadyOwned) {
-                    ui.notifications.info(`${item.name} added to ${this.actor.name}'s Load.`);
+                    ui.notifications.info(`${item.name} added to ${this.actor.name}'s ${destination}.`);
                 }
                 return addedItem;
             } catch (error) {
                 console.error("Beyond | Could not add dropped inventory item", error);
-                ui.notifications.error(`Could not add ${item.name} to this character's Load.`);
+                ui.notifications.error(`Could not add ${item.name} to this character's ${destination}.`);
                 return null;
             }
         }
