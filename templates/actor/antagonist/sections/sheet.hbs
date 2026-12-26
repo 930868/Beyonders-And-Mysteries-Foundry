@@ -1,0 +1,229 @@
+<div class="sheet-page antagonist-sheet-page" data-page="sheet">
+            <section class="antagonist-resources">
+                <div class="antagonist-resource-card antagonist-integrity-card">
+                    <h2>Integrity</h2>
+                    <label class="antagonist-named-threat" title="Player characters and named threats can roll to stay conscious at zero Integrity. Henchmen and extras drop at zero.">
+                        <input type="checkbox" data-antagonist-named-threat {{#if system.antagonist.namedThreat}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                        Named threat (On the Brink)
+                    </label>
+                    <label class="antagonist-max-field">Maximum
+                        <input type="number" name="system.health.integrity.max" min="0" max="20" step="1" value="{{system.health.integrity.max}}" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <div class="integrity-boxes">
+                        {{#each integrityBoxes as |box|}}
+                            <button type="button" class="integrity-box {{box.type}}" data-index="{{box.index}}" title="{{box.label}}" aria-label="Integrity box {{box.index}}: {{box.label}}"></button>
+                        {{/each}}
+                    </div>
+                    <section class="integrity-adjustment-controls" aria-label="Integrity damage and healing">
+                        {{#each integrityDamageControls as |control|}}
+                            <div class="integrity-adjustment-control">
+                                <h3>{{control.label}}</h3>
+                                <div class="integrity-adjustment-stepper"><button type="button" data-integrity-adjust="{{control.type}}" data-integrity-delta="-1" {{#unless @root.editable}}disabled{{/unless}}>−</button><output data-integrity-adjustment-amount="{{control.type}}">{{control.amount}}</output><button type="button" data-integrity-adjust="{{control.type}}" data-integrity-delta="1" {{#unless @root.editable}}disabled{{/unless}}>+</button></div>
+                                <button type="button" class="integrity-adjustment-apply" data-integrity-adjustment-apply="{{control.type}}" {{#if control.disabled}}disabled{{/if}}>{{control.actionLabel}}</button>
+                            </div>
+                        {{/each}}
+                    </section>
+                    {{#if integritySuppression.visible}}
+                        <div class="integrity-suppression-control antagonist-integrity-action">
+                            <span>{{integritySuppression.currentPenaltyLabel}} · Difficulty {{integritySuppression.difficulty}}</span>
+                            <button type="button" data-suppress-wound-pain aria-label="{{#if integritySuppression.active}}Pain suppressed; right-click to restore the penalty{{else}}Suppress Pain{{/if}}" data-tooltip="{{#if integritySuppression.active}}Right-click to restore wound pain{{else}}Roll to suppress wound pain; right-click after a success to restore it{{/if}}" {{#if integritySuppression.disabled}}disabled{{/if}}>{{#if integritySuppression.active}}Pain Suppressed{{else}}Suppress Pain{{/if}}</button>
+                        </div>
+                    {{/if}}
+                    {{#if integrityConsciousness.visible}}
+                        <div class="integrity-consciousness-control antagonist-integrity-action">
+                            <span>{{integrityConsciousness.successfulRollsLabel}} · Difficulty {{integrityConsciousness.difficulty}}</span>
+                            <button type="button" data-stay-conscious-roll {{#if integrityConsciousness.disabled}}disabled{{/if}}>Roll to Stay Conscious</button>
+                        </div>
+                    {{/if}}
+                    <div class="integrity-condition-list antagonist-integrity-states">
+                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.unharmed}}active{{/if}}"></span><span class="condition-points">5+</span><span class="condition-name">Unharmed</span><span class="condition-penalty">no penalty</span></div>
+                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.bruised}}active{{/if}}"></span><span class="condition-points">4</span><span class="condition-name">Bruised</span><span class="condition-penalty">{{#if integrityConditions.bruised}}{{integrityConditions.currentPenaltyLabel}}{{else}}{{integrityConditions.bruisedPenalty}}{{/if}}</span></div>
+                        <div class="integrity-condition"><span class="condition-marker normal {{#if integrityConditions.wounded}}active{{/if}}"></span><span class="condition-points">3</span><span class="condition-name">Wounded</span><span class="condition-penalty">{{#if integrityConditions.wounded}}{{integrityConditions.currentPenaltyLabel}}{{else}}{{integrityConditions.woundedPenalty}}{{/if}}</span></div>
+                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.badlyWounded}}active{{/if}}"></span><span class="condition-points">2</span><span class="condition-name">Badly Wounded</span><span class="condition-penalty">{{#if integrityConditions.badlyWounded}}{{integrityConditions.currentPenaltyLabel}}; no running or jumping actions{{else}}{{integrityConditions.badlyWoundedPenalty}}{{/if}}</span></div>
+                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.crippled}}active{{/if}}"></span><span class="condition-points">1</span><span class="condition-name">Crippled</span><span class="condition-penalty">{{#if integrityConditions.crippled}}{{integrityConditions.currentPenaltyLabel}}; a single action per turn{{else}}{{integrityConditions.crippledPenalty}}{{/if}}</span></div>
+                        {{#if integrityConditions.onTheBrink}}<div class="integrity-condition antagonist-brink-condition"><span class="condition-marker severe active"></span><span class="condition-points">0</span><span class="condition-name">On the Brink</span><span class="condition-penalty">{{integrityConditions.currentPenaltyLabel}}; a single action per turn; roll each turn</span></div>{{/if}}
+                        {{#if integrityConditions.awakeAfterBashing}}<div class="integrity-condition antagonist-brink-condition"><span class="condition-marker severe active"></span><span class="condition-points">0</span><span class="condition-name">Conscious after Bashing</span><span class="condition-penalty">{{integrityConditions.currentPenaltyLabel}}; woke at scene end</span></div>{{/if}}
+                        {{#if integrityConditions.awaitingConsciousnessRoll}}<div class="integrity-condition antagonist-brink-condition"><span class="condition-marker severe active"></span><span class="condition-points">0</span><span class="condition-name">At 0 Integrity</span><span class="condition-penalty">roll to stay conscious</span></div>{{/if}}
+                        <div class="integrity-condition"><span class="condition-marker severe {{#if integrityConditions.incapacitated}}active{{/if}}"></span><span class="condition-points">0</span><span class="condition-name">Incapacitated</span><span class="condition-penalty">unconscious</span></div>
+                    </div>
+                </div>
+
+                <div class="antagonist-resource-card">
+                    <h2>Determination</h2>
+                    <label class="antagonist-resource-field">Maximum
+                        <input type="number" data-antagonist-resource-max="determination" min="0" max="10" step="1" value="{{system.determination.determination.max}}" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <label class="antagonist-resource-field">Temporary
+                        <input type="number" data-antagonist-resource-current="determination" min="0" max="10" step="1" value="{{system.determination.determination.temp}}" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <button type="button" class="determination-roll-button" data-determination-roll {{#unless editable}}disabled{{/unless}}>Roll Determination</button>
+                </div>
+
+                <div class="antagonist-resource-card">
+                    <h2>Spirituality</h2>
+                    <label class="antagonist-resource-field">Maximum
+                        <input type="number" data-antagonist-resource-max="spirituality" min="0" max="20" step="1" value="{{system.pathway.spirituality.max}}" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <label class="antagonist-resource-field">Current
+                        <input type="number" data-antagonist-resource-current="spirituality" min="0" max="20" step="1" value="{{system.pathway.spirituality.value}}" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <button type="button" class="determination-roll-button antagonist-sequence-roll-button" data-sequence-roll {{#unless editable}}disabled{{/unless}}>Roll Sequence</button>
+                </div>
+            </section>
+
+            <details class="antagonist-attributes antagonist-foldout" data-view-state-key="antagonist-attributes">
+                <summary><h2>Attributes</h2></summary>
+                <div class="antagonist-attribute-groups">
+                    {{#each antagonistAttributeGroups as |group|}}
+                        <section class="antagonist-attribute-category">
+                            <h3>{{group.label}} <span data-antagonist-attribute-total>- {{group.totalPoints}}</span></h3>
+                            <div class="antagonist-attribute-values">
+                                {{#each group.attributes as |attribute|}}
+                                    <div class="antagonist-attribute-row">
+                                        <label class="attribute-name" data-roll-type="attribute" data-category="{{group.key}}" data-name="{{attribute.key}}">{{attribute.label}}</label>
+                                        <input type="number" data-antagonist-attribute="{{group.key}}.{{attribute.key}}" min="0" max="10" step="1" value="{{attribute.value}}" aria-label="{{attribute.label}} score" {{#unless @root.editable}}disabled{{/unless}}>
+                                    </div>
+                                {{/each}}
+                            </div>
+                        </section>
+                    {{/each}}
+                </div>
+            </details>
+
+            <details class="antagonist-abilities ability-list antagonist-foldout" data-view-state-key="antagonist-abilities">
+                <summary><h2>Abilities</h2></summary>
+                <div class="ability-main">
+                    {{#each abilityGroups as |group category|}}
+                        <div class="ability-category">
+                            <div class="category-header"><h3>{{category}} <span class="category-point-total" data-category-total>- {{group.totalPoints}}</span></h3></div>
+                            {{#each group.abilities as |ability|}}
+                                <div class="ability-row">
+                                    <div class="ability-controls">
+                                        <span class="ability-name" data-roll-type="ability" data-category="{{category}}" data-name="{{ability.name}}">{{ability.label}}</span>
+                                        <div class="ability-dots">
+                                            {{#each ability.dots as |dot|}}
+                                                <label class="ability-dot">
+                                                    <input type="checkbox" data-path="system.abilities.{{category}}.{{ability.name}}.value" value="{{dot.value}}" {{#if dot.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                    <span></span>
+                                                </label>
+                                            {{/each}}
+                                        </div>
+                                    </div>
+                                </div>
+                            {{/each}}
+                        </div>
+                    {{/each}}
+                </div>
+            </details>
+
+            <details class="integrity antagonist-conditions antagonist-foldout" data-view-state-key="antagonist-conditions">
+                <summary><h2>Conditions</h2></summary>
+                <div class="antagonist-conditions-content">
+                <div class="integrity-condition-panels">
+                    <aside class="condition-panel physical-condition-panel">
+                        <h3>Physical</h3>
+                        <div class="sheet-condition-list">
+                            {{#each physicalConditions as |condition|}}
+                                <label class="sheet-condition" title="{{condition.description}}"><input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>{{condition.name}}</span></label>
+                            {{/each}}
+                            <div class="exhaustion-condition" title="{{exhaustionDescription}}">
+                                <label class="sheet-condition"><input type="checkbox" data-exhaustion-toggle {{#if exhaustionLevel}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Exhausted</span></label>
+                                {{#if exhaustionLevel}}<div class="exhaustion-dots">{{#each exhaustionDots as |dot|}}<button type="button" class="exhaustion-dot {{#if dot.active}}active{{/if}}" data-exhaustion-level="{{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>{{/each}}</div>{{/if}}
+                            </div>
+                        </div>
+                    </aside>
+                    <aside class="condition-panel mental-condition-panel">
+                        <h3>Mental</h3>
+                        <div class="sheet-condition-list">
+                            {{#each mentalConditions as |condition|}}
+                                <label class="sheet-condition" title="{{condition.description}}"><input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>{{condition.name}}</span></label>
+                            {{/each}}
+                        </div>
+                    </aside>
+                </div>
+                <section class="lasting-effects">
+                    <h3>Lasting Effects</h3>
+                    <div class="lasting-effects-grid">
+                        <div class="lasting-effect" title="Lethal damage per round equal to its level."><label class="lasting-effect-toggle"><input type="checkbox" data-bleeding-toggle {{#if bleedingLevel}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Bleeding</span></label>{{#if bleedingLevel}}<div class="lasting-effect-levels">{{#each bleedingDots as |dot|}}<button type="button" class="lasting-effect-dot {{#if dot.active}}active{{/if}}" data-bleeding-level="{{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>{{/each}}</div>{{/if}}</div>
+                        <div class="lasting-effect" title="2 Lethal damage per round, or Aggravated if mystical."><label class="lasting-effect-toggle"><input type="checkbox" data-condition-field="system.conditions.lastingEffects.burning" {{#if burning}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Burning</span></label>{{#if burning}}<label class="lasting-effect-option"><input type="checkbox" data-condition-field="system.conditions.lastingEffects.burningMystical" {{#if burningMystical}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Mystical flame</span></label>{{/if}}</div>
+                        <div class="lasting-effect" title="1 Lethal damage per round and −1d on physical rolls."><label class="lasting-effect-toggle"><input type="checkbox" data-condition-field="system.conditions.lastingEffects.poisoned" {{#if poisoned}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Poisoned</span></label></div>
+                        <div class="lasting-effect" title="−2d on physical rolls and half recovery when resting."><label class="lasting-effect-toggle"><input type="checkbox" data-condition-field="system.conditions.lastingEffects.sick" {{#if sick}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Sick</span></label>{{#if sick}}<label class="lasting-effect-option"><input type="checkbox" data-condition-field="system.conditions.lastingEffects.sickMystical" {{#if sickMystical}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Mystical disease</span></label>{{/if}}</div>
+                        <div class="lasting-effect" title="+1 difficulty to Loss of Control rolls; attracts mystical attention."><label class="lasting-effect-toggle"><input type="checkbox" data-condition-field="system.conditions.lastingEffects.corrupted" {{#if corrupted}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Corrupted</span></label></div>
+                    </div>
+                </section>
+                </div>
+            </details>
+
+            <section class="antagonist-rolls-section">
+                <div class="antagonist-section-heading"><h2>Defense Rolls</h2></div>
+                <div class="antagonist-defense-rolls">
+                    {{#each antagonistDefenseRolls as |roll|}}
+                        {{#if (eq roll.key "block")}}
+                            <details class="antagonist-roll-card antagonist-roll-foldout" data-view-state-key="antagonist-defense-v2-{{roll.key}}" open>
+                                <summary><div class="antagonist-roll-summary-label"><strong>{{roll.name}}</strong><span>{{roll.poolLabel}} dice</span></div><button type="button" data-antagonist-roll="defense" data-defense="{{roll.key}}"><span class="antagonist-roll-action-open">Roll</span><span class="antagonist-roll-action-collapsed">Roll</span></button></summary>
+                                <div class="antagonist-block-defense-dice"><label>Defense Dice<input type="number" min="0" max="100" step="1" data-antagonist-block-defense-dice value="{{roll.defenseDice}}" {{#unless @root.editable}}disabled{{/unless}}></label><small>Added to the Block roll pool.</small></div>
+                            </details>
+                        {{else}}
+                            <article class="antagonist-roll-card"><div><strong>{{roll.name}}</strong><span>{{roll.poolLabel}} dice</span></div><button type="button" data-antagonist-roll="defense" data-defense="{{roll.key}}">Roll</button></article>
+                        {{/if}}
+                    {{/each}}
+                </div>
+            </section>
+
+            <section class="antagonist-rolls-section antagonist-weapons-section" data-antagonist-weapon-drop>
+                <div class="antagonist-section-heading"><h2>Weapons</h2><button type="button" class="antagonist-add-button" data-antagonist-add-weapon {{#unless editable}}disabled{{/unless}} aria-label="Add an antagonist weapon">+</button></div>
+                <p class="antagonist-weapons-hint">Drop Weapon items here, or press + to create one.</p>
+                <div class="antagonist-entry-list">
+                    {{#each antagonistWeapons as |weapon|}}
+                        <details class="antagonist-entry-card antagonist-roll-foldout antagonist-weapon-item-card" data-view-state-key="antagonist-weapon-item-{{weapon.id}}">
+                            <summary>
+                                <span class="antagonist-weapon-item-name">{{weapon.name}}</span>
+                                <span class="antagonist-weapon-item-summary">{{weapon.weaponTypeLabel}} / {{weapon.damageTypeLabel}} {{weapon.damageModifierLabel}}{{#if weapon.isRanged}} / {{weapon.shotsRemaining}} of {{weapon.shots}} shots{{/if}}</span>
+                                <button type="button" data-antagonist-use-weapon="{{weapon.id}}" {{#if weapon.outOfShots}}disabled{{/if}} {{#unless @root.editable}}disabled{{/unless}}>Use</button>
+                            </summary>
+                            <div class="antagonist-weapon-item-details">
+                                {{#if weapon.isMelee}}<p><strong>Melee Attack Attribute:</strong> {{weapon.meleeAttributeLabel}}</p>{{/if}}
+                                {{#if weapon.rangeLabel}}<p><strong>Range:</strong> {{weapon.rangeLabel}}</p>{{/if}}
+                                {{#if weapon.isRanged}}
+                                    <p><strong>Reload:</strong> every {{weapon.reloadTurns}} turn{{#unless (eq weapon.reloadTurns 1)}}s{{/unless}}, {{weapon.reloadActions}} {{weapon.reloadActionType}} action{{#unless (eq weapon.reloadActions 1)}}s{{/unless}}{{#if weapon.reloadPeople}} for {{weapon.reloadPeople}} people{{/if}}{{#if weapon.reloadSingleUse}} - Single use{{/if}}</p>
+                                    {{#if weapon.jammed}}<p class="antagonist-weapon-jammed">Jammed. Use the weapon to clear the jam.</p>{{else if weapon.outOfShots}}<p class="antagonist-weapon-jammed">Out of shots.</p>{{/if}}
+                                    {{#if weapon.canReload}}<button type="button" data-antagonist-reload-weapon="{{weapon.id}}" {{#unless @root.editable}}disabled{{/unless}}>Reload</button>{{/if}}
+                                {{/if}}
+                                {{#if weapon.weaponProperties.length}}
+                                    <ul class="antagonist-weapon-item-properties">{{#each weapon.weaponProperties as |property|}}<li><strong>{{property.label}}:</strong> {{property.description}}</li>{{/each}}</ul>
+                                {{/if}}
+                                {{#if weapon.description}}<p class="antagonist-weapon-item-description">{{weapon.description}}</p>{{/if}}
+                                <div class="antagonist-weapon-item-actions">
+                                    <button type="button" data-antagonist-edit-weapon="{{weapon.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                    <button type="button" class="remove" data-antagonist-remove-weapon="{{weapon.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                </div>
+                            </div>
+                        </details>
+                    {{else}}
+                        <p class="empty antagonist-weapons-empty">No weapons yet. Drag a Weapon item here or press + to create one.</p>
+                    {{/each}}
+                </div>
+            </section>
+            <section class="antagonist-rolls-section antagonist-other-rolls-section" aria-label="Other Rolls">
+                <div class="antagonist-section-heading"><h2>Other Rolls</h2><button type="button" class="antagonist-add-button" data-antagonist-add-entry="rolls" {{#unless editable}}disabled{{/unless}} aria-label="Add a roll">+</button></div>
+                <div class="antagonist-entry-list">
+                    {{#each antagonistRolls as |roll|}}
+                        <details class="antagonist-entry-card antagonist-roll-foldout" data-view-state-key="antagonist-roll-v2-{{roll.index}}" open>
+                            <summary><input type="text" data-antagonist-entry-group="rolls" data-antagonist-entry-index="{{roll.index}}" data-antagonist-entry-field="name" value="{{roll.name}}" placeholder="Roll name" {{#unless @root.editable}}disabled{{/unless}}><button type="button" data-antagonist-roll="rolls" data-index="{{roll.index}}"><span class="antagonist-roll-action-open">Roll</span><span class="antagonist-roll-action-collapsed">Roll</span></button><button type="button" class="remove" data-antagonist-remove-entry="rolls" data-index="{{roll.index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button></summary>
+                            <div class="antagonist-entry-fields">
+                                <label>Type<select data-antagonist-entry-group="rolls" data-antagonist-entry-index="{{roll.index}}" data-antagonist-entry-field="kind" {{#unless @root.editable}}disabled{{/unless}}><option value="ability" {{#if (eq roll.kind "ability")}}selected{{/if}}>Ability</option><option value="other" {{#if (eq roll.kind "other")}}selected{{/if}}>Other pool</option></select></label>
+                                {{#if (eq roll.kind "ability")}}
+                                    <label>Ability<select data-antagonist-entry-group="rolls" data-antagonist-entry-index="{{roll.index}}" data-antagonist-entry-field="abilityKey" {{#unless @root.editable}}disabled{{/unless}}>{{#each roll.abilityOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                    <label>Attribute<select data-antagonist-entry-group="rolls" data-antagonist-entry-index="{{roll.index}}" data-antagonist-entry-field="attributeKey" {{#unless @root.editable}}disabled{{/unless}}>{{#each roll.attributeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                {{else}}
+                                    <label>Dice pool<input type="number" min="0" max="100" step="1" data-antagonist-entry-group="rolls" data-antagonist-entry-index="{{roll.index}}" data-antagonist-entry-field="pool" value="{{roll.pool}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                {{/if}}
+                                <label>Difficulty<input type="number" min="3" max="10" step="1" data-antagonist-entry-group="rolls" data-antagonist-entry-index="{{roll.index}}" data-antagonist-entry-field="difficulty" value="{{roll.difficulty}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                            </div>
+                        </details>
+                    {{else}}
+                        <p class="empty">No other rolls defined.</p>
+                    {{/each}}
+                </div>
+            </section>
+        </div>

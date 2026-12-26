@@ -1,0 +1,31 @@
+<div class="sheet-page antagonist-social-page social-combat-page" data-page="social" hidden>
+            <section class="social-combat-composure social-combat-panel" data-view-state-key="antagonist-social-composure">
+                <h2>Composure</h2>
+                <div class="social-composure-summary"><strong>{{socialCombatPage.composure.strain}} / {{socialCombatPage.composure.maximum}}</strong><span>{{socialCombatPage.composure.condition}}</span><small>{{socialCombatPage.composure.penalty}}</small></div>
+                <div class="social-composure-track" aria-label="Composure strain">{{#each socialCombatPage.composure.boxes as |box|}}<button type="button" class="social-composure-box {{#if box.marked}}marked{{/if}}" data-social-strain="{{box.value}}" title="Set strain to {{box.value}}" aria-label="Composure strain {{box.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>{{/each}}</div>
+                <button type="button" class="social-composure-recovery" data-social-determination-recovery {{#unless socialCombatPage.composure.canRecover}}disabled{{/unless}}>Determination Recovery</button>
+            </section>
+            <div class="social-combat-top-row" data-social-controls>
+                <section class="social-combat-panel social-initiative-panel" data-view-state-key="antagonist-social-initiative">
+                    <h2>Social Initiative</h2>
+                    <div class="social-combat-fields">
+                        <label>Ground<select data-social-field="ground" {{#unless editable}}disabled{{/unless}}>{{#each socialCombatPage.groundOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                        <label>Audience<select data-social-field="audience" {{#unless editable}}disabled{{/unless}}>{{#each socialCombatPage.audienceOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                    </div>
+                    <div class="social-combat-action-row"><button type="button" data-social-initiative-roll {{#unless editable}}disabled{{/unless}}>Roll Social Initiative</button>{{#if socialCombatPage.hasInitiativeRoll}}<span>Initiative successes: <strong>{{socialCombatPage.initiativeSuccesses}}</strong></span>{{/if}}</div>
+                </section>
+                <section class="social-combat-panel social-attack-panel" data-view-state-key="antagonist-social-attacks">
+                    <h2>Social Attacks</h2>
+                    <label>Attack vector<select data-social-field="attackVector" {{#unless editable}}disabled{{/unless}}>{{#each socialCombatPage.attackVectorOptions as |option|}}<option value="{{option.key}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                    <p class="social-combat-description">{{socialCombatPage.attackVectorDescription}}{{#if socialCombatPage.attackVectorStandardDefense}}<br><strong>Standard defense:</strong> {{socialCombatPage.attackVectorStandardDefense}}{{/if}}</p><button type="button" class="social-combat-primary" data-social-action="attack" {{#unless editable}}disabled{{/unless}}>Roll Social Attack (target one token)</button>
+                </section>
+            </div>
+            <div class="social-combat-bottom-row" data-social-controls>
+                <section class="social-combat-panel social-maneuver-panel" data-view-state-key="antagonist-social-maneuvers">
+                    <h2>Social Maneuvers</h2>{{#if socialCombatPage.hasNextAttackBonus}}<p class="social-next-defense-penalty">Flattery: next Social Attack against the same target has −{{socialCombatPage.nextAttackDifficultyReduction}} difficulty.</p>{{/if}}<label>Maneuver<select data-social-field="maneuver" {{#unless editable}}disabled{{/unless}}><option value="">Choose a maneuver</option>{{#each socialCombatPage.maneuverOptions as |option|}}<option value="{{option.key}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label><p class="social-combat-description">{{socialCombatPage.selectedManeuverDescription}}</p><button type="button" data-social-action="maneuver" {{#unless socialCombatPage.canUseManeuver}}disabled{{/unless}}>Use Maneuver (target one token)</button>
+                </section>
+                <section class="social-combat-panel social-conditions-panel" data-view-state-key="antagonist-social-conditions">
+                    <h2>Social Conditions</h2>{{#if socialCombatPage.nextDefensePenalty}}<p class="social-next-defense-penalty">Next social defense: −{{socialCombatPage.nextDefensePenalty}}d</p>{{/if}}<div class="social-condition-list">{{#each socialCombatPage.conditions as |condition|}}<label class="social-condition" title="{{condition.description}}"><input type="checkbox" data-condition-field="system.conditions.social.{{condition.key}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>{{condition.label}}</span><small>{{condition.description}}</small></label>{{/each}}</div>
+                </section>
+            </div>
+        </div>

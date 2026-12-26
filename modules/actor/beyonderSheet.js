@@ -1,7 +1,7 @@
 
 import {rollD10Pool} from "../rolls/roll.js";
-import {assignPathwayToActor, getPathwayAttributeCeiling, getPathwayAttributeScoreOptions, getPathwayItemForActor} from "./pathwayProgression.js";
-import {grantEligibleBeyonderPowers} from "./beyonderPowerProgression.js";
+import {assignPathwayToActor, getPathwayAttributeCeiling, getPathwayAttributeScoreOptions, getPathwayItemForActor} from "./features/progression/pathwayProgression.js";
+import {grantEligibleBeyonderPowers} from "./features/powers/beyonderPowerProgression.js";
 import {
     getAvailableDeterminationMaximum,
     getConditionActionBlockReason,
@@ -14,12 +14,12 @@ import {
     getStabilityValue,
     getSpiritualityInvestmentLimit,
     getUsableSpirituality
-} from "./progressionRules.js";
+} from "./features/progression/progressionRules.js";
 import {
     getSpiritualityRecovery,
     getSpiritualityDrawFlag,
     SPIRITUALITY_DRAW_LEGACY_FLAGS
-} from "./spiritualityRecovery.js";
+} from "./features/progression/spiritualityRecovery.js";
 import {getSequenceTier} from "../models/pathwayItem.js";
 import {getPathwayProfileScaling} from "../models/pathwayProfiles.js";
 import {captureSheetViewState, preserveSheetViewState} from "../sheets/sheetViewState.js";
@@ -41,7 +41,17 @@ import {
     MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG,
     MYTHICAL_FORM_RECOVERY_FLAG,
     MYTHICAL_FORM_WILL_FLAG
-} from "./mythicalCreatureForm.js";
+} from "./features/mysticism/mythicalCreatureForm.js";
+import {
+    getRitualMagicPageContext,
+    getRitualParameters,
+    RITUAL_MAGIC_FLAG,
+    RITUAL_OPEN_STABILITY_PENALTY_FLAG,
+    RITUAL_HONORIFIC_OPTIONS,
+    RITUAL_SACRIFICE_OPTIONS,
+    RITUAL_STEPS,
+    RITUAL_TARGET_OPTIONS
+} from "./features/mysticism/ritualMagic.js";
 import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../models/advantage.js";
 import {
     getSealedArtifactFlawLabel,
@@ -52,9 +62,9 @@ import {
     getSealedArtifactFlaws,
     SEALED_ARTIFACT_ACTIVE_POOL_TYPES
 } from "../models/sealedArtifacts.js";
-import {getActorRollModifiers, getDigestionTarget} from "./rollModifiers.js";
-import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./integrityRecovery.js";
-import {applyDamage, withIntegrityUpdateLock} from "./damageApplication.js";
+import {getActorRollModifiers, getDigestionTarget} from "./features/rolls/rollModifiers.js";
+import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./features/integrity/integrityRecovery.js";
+import {applyDamage, withIntegrityUpdateLock} from "./features/integrity/damageApplication.js";
 import {
     finishIntegrityScene,
     getIntegrityState,
@@ -63,10 +73,10 @@ import {
     rollWoundPainSuppression,
     clearWoundPainSuppression,
     usesOnTheBrinkRules
-} from "./integrityConsequences.js";
-import {resolveIncomingDamage} from "./damageImmunities.js";
-import {postEffectDurationSceneReminder} from "./roundEndCards.js";
-import {getCombatTurnStatus, updateCombatTurnStatus} from "./combatTurnStatus.js";
+} from "./features/integrity/integrityConsequences.js";
+import {resolveIncomingDamage} from "./features/integrity/damageImmunities.js";
+import {postEffectDurationSceneReminder} from "./features/combat/roundEndCards.js";
+import {getCombatTurnStatus, updateCombatTurnStatus} from "./features/combat/combatTurnStatus.js";
 import {
     COMBAT_CONCEALMENT_OPTIONS,
     COMBAT_COVER_OPTIONS,
@@ -74,11 +84,11 @@ import {
     applyCombatTokenSize,
     getCombatPosition,
     updateCombatPosition
-} from "./combatPosition.js";
-import {requestTargetOwner} from "./targetOwnerRequests.js";
-import {COMBAT_MANEUVER_OPTIONS, reloadWeapon, runWeaponAttack, useCombatManeuver} from "./inventoryCombat.js";
-import {SOCIAL_ATTACK_VECTORS, SOCIAL_CONDITION_OPTIONS, SOCIAL_MANEUVER_OPTIONS, rollSocialInitiative, runSocialAttack} from "./socialCombat.js";
-import {getComposureTrack} from "./socialCombatRules.js";
+} from "./features/combat/combatPosition.js";
+import {requestTargetOwner} from "./features/combat/targetOwnerRequests.js";
+import {COMBAT_MANEUVER_OPTIONS, reloadWeapon, runWeaponAttack, useCombatManeuver} from "./features/inventory/inventoryCombat.js";
+import {SOCIAL_ATTACK_VECTORS, SOCIAL_CONDITION_OPTIONS, SOCIAL_MANEUVER_OPTIONS, rollSocialInitiative, runSocialAttack} from "./features/social/socialCombat.js";
+import {getComposureTrack} from "./features/social/socialCombatRules.js";
 import {getWeaponRangeMeters, INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
 import {
     castEffectMaker,
@@ -93,7 +103,7 @@ import {
     getEffectMakerDurationLabel,
     getEffectMakerTargetDescription,
     removeEffectMakerActiveEffect
-} from "./effectMaker.js";
+} from "./features/powers/effectMaker.js";
 import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
@@ -109,6 +119,46 @@ import {
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ActorSheetV2} = foundry.applications.sheets;
 const INVENTORY_ITEM_TYPES = new Set(["Weapon", "Armor", "Other", "Container"]);
+
+function getConvergenceSequenceAmount(sequence) {
+    const number = Number(sequence);
+    if (!Number.isInteger(number) || number < 0 || number > 9) return 0;
+    if (number >= 8) return 0;
+    if (number >= 5) return 1;
+    if (number >= 2) return 2;
+    if (number === 1) return 3;
+    return 4;
+}
+
+function getConvergenceState(actor, looseOverride = undefined) {
+    const stored = actor?.system?.mysticism?.convergence ?? {};
+    const looseCharacteristics = looseOverride === undefined
+        ? Math.max(0, Math.trunc(Number(stored.looseCharacteristics) || 0))
+        : Math.max(0, Math.trunc(Number(looseOverride) || 0));
+    const carriedHighGradeArtifacts = Array.from(actor?.items ?? []).filter(item =>
+        item.type === "SealedArtifact" &&
+        item.system?.carried !== false &&
+        Number(item.system?.grade) <= 2
+    ).length;
+    const artifactBonus = Math.max(0, carriedHighGradeArtifacts - 1);
+    const bearingUniqueness = stored.bearingUniqueness === true;
+    const bearingSefirah = stored.bearingSefirah === true;
+    const fromSequence = getConvergenceSequenceAmount(actor?.system?.pathway?.sequence?.number);
+    const baseLevel = bearingSefirah ? 6 : fromSequence;
+    const uniquenessBonus = bearingUniqueness ? 2 : 0;
+    return {
+        fromSequence,
+        baseLevel,
+        looseCharacteristics,
+        carriedHighGradeArtifacts,
+        artifactBonus,
+        bearingUniqueness,
+        uniquenessBonus,
+        bearingSefirah,
+        canReduceLoose:looseCharacteristics > 0,
+        currentLevel:baseLevel + looseCharacteristics + artifactBonus + uniquenessBonus
+    };
+}
 
 function getNarrativeSceneKey(actor) {
     const sceneId = String(canvas?.scene?.id ?? game.scenes?.current?.id ?? "world");
@@ -434,7 +484,19 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     static PARTS = {
         form: {
-            template: "systems/Beyond/templates/actor/beyonder-sheet.hbs"
+            template: "systems/Beyond/templates/actor/beyonder/sheet.hbs",
+            templates: [
+                "systems/Beyond/templates/actor/beyonder/sections/attributes.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/resources.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/pathway.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/progression.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/beyonder.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/mysticism.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/social.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/inventory.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/journal.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/interlude.hbs"
+            ]
         }
     };
 
@@ -1711,6 +1773,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             }));
         context.sealedArtifactsCarried = context.sealedArtifacts.filter(artifact => artifact.carried);
         context.sealedArtifactsStored = context.sealedArtifacts.filter(artifact => !artifact.carried);
+        context.convergence = getConvergenceState(this.actor);
+        context.ritualMagic = getRitualMagicPageContext(this.actor, this.isEditable);
 
         const savedCraftingSetup = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {};
         const savedCraftingTask = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
@@ -3070,6 +3134,658 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         ui.notifications.info(`Cogitation prepared: −${successes} difficulty on the next Stability roll${successes >= 2 ? ", and protection from its Catastrophic Failure Derangement" : ""}.`);
     }
 
+    _refreshConvergenceDisplay(looseOverride = undefined) {
+        const convergence = getConvergenceState(this.actor, looseOverride);
+        const currentLevel = this.element.querySelector("[data-convergence-current-level]");
+        if (currentLevel) currentLevel.textContent = String(convergence.currentLevel);
+        const looseInput = this.element.querySelector("[data-convergence-loose]");
+        if (looseInput && looseOverride !== undefined) looseInput.value = String(convergence.looseCharacteristics);
+        this.element.querySelectorAll("[data-convergence-loose-adjust]").forEach(button => {
+            button.disabled = !this.isEditable || (Number(button.dataset.convergenceLooseAdjust) < 0 && convergence.looseCharacteristics <= 0);
+        });
+    }
+
+    async _onConvergenceLooseChange(event) {
+        if (!this.isEditable) return;
+        const input = event.currentTarget;
+        const raw = String(input.value ?? "").trim();
+        const value = Number(raw);
+        if (!raw || !Number.isSafeInteger(value) || value < 0) {
+            input.value = String(Math.max(0, Math.trunc(Number(this.actor.system.mysticism?.convergence?.looseCharacteristics) || 0)));
+            ui.notifications.warn("Loose Characteristics must be a non-negative whole number.");
+            this._refreshConvergenceDisplay();
+            return;
+        }
+        if (value === Number(this.actor.system.mysticism?.convergence?.looseCharacteristics ?? 0)) {
+            this._refreshConvergenceDisplay(value);
+            return;
+        }
+
+        this._saveScrollPosition();
+        try {
+            await this._updateActorWithoutSheetRender({"system.mysticism.convergence.looseCharacteristics":value});
+            this._refreshConvergenceDisplay(value);
+        } catch (error) {
+            input.value = String(Math.max(0, Math.trunc(Number(this.actor.system.mysticism?.convergence?.looseCharacteristics) || 0)));
+            this._refreshConvergenceDisplay();
+            console.error("Beyond | Could not update Loose Characteristics", error);
+            ui.notifications.error("Could not save Loose Characteristics.");
+        }
+    }
+
+    async _onConvergenceLooseAdjust(event) {
+        event.preventDefault();
+        if (!this.isEditable) return;
+        const delta = Number(event.currentTarget.dataset.convergenceLooseAdjust);
+        if (![-1, 1].includes(delta)) return;
+        const input = this.element.querySelector("[data-convergence-loose]");
+        if (!input) return;
+        const current = Math.max(0, Math.trunc(Number(input.value) || 0));
+        input.value = String(Math.max(0, current + delta));
+        await this._onConvergenceLooseChange({currentTarget:input});
+    }
+
+    async _onConvergenceToggleChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const key = String(field.dataset.convergenceToggle ?? "");
+        if (!["bearingUniqueness", "bearingSefirah"].includes(key)) return;
+        this._saveScrollPosition();
+        try {
+            await this.actor.update({[`system.mysticism.convergence.${key}`]:field.checked});
+        } catch (error) {
+            field.checked = this.actor.system.mysticism?.convergence?.[key] === true;
+            console.error(`Beyond | Could not update Convergence ${key}`, error);
+            ui.notifications.error("Could not save this Convergence setting.");
+        }
+    }
+
+    _getRitualMagicState() {
+        const stored = this.actor.getFlag("Beyond", RITUAL_MAGIC_FLAG) ?? {};
+        return {
+            settings:stored.settings && typeof stored.settings === "object" ? foundry.utils.deepClone(stored.settings) : {},
+            current:stored.current && typeof stored.current === "object" ? foundry.utils.deepClone(stored.current) : null,
+            history:Array.isArray(stored.history) ? foundry.utils.deepClone(stored.history) : []
+        };
+    }
+
+    _getRitualSettingsFromForm() {
+        const getValue = key => this.element.querySelector(`[data-ritual-setting="${key}"]`)?.value;
+        const rawCurrentSequence = this.actor.system.pathway?.sequence?.number;
+        const currentSequence = rawCurrentSequence === null || rawCurrentSequence === undefined || rawCurrentSequence === ""
+            ? Number.NaN
+            : Number(rawCurrentSequence);
+        const effectSequence = Number(getValue("effectSequence"));
+        const maximumSoulHundreds = Math.max(1, 10 - (Number.isInteger(currentSequence) ? currentSequence : 9));
+        const soulHundreds = Number(getValue("soulHundreds"));
+        return {
+            effectSequence:Number.isInteger(effectSequence) && effectSequence >= 0 && effectSequence <= 9
+                ? effectSequence
+                : Number.isInteger(currentSequence) && currentSequence >= 0 && currentSequence <= 9 ? currentSequence : 9,
+            targetType:String(getValue("targetType") ?? "orthodox"),
+            targetName:String(getValue("targetName") ?? "").trim().slice(0, 120),
+            honorific:String(getValue("honorific") ?? "1"),
+            sacrifice:String(getValue("sacrifice") ?? "none"),
+            soulHundreds:Number.isInteger(soulHundreds) ? Math.min(maximumSoulHundreds, Math.max(1, soulHundreds)) : 1
+        };
+    }
+
+    async _onRitualSettingChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const key = String(field.dataset.ritualSetting ?? "");
+        if (!["effectSequence", "targetType", "targetName", "honorific", "sacrifice", "soulHundreds"].includes(key)) return;
+        const stored = this._getRitualMagicState();
+        if (stored.current) return;
+        const settings = {...stored.settings};
+        if (key === "effectSequence") {
+            const value = Number(field.value);
+            if (!Number.isInteger(value) || value < 0 || value > 9) return;
+            settings[key] = value;
+        } else if (key === "soulHundreds") {
+            const value = Number(field.value);
+            const sequence = Number(this.actor.system.pathway?.sequence?.number);
+            const maximum = Math.max(1, 10 - (Number.isInteger(sequence) ? sequence : 9));
+            if (!Number.isInteger(value) || value < 1 || value > maximum) {
+                field.value = String(Math.max(1, Math.min(maximum, Math.trunc(Number(settings.soulHundreds) || 1))));
+                ui.notifications.warn(`100-soul units must be between 1 and ${maximum}.`);
+                return;
+            }
+            settings[key] = value;
+        } else {
+            settings[key] = key === "targetName" ? String(field.value ?? "").trim().slice(0, 120) : String(field.value ?? "");
+        }
+        this._saveScrollPosition();
+        try {
+            await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, {...stored, settings});
+        } catch (error) {
+            console.error("Beyond | Could not save ritual settings", error);
+            ui.notifications.error("Could not save the ritual settings.");
+        }
+    }
+
+    _getRitualAbilityRollData(options, label) {
+        const abilityOptions = [];
+        for (const option of options) {
+            const abilityDefinition = BEYONDER_POWER_ABILITY_OPTIONS.find(entry => entry.value === option.ability);
+            const attributeDefinition = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(entry => entry.value === option.attribute);
+            if (!abilityDefinition || !attributeDefinition) continue;
+            const ability = foundry.utils.getProperty(this.actor.system, `abilities.${abilityDefinition.value}`);
+            const attribute = this.actor.system.attributes?.[attributeDefinition.category]?.[attributeDefinition.value];
+            if (!ability || !attribute) continue;
+            const attributeOption = {
+                value:attributeDefinition.value,
+                label:attributeDefinition.label,
+                attributeValue:Math.max(0, Math.trunc(Number(attribute.value) || 0)),
+                sheetBonus:(Number(attribute.bonus) || 0) + (Number(ability.bonus) || 0)
+            };
+            abilityOptions.push({
+                value:abilityDefinition.value,
+                label:abilityDefinition.label,
+                abilityValue:Math.max(0, Math.trunc(Number(ability.value) || 0)),
+                untrained:Math.max(0, Math.trunc(Number(ability.value) || 0)) === 0,
+                attributeOptions:[attributeOption]
+            });
+        }
+        if (!abilityOptions.length) return null;
+        const selected = abilityOptions[0];
+        const selectedAttribute = selected.attributeOptions[0];
+        const modifierSources = new Map();
+        for (const ability of abilityOptions) {
+            const attribute = ability.attributeOptions[0];
+            for (const modifier of getActorRollModifiers(this.actor, ability.value, attribute.value, "general")) {
+                modifierSources.set(String(modifier.id ?? modifier.name), modifier);
+            }
+        }
+        return {
+            basePool:selected.abilityValue,
+            abilityValue:selected.abilityValue,
+            sheetBonus:selectedAttribute.sheetBonus,
+            baseLabel:"Ability Rating",
+            bonusLabel:"Ability Bonus",
+            actor:this.actor,
+            maxPool:100,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:false,
+            allowWhenActionBlocked:true,
+            abilityKey:selected.value,
+            attributeKey:selectedAttribute.value,
+            abilitySelector:{selected:selected.value, options:abilityOptions},
+            attributeSelector:{selected:selectedAttribute.value, options:selected.attributeOptions},
+            relevantPowers:[...modifierSources.values()],
+            label
+        };
+    }
+
+    async _applyRitualStartingCosts(rules) {
+        const transgressionCost = Math.max(0, Math.trunc(Number(rules.transgressions) || 0)) +
+            Math.max(0, Math.trunc(Number(rules.sacrificeTransgressions) || 0));
+        for (let index = 0; index < transgressionCost; index++) await this._addTransgressionPoint();
+        const stabilityCost = Math.max(0, Math.trunc(Number(rules.sacrificeStability) || 0));
+        if (stabilityCost) {
+            const current = getStabilityValue(this.actor);
+            const next = Math.min(7, current + stabilityCost);
+            const update = {"system.determination.stability.value":next};
+            if (next >= 7 && current < 7) update["system.determination.stability.collapseApplied"] = false;
+            await this.actor.update(update);
+        }
+    }
+
+    async _finishRitual(current, outcome, failureNote = "", catastrophic = false) {
+        const stored = this._getRitualMagicState();
+        const target = RITUAL_TARGET_OPTIONS.find(option => option.value === current.targetType) ?? RITUAL_TARGET_OPTIONS[0];
+        const honorific = RITUAL_HONORIFIC_OPTIONS.find(option => option.value === String(current.honorific)) ?? {label:"One name or symbol"};
+        const sacrifice = RITUAL_SACRIFICE_OPTIONS.find(option => option.value === String(current.sacrifice)) ?? {label:"No sacrifice"};
+        const targetName = String(current.targetName || target.label);
+        const historyEntry = {
+            id:foundry.utils.randomID(),
+            targetName,
+            targetType:current.targetType,
+            targetLabel:target.label,
+            effectSequence:current.effectSequence,
+            gap:current.gap,
+            totalSuccesses:Math.max(0, Math.trunc(Number(current.totalSuccesses) || 0)),
+            successTarget:Math.max(1, Math.trunc(Number(current.target) || 1)),
+            spiritualityCost:Math.max(0, Math.trunc(Number(current.spiritualityCost) || 0)),
+            honorific:String(current.honorific ?? "1"),
+            honorificLabel:honorific.label,
+            sacrifice:String(current.sacrifice ?? "none"),
+            sacrificeLabel:current.sacrifice === "souls"
+                ? `${sacrifice.label} (${Math.max(1, Math.trunc(Number(current.soulHundreds) || 1))} × 100)`
+                : sacrifice.label,
+            outcome,
+            outcomeLabel:outcome === "full" ? "Effect at full strength"
+                : outcome === "reduced" ? "Reduced effect"
+                    : outcome === "cancelled" ? "Cancelled"
+                    : outcome === "expired" ? "Suspension expired"
+                        : catastrophic ? "Catastrophic failure" : "Ritual failed",
+            failureNote:String(failureNote ?? ""),
+            steps:foundry.utils.deepClone(current.steps ?? []),
+            timestamp:Date.now()
+        };
+        const nextHistory = [...stored.history, historyEntry].slice(-50);
+        await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, {
+            settings:stored.settings,
+            current:null,
+            history:nextHistory
+        });
+
+        const effectText = outcome === "full"
+            ? "The requested Beyonder Effect is produced at its requested Sequence."
+            : outcome === "reduced"
+                ? "The effect is reduced by one scale band, its duration is halved, and requested refinements are omitted."
+                : outcome === "cancelled"
+                    ? "The ritual was cancelled. Its progress and components are lost; Spirituality already spent is not returned."
+                : outcome === "expired"
+                    ? "The ritual expired after its one-day suspension window. Progress and components are lost; Spirituality already spent is not returned."
+                    : "The ritual fails.";
+        const catastropheText = catastrophic ? `<p><strong>Catastrophic failure:</strong> ${foundry.utils.escapeHTML(target.failure)}</p>` : "";
+        const failureText = failureNote ? `<p>${foundry.utils.escapeHTML(failureNote)}</p>` : "";
+        const honorificText = String(current.honorific) === "2" ? "The target learns who performed the ritual." : "";
+        const sacrificeLabel = current.sacrifice === "souls"
+            ? `${sacrifice.label} (${Math.max(1, Math.trunc(Number(current.soulHundreds) || 1))} × 100)`
+            : sacrifice.label;
+        try {
+            await ChatMessage.create({
+                speaker:ChatMessage.getSpeaker({actor:this.actor}),
+                content:`<article class="beyond-ritual-card"><h3>Ritual · ${foundry.utils.escapeHTML(targetName)}</h3><p>${foundry.utils.escapeHTML(target.label)} · Effect Sequence ${Number(current.effectSequence)} · Gap ${Number(current.gap)}</p><p>${Math.max(0, Math.trunc(Number(current.totalSuccesses) || 0))}/${Math.max(1, Math.trunc(Number(current.target) || 1))} accumulated successes</p><p>Honorific: ${foundry.utils.escapeHTML(honorific.label)} · Sacrifice: ${foundry.utils.escapeHTML(sacrificeLabel)}</p><p>${foundry.utils.escapeHTML(effectText)}</p>${honorificText ? `<p>${honorificText}</p>` : ""}${failureText}${catastropheText}</article>`
+            });
+        } catch (error) {
+            console.error("Beyond | Could not post ritual result", error);
+            ui.notifications.warn("The ritual was recorded, but its chat card could not be posted.");
+        }
+
+        if (outcome === "cancelled") return;
+        if (catastrophic && current.targetType === "demon") {
+            await this._addTransgressionPoint();
+            await this._onStabilityRoll({allowRepeat:true});
+        } else if (current.stabilityAtEnd) {
+            await this._onStabilityRoll({allowRepeat:true});
+        }
+    }
+
+    _renderRitualHistoryContent(history) {
+        const entries = history.length
+            ? history.map((entry, index) => ({entry, index})).reverse().map(({entry, index}) => {
+                const historyId = String(entry.id ?? `legacy-${entry.timestamp ?? index}`);
+                return `
+                <li class="ritual-history-entry">
+                    <header>
+                        <strong>${foundry.utils.escapeHTML(String(entry.targetName || entry.targetLabel || "Unnamed ritual"))}</strong>
+                        <time>${foundry.utils.escapeHTML(entry.timestamp ? new Date(entry.timestamp).toLocaleString() : "")}</time>
+                        ${this.isEditable ? `<button type="button" class="ritual-history-remove" data-remove-ritual-history="${foundry.utils.escapeHTML(historyId)}">Remove</button>` : ""}
+                    </header>
+                    <p>${foundry.utils.escapeHTML(String(entry.targetLabel ?? ""))} · S.${Number(entry.effectSequence)} · Gap ${Number(entry.gap)}</p>
+                    <p>${foundry.utils.escapeHTML(String(entry.outcomeLabel ?? ""))} · ${Math.max(0, Math.trunc(Number(entry.totalSuccesses) || 0))}/${Math.max(1, Math.trunc(Number(entry.successTarget) || 1))} successes · ${Math.max(0, Math.trunc(Number(entry.spiritualityCost) || 0))} Spirituality</p>
+                    <p>Honorific: ${foundry.utils.escapeHTML(String(entry.honorificLabel ?? ""))} · Sacrifice: ${foundry.utils.escapeHTML(String(entry.sacrificeLabel ?? ""))}</p>
+                    ${entry.failureNote ? `<p>${foundry.utils.escapeHTML(String(entry.failureNote))}</p>` : ""}
+                </li>
+            `;
+            }).join("")
+            : `<li class="empty">No rituals recorded yet.</li>`;
+        return `<div class="ritual-history-popup"><ol class="ritual-history-list">${entries}</ol></div>`;
+    }
+
+    async _openRitualHistory() {
+        const history = this._getRitualMagicState().history;
+        await foundry.applications.api.DialogV2.input({
+            classes:["beyond-progression-dialog", "ritual-history-dialog"],
+            window:{title:"Ritual History"},
+            position:{width:720},
+            rejectClose:false,
+            content:this._renderRitualHistoryContent(history),
+            ok:{label:"Close"},
+            render:(event, dialog) => {
+                const bindRemoveButtons = () => {
+                    dialog.element.querySelectorAll("[data-remove-ritual-history]").forEach(button => {
+                        button.addEventListener("click", async clickEvent => {
+                            clickEvent.preventDefault();
+                            clickEvent.stopPropagation();
+                            if (!this.isEditable || this._ritualHistoryRemovePending) return;
+                            const historyId = String(button.dataset.removeRitualHistory ?? "");
+                            if (!historyId) return;
+                            const stored = this._getRitualMagicState();
+                            const nextHistory = stored.history.filter((entry, index) => {
+                                const entryId = String(entry.id ?? `legacy-${entry.timestamp ?? index}`);
+                                return entryId !== historyId;
+                            });
+                            if (nextHistory.length === stored.history.length) return;
+                            this._ritualHistoryRemovePending = true;
+                            try {
+                                this._saveScrollPosition();
+                                await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, {...stored, history:nextHistory});
+                                const content = dialog.element.querySelector(".ritual-history-popup");
+                                if (content) content.outerHTML = this._renderRitualHistoryContent(nextHistory);
+                                bindRemoveButtons();
+                            } catch (error) {
+                                console.error("Beyond | Could not remove ritual history entry", error);
+                                ui.notifications.error("Could not remove this ritual history entry.");
+                            } finally {
+                                this._ritualHistoryRemovePending = false;
+                            }
+                        });
+                    });
+                };
+                bindRemoveButtons();
+            }
+        });
+    }
+
+    async _onRitualStep(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable || this._ritualActionInProgress) return;
+        this._ritualActionInProgress = true;
+        try {
+            const stepKey = String(event.currentTarget?.dataset.ritualStep ?? "");
+            const stepIndex = RITUAL_STEPS.findIndex(step => step.key === stepKey);
+            if (stepIndex < 0) return;
+            const stored = this._getRitualMagicState();
+            let current = stored.current && ["active", "suspended"].includes(stored.current.status)
+                ? stored.current
+                : null;
+            const starting = !current;
+            if (starting && stepKey !== "requirements") return;
+            if (!starting && (current.status !== "active" || Number(current.nextStep) !== stepIndex)) return;
+
+            if (stepKey === "closing") {
+                current.steps = [...(current.steps ?? []), {key:"closing", successes:0, timestamp:Date.now()}];
+                const outcome = Number(current.totalSuccesses) >= Number(current.target) ? "full" : "reduced";
+                await this._finishRitual(current, outcome);
+                return;
+            }
+
+            const settings = starting ? this._getRitualSettingsFromForm() : current;
+            const rawPractitionerSequence = starting
+                ? this.actor.system.pathway?.sequence?.number
+                : current.practitionerSequence;
+            const practitionerSequence = rawPractitionerSequence === null || rawPractitionerSequence === undefined || rawPractitionerSequence === ""
+                ? Number.NaN
+                : Number(rawPractitionerSequence);
+            if (!Number.isInteger(practitionerSequence) || practitionerSequence < 0 || practitionerSequence > 9) {
+                ui.notifications.warn("Assign a valid Pathway Sequence before starting a ritual.");
+                return;
+            }
+            if (starting && settings.targetType === "demon" && settings.sacrifice === "none") {
+                ui.notifications.warn("A ritual targeting a Demon or Outer Deity requires a sacrifice.");
+                return;
+            }
+            const rules = getRitualParameters(practitionerSequence, settings.effectSequence, settings.honorific, settings.sacrifice, settings.soulHundreds);
+            if (starting && getUsableSpirituality(this.actor) < rules.spiritualityCost) {
+                ui.notifications.warn(`This ritual requires ${rules.spiritualityCost} Spirituality; only ${getUsableSpirituality(this.actor)} is available.`);
+                return;
+            }
+
+            const step = RITUAL_STEPS[stepIndex];
+            const rollData = this._getRitualAbilityRollData(step.options, `Ritual · ${step.rollLabel}`);
+            if (!rollData) {
+                ui.notifications.warn(`The ${step.label} roll needs its listed Attribute and Ability on the character sheet.`);
+                return;
+            }
+            const missingPenalty = starting || stepIndex === 0 ? 0 : Math.max(0, Math.trunc(Number(current.missingComponents) || 0));
+            const honorificBonus = stepKey === "incantation" ? rules.honorificDice : 0;
+            const totalDiceAdjustment = -rules.dicePenalty - missingPenalty + honorificBonus;
+            const notes = {
+                requirements:"Missing components impose -1 die each on every following step.",
+                altar:"If this step fails, make a Stability roll at the end of the ritual.",
+                wall:"On failure, the Narrator chooses what comes through the Spirituality Wall.",
+                symbol:"On failure, the Narrator changes one detail of the requested effect.",
+                incantation:"If this roll has no success, the ritual fails. A Catastrophic Failure applies the target's failure result.",
+            };
+            this._saveScrollPosition();
+            const result = await rollD10Pool({
+                ...rollData,
+                difficulty:rules.difficulty,
+                situational:totalDiceAdjustment,
+                fixedSpiritualityCost:starting ? rules.spiritualityCost : 0,
+                fixedSpiritualityCostLabel:"Ritual",
+                label:`Ritual · ${step.rollLabel}`,
+                extraDialogContent:`<p class="ritual-roll-note">Gap penalty: -${rules.dicePenalty} dice.${missingPenalty ? ` Missing components: -${missingPenalty} dice.` : ""}${honorificBonus ? ` Honorific names: +${honorificBonus} dice.` : ""} ${foundry.utils.escapeHTML(notes[stepKey] ?? "")}</p>`,
+                successDescription:notes[stepKey] ?? "Each success contributes to the ritual's success target."
+            });
+            if (!result) return;
+            if (starting && Number(result.spiritualityCost) !== rules.spiritualityCost) {
+                ui.notifications.warn("The ritual's Spirituality cost was not paid, so it did not begin.");
+                return;
+            }
+
+            const stepResult = {
+                key:stepKey,
+                successes:Math.max(0, Math.trunc(Number(result.successes) || 0)),
+                ones:Math.max(0, Math.trunc(Number(result.ones) || 0)),
+                difficulty:Math.max(3, Math.trunc(Number(result.difficulty) || rules.difficulty)),
+                timestamp:Date.now()
+            };
+            if (starting) {
+                current = {
+                    ...settings,
+                    id:foundry.utils.randomID(),
+                    practitionerSequence,
+                    ...rules,
+                    status:"active",
+                    nextStep:1,
+                    missingComponents:0,
+                    totalSuccesses:rules.sacrificeSuccesses + stepResult.successes,
+                    stabilityAtEnd:rules.stabilityAtEnd,
+                    steps:[stepResult],
+                    startedAt:Date.now(),
+                    upfrontCostsApplied:false
+                };
+                await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, {settings, current, history:stored.history});
+                await this._applyRitualStartingCosts(rules);
+                current.upfrontCostsApplied = true;
+            } else {
+                current.steps = [...(current.steps ?? []), stepResult];
+                current.totalSuccesses = Math.max(0, Math.trunc(Number(current.totalSuccesses) || 0)) + stepResult.successes;
+                current.nextStep = stepIndex + 1;
+                if (stepKey === "altar" && stepResult.successes < 1) current.stabilityAtEnd = true;
+            }
+
+            if (stepKey === "incantation" && stepResult.successes < 1) {
+                const catastrophic = stepResult.ones > 0;
+                const target = RITUAL_TARGET_OPTIONS.find(option => option.value === current.targetType) ?? RITUAL_TARGET_OPTIONS[0];
+                await this._finishRitual(current, "failed", catastrophic ? target.failure : "Incantation produced no successes.", catastrophic);
+                return;
+            }
+            const updated = this._getRitualMagicState();
+            await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, {
+                settings:updated.settings,
+                current,
+                history:updated.history
+            });
+        } catch (error) {
+            console.error("Beyond | Could not resolve ritual step", error);
+            ui.notifications.error("Could not save this ritual step.");
+        } finally {
+            this._ritualActionInProgress = false;
+        }
+    }
+
+    async _onRitualMissingComponentsChange(event) {
+        if (!this.isEditable) return;
+        const input = event.currentTarget;
+        const raw = String(input.value ?? "").trim();
+        const value = Number(raw);
+        const stored = this._getRitualMagicState();
+        if (!stored.current || !stored.current.steps?.some(step => step.key === "requirements")) return;
+        if (!raw || !Number.isSafeInteger(value) || value < 0 || value > 99) {
+            input.value = String(Math.max(0, Math.trunc(Number(stored.current.missingComponents) || 0)));
+            ui.notifications.warn("Missing components must be a whole number from 0 to 99.");
+            return;
+        }
+        stored.current.missingComponents = value;
+        this._saveScrollPosition();
+        await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, stored);
+    }
+
+    async _onLeaveRitualOpen(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable || this._ritualActionInProgress) return;
+        const current = this._getRitualMagicState().current;
+        if (!current || current.status !== "active" || Number(current.nextStep) !== RITUAL_STEPS.length - 1) return;
+        this._ritualActionInProgress = true;
+        try {
+            current.steps = [...(current.steps ?? []), {key:"closing", successes:0, leftOpen:true, timestamp:Date.now()}];
+            await this.actor.setFlag("Beyond", RITUAL_OPEN_STABILITY_PENALTY_FLAG, true);
+            const outcome = Number(current.totalSuccesses) >= Number(current.target) ? "full" : "reduced";
+            await this._finishRitual(current, outcome, "The ritual was left open. Stability rolls have +1 difficulty until a Long Rest.");
+        } catch (error) {
+            console.error("Beyond | Could not leave ritual open", error);
+            ui.notifications.error("Could not finish the ritual with its Spirituality Wall open.");
+        } finally {
+            this._ritualActionInProgress = false;
+        }
+    }
+
+    async _onSuspendRitual(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable || this._ritualActionInProgress) return;
+        const stored = this._getRitualMagicState();
+        const current = stored.current;
+        if (!current || current.status !== "active") return;
+        this._ritualActionInProgress = true;
+        try {
+            const rollData = this._getRitualAbilityRollData([{attribute:"wisdom", ability:"knowledges.Mysticism"}], "Suspend Ritual");
+            if (!rollData) {
+                ui.notifications.warn("Suspending a ritual needs Wisdom and Mysticism on the character sheet.");
+                return;
+            }
+            this._saveScrollPosition();
+            const result = await rollD10Pool({
+                ...rollData,
+                difficulty:8,
+                label:"Suspend Ritual",
+                allowDifficultyEdit:false,
+                extraDialogContent:"<p>Wisdom + Mysticism, difficulty 8. Success preserves progress and invested Spirituality for up to one in-world day.</p>",
+                successDescription:"On a success, accumulated successes and invested Spirituality remain frozen for up to one day of fiction."
+            });
+            if (!result) return;
+            if (result.successes >= 1) {
+                current.status = "suspended";
+                current.suspendedAtWorldTime = Number(game.time?.worldTime) || 0;
+                await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, {...stored, current});
+                ui.notifications.info("The ritual is suspended. Resume it within one in-world day.");
+            } else if (result.ones > 0) {
+                const target = RITUAL_TARGET_OPTIONS.find(option => option.value === current.targetType) ?? RITUAL_TARGET_OPTIONS[0];
+                await this._finishRitual(current, "failed", target.failure, true);
+            } else {
+                current.totalSuccesses = Math.floor(Math.max(0, Number(current.totalSuccesses) || 0) / 2);
+                await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, {...stored, current});
+                ui.notifications.info("Suspending failed. Half the accumulated successes are lost; the ritual remains active.");
+            }
+        } catch (error) {
+            console.error("Beyond | Could not suspend ritual", error);
+            ui.notifications.error("Could not resolve the ritual suspension roll.");
+        } finally {
+            this._ritualActionInProgress = false;
+        }
+    }
+
+    async _onCancelRitual(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable || this._ritualActionInProgress) return;
+        const current = this._getRitualMagicState().current;
+        if (!current || !["active", "suspended"].includes(current.status)) return;
+        const ritualId = String(current.id ?? current.startedAt ?? "");
+        this._ritualActionInProgress = true;
+        this._saveScrollPosition();
+        try {
+            const confirmed = await foundry.applications.api.DialogV2.confirm({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Cancel Ritual?"},
+                content:`<p>Cancel the ritual targeting <strong>${foundry.utils.escapeHTML(String(current.targetName || current.targetType || "the selected target"))}</strong>?</p><p>Accumulated progress and components are lost. Spirituality already spent will not be refunded.</p>`,
+                rejectClose:false,
+                modal:true
+            });
+            if (!confirmed) return;
+            const latest = this._getRitualMagicState().current;
+            if (!latest || String(latest.id ?? latest.startedAt ?? "") !== ritualId) return;
+            await this._finishRitual(latest, "cancelled", "The ritual was cancelled before Closing.");
+            ui.notifications.info("Ritual cancelled. Spirituality already spent was not refunded.");
+        } catch (error) {
+            console.error("Beyond | Could not cancel ritual", error);
+            ui.notifications.error("Could not cancel this ritual.");
+        } finally {
+            this._ritualActionInProgress = false;
+        }
+    }
+
+    async _onResumeRitual(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable) return;
+        const stored = this._getRitualMagicState();
+        const current = stored.current;
+        if (!current || current.status !== "suspended") return;
+        const now = Number(game.time?.worldTime);
+        const suspendedAt = Number(current.suspendedAtWorldTime);
+        if (Number.isFinite(now) && Number.isFinite(suspendedAt) && now - suspendedAt > 86400) {
+            await this._finishRitual(current, "expired", "The suspension lasted longer than one in-world day.");
+            ui.notifications.warn("The ritual's one-day suspension window expired. Its progress and components are lost.");
+            return;
+        }
+        current.status = "active";
+        delete current.suspendedAtWorldTime;
+        await this.actor.setFlag("Beyond", RITUAL_MAGIC_FLAG, {...stored, current});
+    }
+
+    async _onConvergenceRoll(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable) return;
+        const wisdom = this.actor.system.attributes?.mental?.wisdom;
+        const occult = this.actor.system.abilities?.knowledges?.Occult;
+        if (!wisdom || !occult) {
+            ui.notifications.warn("Convergence needs Wisdom and Occult on the character sheet.");
+            return;
+        }
+        const wisdomValue = Math.max(0, Math.trunc(Number(wisdom.value) || 0));
+        const occultValue = Math.max(0, Math.trunc(Number(occult.value) || 0));
+        const level = getConvergenceState(this.actor).currentLevel;
+        const sheetBonus = (Number(wisdom.bonus) || 0) + (Number(occult.bonus) || 0);
+        this._saveScrollPosition();
+        await rollD10Pool({
+            basePool:occultValue,
+            abilityValue:occultValue,
+            difficulty:6,
+            label:"Convergence Roll",
+            baseLabel:"Occult",
+            bonusLabel:"Ability Bonus",
+            actor:this.actor,
+            maxPool:100,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:false,
+            allowWhenActionBlocked:true,
+            abilityKey:"knowledges.Occult",
+            relevantPowers:getActorRollModifiers(this.actor, "knowledges.Occult", "wisdom", "general"),
+            abilitySelector:{
+                selected:"knowledges.Occult",
+                options:[{
+                    value:"knowledges.Occult",
+                    label:"Occult",
+                    abilityValue:occultValue,
+                    attributeOptions:[{
+                        value:"wisdom",
+                        label:"Wisdom",
+                        attributeValue:wisdomValue,
+                        sheetBonus
+                    }]
+                }]
+            },
+            attributeSelector:{
+                selected:"wisdom",
+                options:[{
+                    value:"wisdom",
+                    label:"Wisdom",
+                    attributeValue:wisdomValue,
+                    sheetBonus
+                }]
+            },
+            situational:level,
+            extraDialogContent:`<p class="convergence-roll-dialog-note">Convergence Level: +${level} dice.</p>`,
+            successDescription:"Nothing converges this time."
+        });
+    }
+
     async _onStabilityRoll({triggerName = null, allowRepeat = false} = {}) {
         if (!this.isEditable) return;
 
@@ -3146,7 +3862,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     String(entry.trigger ?? "").trim().toLocaleLowerCase() === triggerKey &&
                     String(entry.sceneId ?? "") === sceneId
                 ),
-                difficultyPenalty:stabilityPenalty + residuePenalty + Math.max(-2, Math.min(2, Math.trunc(Number(situationalValue) || 0))),
+                difficultyPenalty:stabilityPenalty + residuePenalty + (this.actor.getFlag("Beyond", RITUAL_OPEN_STABILITY_PENALTY_FLAG) === true ? 1 : 0) + Math.max(-2, Math.min(2, Math.trunc(Number(situationalValue) || 0))),
                 difficulty:baseDifficulty
             };
         };
@@ -3170,6 +3886,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         <input type="number" name="stabilityNewDifficulty" min="3" max="10" step="1" value="6">
                     </label>
                 </div>`}
+                ${this.actor.getFlag("Beyond", RITUAL_OPEN_STABILITY_PENALTY_FLAG) === true ? `<p>Ritual left open: +1 difficulty until your next Long Rest.</p>` : ""}
                 <div class="stability-roll-preview">
                     <span>Exposure</span><strong data-stability-exposure>1</strong>
                     <span>Roll difficulty</span><strong data-stability-difficulty>6</strong>
@@ -5855,6 +6572,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             await this.actor.update(update);
             await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG);
             await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG);
+            await this.actor.unsetFlag("Beyond", RITUAL_OPEN_STABILITY_PENALTY_FLAG);
             ui.notifications.info(`Long Rest completed${sick ? " (Sick halved Integrity recovery)" : ""}${spiritualityRestHours ? "; Spirituality fully restored" : ""}.`);
             return;
         }
@@ -6276,6 +6994,44 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         this.element.querySelector("[data-sequence-roll]")?.addEventListener("click", event => {
             void this._onSequenceRoll(event);
+        });
+
+        this.element.querySelectorAll("[data-convergence-roll]").forEach(button => {
+            button.addEventListener("click", event => void this._onConvergenceRoll(event));
+        });
+        this.element.querySelectorAll("[data-convergence-loose]").forEach(input => {
+            input.addEventListener("change", event => void this._onConvergenceLooseChange(event));
+        });
+        this.element.querySelectorAll("[data-convergence-loose-adjust]").forEach(button => {
+            button.addEventListener("click", event => void this._onConvergenceLooseAdjust(event));
+        });
+        this.element.querySelectorAll("[data-convergence-toggle]").forEach(input => {
+            input.addEventListener("change", event => void this._onConvergenceToggleChange(event));
+        });
+        this.element.querySelectorAll("[data-ritual-setting]").forEach(field => {
+            field.addEventListener("change", event => void this._onRitualSettingChange(event));
+        });
+        this.element.querySelector("[data-open-ritual-history]")?.addEventListener("click", event => {
+            event.preventDefault();
+            void this._openRitualHistory();
+        });
+        this.element.querySelectorAll("[data-ritual-step]").forEach(button => {
+            button.addEventListener("click", event => void this._onRitualStep(event));
+        });
+        this.element.querySelector("[data-ritual-leave-open]")?.addEventListener("click", event => {
+            void this._onLeaveRitualOpen(event);
+        });
+        this.element.querySelectorAll("[data-ritual-missing-components]").forEach(input => {
+            input.addEventListener("change", event => void this._onRitualMissingComponentsChange(event));
+        });
+        this.element.querySelector("[data-ritual-suspend]")?.addEventListener("click", event => {
+            void this._onSuspendRitual(event);
+        });
+        this.element.querySelector("[data-ritual-cancel]")?.addEventListener("click", event => {
+            void this._onCancelRitual(event);
+        });
+        this.element.querySelector("[data-ritual-resume]")?.addEventListener("click", event => {
+            void this._onResumeRitual(event);
         });
 
         this.element.querySelectorAll("[data-social-field]").forEach(field => {

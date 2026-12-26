@@ -1,0 +1,249 @@
+<div class="sheet-page" data-page="attributes">
+
+            <div class="attribute-list">
+                <h2>Attributes</h2>
+
+                <label class="section-lock">
+                <input type="checkbox" data-lock="attributes"  
+                    {{#if attributeLocked}}checked{{/if}}
+                    {{#unless editable}}disabled{{/unless}}>
+                <img class="lock-icon"
+                src="systems/Beyond/assets/icons/{{#if attributeLocked}}lock-closed{{else}}lock-open{{/if}}.svg"
+                alt="Toggle section lock" data-tooltip-direction="DOWN" data-tooltip="Lock editing of attribute scores">
+                </label>
+
+                <button type="button" class="section-reset" data-reset-bonuses="attributes"  data-tooltip-direction="DOWN" data-tooltip="Reset all attribute bonuses">
+                <img src="systems/Beyond/assets/icons/reset.svg" alt="Reset bonuses">
+                </button>
+
+                <div class="attribute-main">
+
+                    {{#each attributeDots as |attributes category|}}
+                        <div class="attribute-cat">
+
+                            <div class="category-header">
+                                <h3>{{category}} <span class="category-point-total" data-category-total>- {{attributes.totalPoints}}</span></h3>
+
+                                <div class="category-importance">
+                                    {{#each @root.importanceOptions as |importance|}}
+                                        <label>
+                                            <input type="radio"
+                                                name="system.attributes.{{category}}.importance"
+                                                value="{{importance}}"
+                                                {{#if (eq attributes.importance importance)}}checked{{/if}}
+                                                {{#unless @root.editable}}disabled{{/unless}}>
+                                            <span>{{lookup @root.importanceInitials importance}}</span>
+                                        </label>
+                                    {{/each}}
+                                </div>
+                            </div>
+
+                            {{#each attributes as |attribute name|}}
+                                {{#unless (or (eq name "importance") (eq name "categories") (eq name "totalPoints"))}}
+                                    <div class="attribute-row">
+                                        <label class="attribute-name {{#if attribute.mythicDiceCount}}mythic-enhanced{{/if}}"
+                                            data-roll-type="attribute"
+                                            data-category="{{category}}"
+                                            data-name="{{name}}"
+                                            data-tooltip="Click to roll">
+                                            {{name}}
+                                        </label>
+
+                                        <div class="attribute-controls">
+                                            <div class="attribute-dots">
+                                                {{#each attribute.dots as |dot|}}
+                                                    <label class="attribute-dot {{#if dot.locked}}locked{{/if}} {{#if dot.creationCap}}creation-cap{{/if}} {{#if dot.mythicEnhanced}}mythic-enhanced{{/if}}">
+                                                        <input type="checkbox"
+                                                            data-path="system.attributes.{{category}}.{{name}}.value"
+                                                            value="{{dot.value}}"
+                                                            {{#if dot.checked}}checked{{/if}}
+                                                            {{#if dot.locked}}disabled{{/if}}
+                                                            {{#unless dot.editable}}disabled{{/unless}}>
+                                                        <span></span>
+                                                    </label>
+                                                {{/each}}
+                                            </div>
+
+                                            <div class="attribute-bonus-control">
+                                                <button type="button"
+                                                    class="attribute-bonus-button"
+                                                    data-delta="-1"
+                                                    {{#unless @root.editable}}disabled{{/unless}}>−</button>
+
+                                                <input type="number"
+                                                    class="attribute-bonus"
+                                                    name="system.attributes.{{category}}.{{name}}.bonus"
+                                                    value="{{attribute.bonus}}"
+                                                    step="1"
+                                                    {{#unless @root.editable}}disabled{{/unless}}>
+
+                                                <button type="button"
+                                                    class="attribute-bonus-button"
+                                                    data-delta="1"
+                                                    {{#unless @root.editable}}disabled{{/unless}}>+</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                {{/unless}}
+                            {{/each}}
+
+                        </div>
+                    {{/each}}
+
+                </div>
+            </div>
+
+            <div class="ability-list">
+                <h2>Abilities</h2>
+
+                <label class="section-lock">
+                <input type="checkbox" data-lock="abilities"
+                    {{#if abilityLocked}}checked{{/if}}
+                    {{#unless editable}}disabled{{/unless}}>
+                    
+                <img class="lock-icon"
+                src="systems/Beyond/assets/icons/{{#if abilityLocked}}lock-closed{{else}}lock-open{{/if}}.svg"
+                alt="Toggle section lock" data-tooltip-direction="DOWN" data-tooltip="Lock editing of ability scores">
+                </label>
+
+                <button type="button" class="section-reset" data-reset-bonuses="abilities" data-tooltip-direction="DOWN" data-tooltip="Reset all ability bonuses">
+                <img src="systems/Beyond/assets/icons/reset.svg" alt="Reset bonuses">
+                </button>
+
+                <div class="ability-main">
+
+                    {{#each abilityGroups as |group category|}}
+                        <div class="ability-category">
+
+                            <div class="category-header">
+                                <h3>{{category}} <span class="category-point-total" data-category-total>- {{group.totalPoints}}</span></h3>
+
+                                <div class="category-importance">
+                                    {{#each @root.importanceOptions as |importance|}}
+                                        <label>
+                                            <input type="radio"
+                                                name="system.abilities.{{category}}.importance"
+                                                value="{{importance}}"
+                                                {{#if (eq group.importance importance)}}checked{{/if}}
+                                                {{#unless @root.editable}}disabled{{/unless}}>
+                                            <span>{{lookup @root.importanceInitials importance}}</span>
+                                        </label>
+                                    {{/each}}
+                                </div>
+                            </div>
+
+                            {{#each group.abilities as |ability|}}
+                                <div class="ability-row">
+                                    <div class="ability-controls">
+
+                                        <span class="ability-name"
+                                            data-roll-type="ability"
+                                            data-category="{{category}}"
+                                            data-name="{{ability.name}}"
+                                            data-tooltip="Click to roll">
+                                            {{ability.label}}{{#if ability.dangerous}}<span class="dangerous-knowledge"> ✟</span>{{/if}}
+                                        </span>
+
+                                        <div class="ability-dots">
+                                            {{#each ability.dots as |dot|}}
+                                                <label class="ability-dot {{#if dot.locked}}locked{{/if}}">
+                                                    <input type="checkbox"
+                                                        data-path="system.abilities.{{category}}.{{ability.name}}.value"
+                                                        value="{{dot.value}}"
+                                                        {{#if dot.checked}}checked{{/if}}
+                                                        {{#if dot.locked}}disabled{{/if}}
+                                                        {{#unless dot.editable}}disabled{{/unless}}>
+                                                    <span></span>
+                                                </label>
+                                            {{/each}}
+                                        </div>
+
+                                        <div class="ability-bonus-control">
+                                            <button type="button"
+                                                class="ability-bonus-button"
+                                                data-delta="-1"
+                                                {{#unless @root.editable}}disabled{{/unless}}>−</button>
+
+                                            <input type="number"
+                                                class="ability-bonus"
+                                                name="system.abilities.{{category}}.{{ability.name}}.bonus"
+                                                value="{{ability.bonus}}"
+                                                step="1"
+                                                {{#unless @root.editable}}disabled{{/unless}}>
+
+                                            <button type="button"
+                                                class="ability-bonus-button"
+                                                data-delta="1"
+                                                {{#unless @root.editable}}disabled{{/unless}}>+</button>
+                                        </div>
+
+                                    </div>
+                                </div>
+                            {{/each}}
+
+                        </div>
+                    {{/each}}
+
+                </div>
+            </div>
+
+            <!-- BACKGROUNDS -->
+            <div class="background-list">
+                <h2>Backgrounds</h2>
+
+                <label class="section-lock">
+                <input type="checkbox" data-lock="backgrounds" 
+                    {{#if backgroundLocked}}checked{{/if}}
+                    {{#unless editable}}disabled{{/unless}}>
+                <img class="lock-icon"
+                src="systems/Beyond/assets/icons/{{#if backgroundLocked}}lock-closed{{else}}lock-open{{/if}}.svg"
+                alt="Toggle section lock" data-tooltip-direction="DOWN" data-tooltip="Lock editing of backgrounds">
+                </label>
+
+                <div class="background-main">
+                    {{#each backgroundGroups as |background|}}
+                        <div class="background-row">
+
+                            <label class="background-name">{{background.label}}</label>
+
+                            <div class="background-controls">
+
+                                <!-- Basic Levels -->
+                                <div class="background-basic-dots">
+                                    {{#each background.valueDots as |dot|}}
+                                        <label class="attribute-dot background-dot {{#if dot.sequenceBased}}sequence-spirituality-level{{/if}}">
+                                            <input type="checkbox"
+                                                data-path="system.backgrounds.{{background.name}}.value"
+                                                value="{{dot.value}}"
+                                                aria-label="{{background.label}} background level {{dot.value}}"
+                                                title="{{background.label}} level {{dot.value}}"
+                                                {{#if dot.checked}}checked{{/if}}
+                                                {{#unless dot.editable}}disabled{{/unless}}>
+                                            <span></span>
+                                        </label>
+                                    {{/each}}
+                                </div>
+
+                                    <!-- Legendary Levels -->
+                                    <div class="background-legendary-dots">
+                                        {{#each background.legendaryDots as |dot|}}
+                                            <label class="attribute-dot background-dot background-legendary-dot {{#if dot.sequenceBased}}sequence-spirituality-level{{/if}}">
+                                                <input type="checkbox"
+                                                    data-path="system.backgrounds.{{background.name}}.legendary"
+                                                    value="{{dot.value}}"
+                                                    aria-label="{{background.label}} background level {{dot.value}}"
+                                                    title="{{background.label}} level {{dot.value}}"
+                                                    {{#if dot.checked}}checked{{/if}}
+                                                    {{#unless dot.editable}}disabled{{/unless}}>
+                                                <span>{{#if dot.checked}}✦{{else}}✧{{/if}}</span>
+                                            </label>
+                                        {{/each}}
+                                    </div>
+
+                            </div>
+                        </div>
+                    {{/each}}
+                </div>
+            </div>
+
+        </div>

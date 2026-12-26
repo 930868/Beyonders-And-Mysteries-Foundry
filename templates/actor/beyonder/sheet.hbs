@@ -1,0 +1,182 @@
+
+<div class="beyonder-sheet">
+
+    <div class="sheet-quick-actions">
+        <div class="sheet-primary-actions">
+            <button type="button" class="interlude-button" data-open-page="interlude">Interlude</button>
+            <section class="sheet-rule-controls" aria-label="Combat rules">
+                <label class="sheet-rule-toggle">
+                    <input type="checkbox" data-advantageous-sequences-toggle
+                        data-tooltip="When your Sequence is more advanced, its Sequence Point difference adds automatic successes to rolls."
+                        title="When your Sequence is more advanced, its Sequence Point difference adds automatic successes to rolls."
+                        {{#if system.combatRules.advantageousSequences}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                    <span>Advantageous Sequences</span>
+                </label>
+                {{#if system.combatRules.advantageousSequences}}
+                    <select class="sheet-rule-sequence-select" data-advantageous-sequences-average {{#unless editable}}disabled{{/unless}}>
+                        <option value="" {{#unless hasAverageEnemySequence}}selected{{/unless}}>Enemy's Sequence</option>
+                        {{#each enemyAverageSequenceOptions as |option|}}
+                            <option value="{{option.number}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                        {{/each}}
+                    </select>
+                {{/if}}
+            </section>
+        </div>
+        <div class="sheet-rest-actions">
+            <button type="button" data-sheet-action="scene">Scene</button>
+            <button type="button" data-sheet-action="short-rest" {{#unless editable}}disabled{{/unless}}>Short Rest</button>
+            <button type="button" data-sheet-action="long-rest" {{#unless editable}}disabled{{/unless}}>Long Rest</button>
+            <button type="button" data-sheet-action="repose" {{#unless editable}}disabled{{/unless}}>Repose</button>
+        </div>
+    </div>
+
+    <header class="identity">
+
+        <div class="character-portrait" data-action="edit-portrait" role="button" tabindex="0" data-tooltip="Change portrait">
+        <img src="{{actor.img}}" alt="{{actor.name}}'s portrait">
+        </div>
+
+        <div class="identity-content">
+            <h1>Record of Identity</h1>
+        <!-- Row 1: Character identity -->
+        <div class="identity-row">
+            <label class="character-name">
+                <input type="text" name="name" value="{{actor.name}}" {{#unless editable}}disabled{{/unless}}>
+                Character Name
+            </label>
+
+            <label class="player">
+                <input type="text" name="system.details.playerName" value="{{system.details.playerName}}" {{#unless editable}}disabled{{/unless}}>
+                Player
+            </label>
+
+            <label class="archetype">
+                <input type="text" name="system.details.archetype" value="{{system.details.archetype}}" {{#unless editable}}disabled{{/unless}}>
+                Archetype
+            </label>
+        </div>
+        
+        <!-- Row 2: Pathway information -->
+        <div class="identity-row">
+            <label class="pathway">
+                <input type="text" value="{{system.pathway.pathway.name}}" disabled>
+                Pathway of the Divine
+            </label>
+
+            <label class="sequence">
+                <input type="text" value="{{system.pathway.sequence.number}}" disabled>
+                Sequence
+            </label>
+
+            <label class="sequence-title">
+                <input type="text" value="{{system.pathway.sequence.name}}" disabled>
+                Sequence Title
+            </label>
+
+            <label class="tier">
+                <input type="text" value="{{tierLabel}}" disabled>
+                Tier
+            </label>
+        </div>
+
+        <!-- Row 3: Organization and experience -->
+        <div class="identity-row">
+            <label class="organization">
+                <input type="text" name="system.details.organization" value="{{system.details.organization}}" {{#unless editable}}disabled{{/unless}}>
+                Organization / Church
+            </label>
+
+            <label class="honorific">
+                <textarea name="system.details.honorificName" rows="1" {{#unless editable}}disabled{{/unless}}>{{system.details.honorificName}}</textarea>
+                Honorific Name
+            </label>
+
+            <label class="experience">
+                <input type="number" name="system.details.totalExperience" value="{{system.details.totalExperience}}" min="0" {{#unless editable}}disabled{{/unless}}>
+                Total Experience
+            </label>
+        </div>
+        </div>
+    </header>
+
+    {{#if combatTurnStatus.visible}}
+        <section class="combat-turn-status" aria-label="Combat turn status">
+            <div class="combat-turn-status-value"><span>Initiative:</span><strong data-combat-initiative-value>{{combatTurnStatus.initiativeLabel}}</strong></div>
+            <label class="combat-turn-status-toggle">
+                <input type="checkbox" data-combat-status-toggle="mainActionUsed" {{#if combatTurnStatus.mainActionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Main Action</span>
+            </label>
+            <div class="combat-turn-status-value combat-turn-movement"><span>Movement:</span><strong>{{combatTurnStatus.movementLabel}} / {{combatTurnStatus.maxMovementLabel}} M</strong></div>
+            <label class="combat-turn-status-toggle">
+                <input type="checkbox" data-combat-status-toggle="reactionUsed" {{#if combatTurnStatus.reactionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Reaction</span>
+            </label>
+            <label class="combat-turn-position-field">Cover
+                <select data-combat-position="cover" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.coverOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label class="combat-turn-position-field">Concealment
+                <select data-combat-position="concealment" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.concealmentOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label class="combat-turn-position-field">Size
+                <select data-combat-position="size" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.sizeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <div class="combat-turn-maneuver-field">
+                <label for="combat-maneuver-select">Maneuver</label>
+                <div class="combat-turn-maneuver-controls">
+                    <select id="combat-maneuver-select" data-combat-maneuver {{#unless editable}}disabled{{/unless}}>
+                        {{#each combatTurnStatus.maneuverOptions as |option|}}<option value="{{option.key}}" title="{{option.description}}">{{option.label}}</option>{{/each}}
+                    </select>
+                    <button type="button" data-use-combat-maneuver title="Use selected maneuver" aria-label="Use selected maneuver" {{#unless editable}}disabled{{/unless}}>Use</button>
+                </div>
+            </div>
+        </section>
+    {{/if}}
+
+    <div class="fields">
+        <div class="field-tab-row">
+            <button type="button" class="field-tab active" data-page="attributes">Attributes</button>
+            <button type="button" class="field-tab" data-page="resources">Resources</button>
+            <button type="button" class="field-tab" data-page="pathway">Character</button>
+            <button type="button" class="field-tab" data-page="progression">Progression</button>
+        </div>
+        <div class="field-tab-row">
+            <button type="button" class="field-tab" data-page="beyonder">Powers</button>
+            <button type="button" class="field-tab" data-page="inventory">Inventory</button>
+            <button type="button" class="field-tab" data-page="mysticism">Mysticism</button>
+            <button type="button" class="field-tab" data-page="social">Social</button>
+            <button type="button" class="field-tab" data-page="journal">Journal</button>
+        </div>
+    </div>
+
+    <div class="sheet-pages">
+
+        <!-- ATTRIBUTES PAGE -->
+        {{> "systems/Beyond/templates/actor/beyonder/sections/attributes.hbs"}}
+
+        <!-- INTEGRITY PAGE -->
+        {{> "systems/Beyond/templates/actor/beyonder/sections/resources.hbs"}}
+
+
+        {{> "systems/Beyond/templates/actor/beyonder/sections/pathway.hbs"}}
+        {{> "systems/Beyond/templates/actor/beyonder/sections/progression.hbs"}}
+        {{> "systems/Beyond/templates/actor/beyonder/sections/beyonder.hbs"}}
+        {{> "systems/Beyond/templates/actor/beyonder/sections/mysticism.hbs"}}
+        {{> "systems/Beyond/templates/actor/beyonder/sections/social.hbs"}}
+        {{> "systems/Beyond/templates/actor/beyonder/sections/inventory.hbs"}}
+        {{> "systems/Beyond/templates/actor/beyonder/sections/journal.hbs"}}
+        {{> "systems/Beyond/templates/actor/beyonder/sections/interlude.hbs"}}
+
+    </div>
+    <div class="interlude-cat-footer" data-interlude-cat-footer hidden>
+        <img class="interlude-cat-image" src="systems/Beyond/assets/Other/KleinCat.png"
+            data-play-interlude-meow data-tooltip="Huge thanks to Dante, Glacius for supporting this project!<br>Mr.Headless for help with setting up the GitHub Repo!"
+            title="Thank You Cat"
+            alt="Kleincat." role="button" tabindex="0">
+    </div>
+</div>

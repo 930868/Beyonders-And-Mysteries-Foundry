@@ -1,0 +1,1176 @@
+import {
+    ADVANTAGE_POLARITIES,
+    getAdvantageIcon
+} from "../../models/advantage.js";
+import {
+    BEYONDER_POWER_ABILITY_OPTIONS,
+    BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+    BEYONDER_MODIFIER_TYPES,
+    NEW_RESOURCE_TIED_MODIFIER_TYPES,
+    DAMAGE_TYPE_OPTIONS,
+    DAMAGE_IMMUNITY_EFFECTS,
+    IGNORE_CONDITION_OPTIONS,
+    createDefaultAbilityModifiers,
+    createDefaultAttributeModifiers,
+    createDefaultDamageImmunities,
+    createDefaultAttackModifiers,
+    createDefaultUnspecifiedRollModifier,
+    createDefaultRollModifierSettings,
+    createDefaultDamagePenaltyReduction,
+    createDefaultSanityPenaltyReduction,
+    createDefaultOnTheBrinkModifier,
+    createDefaultNewResource,
+    createDefaultNewResourceTiedModifier,
+    normalizeAttackModifiers,
+    normalizeUnspecifiedRollModifier,
+    normalizeRollModifierSettings,
+    normalizeDamagePenaltyReduction,
+    normalizeSanityPenaltyReduction,
+    normalizeOnTheBrinkModifier,
+    normalizeDamageImmunities,
+    normalizeIgnoreConditions,
+    normalizeIntegrityRecovery,
+    normalizeNewResource
+} from "../../models/beyonderPower.js";
+import {captureSheetViewState, preserveSheetViewState} from "../../sheets/sheetViewState.js";
+import {
+    ABILITY_GROUPS,
+    ATTRIBUTE_GROUPS,
+    buildModifierGroups as buildGroups,
+    makeModifierSectionContext as buildModifierSectionContext,
+    makeAvailableModifierOptions as makeAvailableOptions,
+    buildDamageImmunityOptions,
+    changeDamageImmunityRules,
+    buildIgnoreConditionOptions,
+    changeIgnoreConditionEntries,
+    setIgnoreConditionLevel,
+    makeNewResourceContext,
+    cloneSheetData as cloneData
+} from "../modifierSheetHelpers.js";
+
+const {HandlebarsApplicationMixin} = foundry.applications.api;
+const {ItemSheetV2} = foundry.applications.sheets;
+
+export function getModifierTypes(system) {
+    const types = new Set(Array.from(system?.modifierTypes ?? []));
+    for (const [type, property] of [
+        ["stabilityRoll", "stabilityRollModifier"],
+        ["determinationRoll", "determinationRollModifier"],
+        ["sequenceRoll", "sequenceRollModifier"]
+    ]) {
+        const setting = normalizeRollModifierSettings(system?.[property]);
+        if (setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description) types.add(type);
+    }
+    if (Number(system?.digestionTargetReduction) > 0) {
+        types.add("reduceDigestionTarget");
+    }
+    if (system?.modifierTypesConfigured === true) {
+        const unspecifiedRoll = normalizeUnspecifiedRollModifier(system?.unspecifiedRoll);
+        if (unspecifiedRoll.modifier || unspecifiedRoll.difficultyReduction || unspecifiedRoll.automaticSuccesses || unspecifiedRoll.description ||
+            unspecifiedRoll.additionalRules.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses || rule.description)) types.add("unspecifiedRoll");
+        if (normalizeIgnoreConditions(system?.ignoreConditions).length) types.add("ignoreConditions");
+        const brinkModifier = normalizeOnTheBrinkModifier(system?.onTheBrinkModifier);
+        if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
+        if (String(system?.newResource?.name ?? "").trim()) types.add("newResource");
+        return types;
+    }
+    if (Object.values(system?.abilityModifiers ?? {}).some(setting => setting?.enabled === true)) types.add("abilities");
+    if (Object.values(system?.attributeModifiers ?? {}).some(setting => setting?.enabled === true)) types.add("attributes");
+    const unspecifiedRoll = normalizeUnspecifiedRollModifier(system?.unspecifiedRoll);
+    if (system?.unspecifiedRollConfigured === true || unspecifiedRoll.modifier || unspecifiedRoll.difficultyReduction || unspecifiedRoll.automaticSuccesses || unspecifiedRoll.description ||
+        unspecifiedRoll.additionalRules.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses || rule.description)) types.add("unspecifiedRoll");
+    const attackModifiers = normalizeAttackModifiers(system?.attackModifiers);
+    if (system?.attackModifiersConfigured === true || Object.values(attackModifiers).some(setting =>
+        setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description
+    )) types.add("attackModifiers");
+    if (system?.integrityRecovery?.enabled === true) types.add("integrityRecovery");
+    const damagePenaltyReduction = normalizeDamagePenaltyReduction(system?.damagePenaltyReduction);
+    if (system?.damagePenaltyReductionConfigured === true || damagePenaltyReduction.amount > 0 || damagePenaltyReduction.description) types.add("reduceDamagePenalty");
+    const immunities = normalizeDamageImmunities(system?.damageImmunities);
+    if (Object.values(immunities).some(entry => entry.rules.length > 0)) types.add("damageImmunities");
+    if (normalizeIgnoreConditions(system?.ignoreConditions).length) types.add("ignoreConditions");
+    if (String(system?.endOfRoundCard ?? "").trim()) types.add("endOfRoundCard");
+    const brinkModifier = normalizeOnTheBrinkModifier(system?.onTheBrinkModifier);
+    if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
+    if (String(system?.newResource?.name ?? "").trim()) types.add("newResource");
+    return types;
+}
+
+export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
+    static DEFAULT_OPTIONS = {
+        ...super.DEFAULT_OPTIONS,
+        classes:["beyond", "advantage-item-sheet"],
+        position:{width:820, height:800},
+        editPermission:CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER,
+        window:{
+            ...super.DEFAULT_OPTIONS.window,
+            title:"",
+            resizable:true,
+            minimizable:true
+        },
+        form:{
+            ...super.DEFAULT_OPTIONS.form,
+            submitOnChange:false,
+            closeOnSubmit:false
+        }
+    };
+
+    static PARTS = {
+        form:{template:"systems/Beyond/templates/item/advantage/sheet.hbs"}
+    };
+
+    get title() {
+        return this.item.name || (this.item.type === "Transgression" ? "Transgression" : this.item.type === "Derangement" ? "Derangement" : "Advantage / Disadvantage");
+    }
+
+    _saveScrollPosition() {
+        captureSheetViewState(this);
+    }
+
+    async _prepareContext(options) {
+        const context = await super._prepareContext(options);
+        const system = this.item.system;
+
+        context.item = this.item;
+        context.system = system;
+        context.isModifierMark = ["Transgression", "Derangement"].includes(this.item.type);
+        context.integrityRecovery = normalizeIntegrityRecovery(system.integrityRecovery);
+        context.attackModifiers = normalizeAttackModifiers(system.attackModifiers);
+        context.unspecifiedRoll = normalizeUnspecifiedRollModifier(system.unspecifiedRoll);
+        context.stabilityRollModifier = normalizeRollModifierSettings(system.stabilityRollModifier);
+        context.determinationRollModifier = normalizeRollModifierSettings(system.determinationRollModifier);
+        context.sequenceRollModifier = normalizeRollModifierSettings(system.sequenceRollModifier);
+        context.damagePenaltyReduction = normalizeDamagePenaltyReduction(system.damagePenaltyReduction);
+        context.sanityPenaltyReduction = normalizeSanityPenaltyReduction(system.sanityPenaltyReduction);
+        context.onTheBrinkModifier = normalizeOnTheBrinkModifier(system.onTheBrinkModifier);
+        context.newResource = makeNewResourceContext(system.newResource);
+        context.editable = this.isEditable;
+        context.polarityOptions = Object.entries(ADVANTAGE_POLARITIES).map(([value, label]) => ({
+            value,
+            label,
+            selected:system.polarity === value
+        }));
+        context.abilityGroups = buildGroups(
+            ABILITY_GROUPS,
+            BEYONDER_POWER_ABILITY_OPTIONS,
+            system.abilityModifiers,
+            {allLabel:"All Abilities"}
+        );
+        context.attributeGroups = buildGroups(
+            ATTRIBUTE_GROUPS,
+            BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+            system.attributeModifiers,
+            {allLabel:"All Attributes"}
+        );
+        context.modifierSections = buildModifierSectionContext(getModifierTypes(system));
+        context.availableModifierTypes = Object.entries(BEYONDER_MODIFIER_TYPES)
+            .filter(([type]) => !context.modifierSections[type])
+            .map(([value, label]) => ({value, label}));
+        context.availableAbilities = makeAvailableOptions(BEYONDER_POWER_ABILITY_OPTIONS, system.abilityModifiers, "All Abilities");
+        context.availableAttributes = makeAvailableOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, system.attributeModifiers, "All Attributes");
+        context.damageImmunities = buildDamageImmunityOptions(system.damageImmunities);
+        const ignoreConditionContext = buildIgnoreConditionOptions(system.ignoreConditions);
+        context.ignoreConditions = ignoreConditionContext.selected;
+        context.availableIgnoreConditions = ignoreConditionContext.available;
+
+        return context;
+    }
+
+    async _onRender(context, options) {
+        await super._onRender(context, options);
+        preserveSheetViewState(this);
+
+        this.element.querySelectorAll("[data-advantage-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-modifier]").forEach(field => {
+            field.addEventListener("change", event => void this._onModifierChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-attack-modifier]").forEach(field => {
+            field.addEventListener("change", event => void this._onAttackModifierChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-unspecified-roll]").forEach(field => {
+            field.addEventListener("change", event => void this._onUnspecifiedRollModifierChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-unspecified-roll-rule]").forEach(field => {
+            field.addEventListener("change", event => void this._onUnspecifiedRollRuleFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-unspecified-roll-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onUnspecifiedRollRuleAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-advantage-special-roll]").forEach(field => {
+            field.addEventListener("change", event => void this._onSpecialRollModifierChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-damage-penalty-reduction]").forEach(field => {
+            field.addEventListener("change", event => void this._onDamagePenaltyReductionChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-sanity-penalty-reduction]").forEach(field => {
+            field.addEventListener("change", event => void this._onSanityPenaltyReductionChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-digestion-target-reduction]").forEach(field => {
+            field.addEventListener("change", event => void this._onDigestionTargetReductionChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-on-the-brink]").forEach(field => {
+            field.addEventListener("change", event => void this._onOnTheBrinkModifierChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-new-resource-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onNewResourceFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-new-resource-tied-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onNewResourceTiedAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-advantage-add-modifier-target]").forEach(field => {
+            field.addEventListener("change", event => void this._onModifierTargetChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-modifier-section-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onModifierSectionAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-advantage-immunity]").forEach(field => {
+            field.addEventListener("change", event => void this._onDamageImmunityChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-damage-immunity-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                void this._onDamageImmunityAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-advantage-ignore-condition-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onIgnoreConditionAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-advantage-ignore-condition-levels]").forEach(field => {
+            field.addEventListener("change", event => void this._onIgnoreConditionLevelChange(event));
+        });
+        this.form?.addEventListener("submit", event => event.preventDefault());
+    }
+
+    async _onFieldChange(event) {
+        if (!this.isEditable) return;
+
+        const field = event.currentTarget;
+        const property = field.dataset.advantageField;
+        this._saveScrollPosition();
+
+        try {
+            if (property === "name") {
+                await this.item.update({name:String(field.value ?? "").slice(0, 100)});
+                return;
+            }
+
+            if (property === "polarity") {
+                if (!Object.hasOwn(ADVANTAGE_POLARITIES, field.value)) return;
+                const points = Math.abs(Math.trunc(Number(this.item.system.points) || 0));
+                await this.item.update({
+                    "system.polarity":field.value,
+                    "system.points":field.value === "disadvantage" ? -points : points,
+                    img:getAdvantageIcon(field.value)
+                });
+                return;
+            }
+
+            if (property === "points") {
+                const points = Number(field.value);
+                if (!Number.isSafeInteger(points)) {
+                    ui.notifications.warn("Points must be a whole number.");
+                    field.value = String(this.item.system.points ?? 0);
+                    return;
+                }
+                const amount = Math.abs(points);
+                const signedPoints = this.item.system.polarity === "disadvantage" ? -amount : amount;
+                await this.item.update({"system.points":signedPoints});
+                return;
+            }
+
+            if (property === "applicableDuringRoll") {
+                await this.item.update({"system.applicableDuringRoll":field.checked});
+                return;
+            }
+
+            if (property === "integrityRecoveryEnabled") {
+                const integrityRecovery = normalizeIntegrityRecovery(this.item.system.integrityRecovery);
+                integrityRecovery.enabled = field.checked;
+                integrityRecovery.levels = null;
+                await this.item.update({"system.integrityRecovery":integrityRecovery});
+                return;
+            }
+
+            const recoveryProperty = {
+                integrityRecoveryBashing:"bashing",
+                integrityRecoveryLethal:"lethal",
+                integrityRecoveryAggravated:"aggravated"
+            }[property];
+            if (recoveryProperty) {
+                const raw = String(field.value ?? "").trim();
+                const amount = raw === "" ? null : Number(raw);
+                if (amount !== null && (!Number.isInteger(amount) || amount < 0 || amount > 100)) {
+                    ui.notifications.warn("Integrity recovery must be blank or a whole number from 0 to 100.");
+                    field.value = String(normalizeIntegrityRecovery(this.item.system.integrityRecovery)[recoveryProperty] ?? "");
+                    return;
+                }
+                const integrityRecovery = normalizeIntegrityRecovery(this.item.system.integrityRecovery);
+                integrityRecovery[recoveryProperty] = amount;
+                integrityRecovery.levels = null;
+                await this.item.update({"system.integrityRecovery":integrityRecovery});
+                return;
+            }
+
+            if (property === "endOfRoundCard") {
+                await this.item.update({"system.endOfRoundCard":String(field.value ?? "").slice(0, 2000)});
+                return;
+            }
+
+            if (property === "description") {
+                await this.item.update({"system.description":String(field.value ?? "").slice(0, 2000)});
+            }
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage", error);
+            ui.notifications.error("Could not save this Advantage / Disadvantage.");
+        }
+    }
+
+    async _onModifierChange(event) {
+        if (!this.isEditable) return;
+
+        const field = event.currentTarget;
+        const property = field.dataset.advantageModifier;
+        const settingKey = field.dataset.advantageKey;
+        const isAttribute = property.startsWith("attribute");
+        const options = isAttribute ? BEYONDER_POWER_ATTRIBUTE_OPTIONS : BEYONDER_POWER_ABILITY_OPTIONS;
+        if (settingKey !== "all" && !options.some(option => option.fieldKey === settingKey)) return;
+
+        const settingsKey = isAttribute ? "attributeModifiers" : "abilityModifiers";
+        const configuredKey = isAttribute ? "attributeModifiersConfigured" : "abilityModifiersConfigured";
+        const defaults = isAttribute ? createDefaultAttributeModifiers : createDefaultAbilityModifiers;
+        const settings = cloneData(this.item.system[settingsKey] ?? defaults());
+        settings[settingKey] ??= {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""};
+        const modifierType = isAttribute ? "attributes" : "abilities";
+
+        let value;
+        if (property.endsWith("Enabled")) {
+            value = field.checked;
+            settings[settingKey].enabled = value;
+        } else if (property.endsWith("ActiveByDefault")) {
+            value = field.checked;
+            settings[settingKey].activeByDefault = value;
+        } else if (property.endsWith("Modifier")) {
+            value = Number(field.value);
+            if (!Number.isInteger(value) || value < -100 || value > 100) {
+                ui.notifications.warn("Roll modifiers must be whole numbers between -100 and 100.");
+                field.value = String(settings[settingKey].modifier ?? 0);
+                return;
+            }
+            settings[settingKey].modifier = value;
+        } else if (property.endsWith("DifficultyReduction")) {
+            value = Number(field.value);
+            if (!Number.isInteger(value) || value < 0 || value > 9) {
+                ui.notifications.warn("Difficulty reduction must be a whole number from 0 to 9.");
+                field.value = String(settings[settingKey].difficultyReduction ?? 0);
+                return;
+            }
+            settings[settingKey].difficultyReduction = value;
+        } else if (property.endsWith("AutomaticSuccesses")) {
+            value = Number(field.value);
+            if (!Number.isInteger(value) || value < 0 || value > 100) {
+                ui.notifications.warn("Automatic successes must be whole numbers from 0 to 100.");
+                field.value = String(settings[settingKey].automaticSuccesses ?? 0);
+                return;
+            }
+            settings[settingKey].automaticSuccesses = value;
+        } else if (property.endsWith("DoubleDice")) {
+            value = field.checked;
+            settings[settingKey].doubleDice = value;
+        } else if (property.endsWith("Description")) {
+            settings[settingKey].description = String(field.value ?? "").slice(0, 200);
+        } else {
+            return;
+        }
+
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                [`system.${settingsKey}`]:settings,
+                [`system.${configuredKey}`]:true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), modifierType])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage modifier", error);
+            ui.notifications.error("Could not save this roll modifier.");
+        }
+    }
+
+    async _onModifierTargetChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const type = field.dataset.advantageAddModifierTarget;
+        const settingKey = String(field.value ?? "");
+        if (!settingKey) return;
+        field.value = "";
+        const isAttribute = type === "attribute";
+        const options = isAttribute ? BEYONDER_POWER_ATTRIBUTE_OPTIONS : BEYONDER_POWER_ABILITY_OPTIONS;
+        if (settingKey !== "all" && !options.some(option => option.fieldKey === settingKey)) return;
+        const settingsKey = isAttribute ? "attributeModifiers" : "abilityModifiers";
+        const configuredKey = isAttribute ? "attributeModifiersConfigured" : "abilityModifiersConfigured";
+        const defaults = isAttribute ? createDefaultAttributeModifiers : createDefaultAbilityModifiers;
+        const settings = cloneData(this.item.system[settingsKey] ?? defaults());
+        settings[settingKey] ??= {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""};
+        settings[settingKey].enabled = true;
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                [`system.${settingsKey}`]:settings,
+                [`system.${configuredKey}`]:true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), isAttribute ? "attributes" : "abilities"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not add Advantage / Disadvantage roll modifier", error);
+            ui.notifications.error("Could not add this roll modifier.");
+        }
+    }
+
+    async _onModifierSectionAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const action = button.dataset.advantageModifierSectionAction;
+        const type = button.dataset.advantageModifierType;
+        if (!Object.hasOwn(BEYONDER_MODIFIER_TYPES, type) || !["add", "remove"].includes(action)) return;
+        if (action === "add") {
+            const modifierSection = button.closest(".modifier-builder-shell")?.querySelector(".beyonder-power-modifiers");
+            if (modifierSection) modifierSection.open = true;
+        }
+        this._saveScrollPosition();
+
+        const modifierTypes = [...getModifierTypes(this.item.system)];
+        const typeIndex = modifierTypes.indexOf(type);
+        if (action === "add" && typeIndex < 0) modifierTypes.push(type);
+        if (action === "remove" && typeIndex >= 0) modifierTypes.splice(typeIndex, 1);
+        const update = {
+            "system.modifierTypes":modifierTypes,
+            "system.modifierTypesConfigured":true
+        };
+
+        if (type === "abilities" && action === "remove") {
+            const settings = cloneData(this.item.system.abilityModifiers ?? createDefaultAbilityModifiers());
+            for (const setting of Object.values(settings)) setting.enabled = false;
+            update["system.abilityModifiers"] = settings;
+            update["system.abilityModifiersConfigured"] = true;
+        } else if (type === "attributes" && action === "remove") {
+            const settings = cloneData(this.item.system.attributeModifiers ?? createDefaultAttributeModifiers());
+            for (const setting of Object.values(settings)) setting.enabled = false;
+            update["system.attributeModifiers"] = settings;
+            update["system.attributeModifiersConfigured"] = true;
+        } else if (type === "attackModifiers") {
+            update["system.attackModifiers"] = action === "remove"
+                ? createDefaultAttackModifiers()
+                : normalizeAttackModifiers(this.item.system.attackModifiers);
+            update["system.attackModifiersConfigured"] = true;
+        } else if (type === "unspecifiedRoll") {
+            update["system.unspecifiedRoll"] = action === "remove"
+                ? createDefaultUnspecifiedRollModifier()
+                : normalizeUnspecifiedRollModifier(this.item.system.unspecifiedRoll);
+            update["system.unspecifiedRollConfigured"] = true;
+        } else if (Object.hasOwn({stabilityRoll:1, determinationRoll:1, sequenceRoll:1}, type)) {
+            const property = `${type}Modifier`;
+            update[`system.${property}`] = action === "remove"
+                ? createDefaultRollModifierSettings()
+                : normalizeRollModifierSettings(this.item.system[property]);
+        } else if (type === "reduceDamagePenalty") {
+            update["system.damagePenaltyReduction"] = action === "remove"
+                ? createDefaultDamagePenaltyReduction()
+                : normalizeDamagePenaltyReduction(this.item.system.damagePenaltyReduction);
+            update["system.damagePenaltyReductionConfigured"] = true;
+        } else if (type === "reduceSanityPenalty") {
+            update["system.sanityPenaltyReduction"] = action === "remove"
+                ? createDefaultSanityPenaltyReduction()
+                : normalizeSanityPenaltyReduction(this.item.system.sanityPenaltyReduction);
+            update["system.sanityPenaltyReductionConfigured"] = true;
+        } else if (type === "reduceDigestionTarget") {
+            update["system.digestionTargetReduction"] = action === "remove"
+                ? 0
+                : Math.max(0, Math.trunc(Number(this.item.system.digestionTargetReduction) || 0));
+            update["system.digestionTargetReductionConfigured"] = true;
+        } else if (type === "integrityRecovery") {
+            const integrityRecovery = normalizeIntegrityRecovery(this.item.system.integrityRecovery);
+            integrityRecovery.enabled = action === "add";
+            integrityRecovery.levels = null;
+            update["system.integrityRecovery"] = integrityRecovery;
+            update["system.integrityRecoveryConfigured"] = true;
+        } else if (type === "damageImmunities") {
+            if (action === "remove") update["system.damageImmunities"] = createDefaultDamageImmunities();
+            update["system.damageImmunitiesConfigured"] = true;
+        } else if (type === "ignoreConditions" && action === "remove") {
+            update["system.ignoreConditions"] = [];
+        } else if (type === "onTheBrink") {
+            update["system.onTheBrinkModifier"] = action === "remove"
+                ? createDefaultOnTheBrinkModifier()
+                : normalizeOnTheBrinkModifier(this.item.system.onTheBrinkModifier);
+            update["system.onTheBrinkModifierConfigured"] = true;
+        } else if (type === "newResource") {
+            update["system.newResource"] = action === "remove"
+                ? createDefaultNewResource()
+                : normalizeNewResource(this.item.system.newResource);
+            update["system.newResourceConfigured"] = true;
+        } else if (type === "endOfRoundCard" && action === "remove") {
+            update["system.endOfRoundCard"] = "";
+        }
+
+        try {
+            await this.item.update(update);
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage modifier types", error);
+            ui.notifications.error("Could not save this modifier section.");
+        }
+    }
+
+    async _onAttackModifierChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const track = field.dataset.advantageAttackTrack;
+        const property = field.dataset.advantageAttackModifier;
+        if (!Object.hasOwn({attack:1, damage:1}, track) ||
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+        let value;
+        if (property === "activeByDefault") value = field.checked;
+        else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else {
+            value = Number(field.value);
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            if (!Number.isInteger(value) || value < minimum || value > maximum) {
+                ui.notifications.warn(`Attack modifier must be a whole number from ${minimum} to ${maximum}.`);
+                field.value = String(normalizeAttackModifiers(this.item.system.attackModifiers)[track][property] ?? 0);
+                return;
+            }
+        }
+        const settings = normalizeAttackModifiers(this.item.system.attackModifiers);
+        settings[track][property] = value;
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.attackModifiers":settings,
+                "system.attackModifiersConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "attackModifiers"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage Attack Modifier", error);
+            ui.notifications.error("Could not save this Attack Modifier.");
+        }
+    }
+
+    async _onUnspecifiedRollModifierChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const property = field.dataset.advantageUnspecifiedRoll;
+        if (!Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+        let value;
+        if (property === "activeByDefault") value = field.checked;
+        else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else {
+            value = Number(field.value);
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            if (!Number.isInteger(value) || value < minimum || value > maximum) {
+                ui.notifications.warn(`Unspecified Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
+                field.value = String(normalizeUnspecifiedRollModifier(this.item.system.unspecifiedRoll)[property] ?? 0);
+                return;
+            }
+        }
+        const settings = normalizeUnspecifiedRollModifier(this.item.system.unspecifiedRoll);
+        settings[property] = value;
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.unspecifiedRoll":settings,
+                "system.unspecifiedRollConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "unspecifiedRoll"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage Unspecified Roll Modifier", error);
+            ui.notifications.error("Could not save this Unspecified Roll Modifier.");
+        }
+    }
+
+    async _onUnspecifiedRollRuleFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const property = field.dataset.advantageUnspecifiedRollRule;
+        const index = Number(field.dataset.advantageUnspecifiedRollIndex);
+        const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
+            ? null
+            : Number(field.dataset.advantageResourceTiedIndex);
+        if (!Number.isInteger(index) || !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+        const resource = tiedIndex === null ? null : normalizeNewResource(this.item.system.newResource);
+        if (tiedIndex !== null && (!Number.isInteger(tiedIndex) || !resource.tiedModifiers[tiedIndex])) return;
+        const settings = normalizeUnspecifiedRollModifier(tiedIndex === null
+            ? this.item.system.unspecifiedRoll
+            : resource.tiedModifiers[tiedIndex].unspecifiedRoll);
+        const rule = settings.additionalRules[index];
+        if (!rule) return;
+        let value;
+        if (property === "activeByDefault") value = field.checked;
+        else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else {
+            value = Number(field.value);
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            if (!Number.isInteger(value) || value < minimum || value > maximum) {
+                ui.notifications.warn(`Unspecified Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
+                field.value = String(rule[property] ?? 0);
+                return;
+            }
+        }
+        settings.additionalRules[index][property] = value;
+        this._saveScrollPosition();
+        if (tiedIndex !== null) {
+            resource.tiedModifiers[tiedIndex].unspecifiedRoll = settings;
+            await this._updateNewResource(resource);
+            return;
+        }
+        await this.item.update({
+            "system.unspecifiedRoll":settings,
+            "system.unspecifiedRollConfigured":true,
+            "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "unspecifiedRoll"])],
+            "system.modifierTypesConfigured":true
+        });
+    }
+
+    async _onUnspecifiedRollRuleAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const action = button.dataset.advantageUnspecifiedRollAction;
+        const tiedIndex = button.dataset.advantageResourceTiedIndex === undefined
+            ? null
+            : Number(button.dataset.advantageResourceTiedIndex);
+        const resource = tiedIndex === null ? null : normalizeNewResource(this.item.system.newResource);
+        if (tiedIndex !== null && (!Number.isInteger(tiedIndex) || !resource.tiedModifiers[tiedIndex])) return;
+        const settings = normalizeUnspecifiedRollModifier(tiedIndex === null
+            ? this.item.system.unspecifiedRoll
+            : resource.tiedModifiers[tiedIndex].unspecifiedRoll);
+        if (action === "add") settings.additionalRules.push({modifier:0, difficultyReduction:0, automaticSuccesses:0, activeByDefault:false, description:""});
+        else if (action === "remove") {
+            const index = Number(button.dataset.advantageUnspecifiedRollIndex);
+            if (!Number.isInteger(index) || !settings.additionalRules[index]) return;
+            settings.additionalRules.splice(index, 1);
+        } else return;
+        this._saveScrollPosition();
+        if (tiedIndex !== null) {
+            resource.tiedModifiers[tiedIndex].unspecifiedRoll = settings;
+            await this._updateNewResource(resource);
+            return;
+        }
+        await this.item.update({
+            "system.unspecifiedRoll":settings,
+            "system.unspecifiedRollConfigured":true,
+            "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "unspecifiedRoll"])],
+            "system.modifierTypesConfigured":true
+        });
+    }
+
+    async _onSpecialRollModifierChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const modifierKey = field.dataset.advantageSpecialRoll;
+        const property = field.dataset.advantageSpecialRollProperty;
+        if (!Object.hasOwn({stabilityRollModifier:1, determinationRollModifier:1, sequenceRollModifier:1}, modifierKey) ||
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+
+        let value;
+        if (property === "activeByDefault") value = field.checked;
+        else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else {
+            value = Number(field.value);
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            if (!Number.isInteger(value) || value < minimum || value > maximum) {
+                ui.notifications.warn(`Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
+                const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
+                    ? null
+                    : Number(field.dataset.advantageResourceTiedIndex);
+                const resource = tiedIndex === null ? null : normalizeNewResource(this.item.system.newResource);
+                const settings = normalizeRollModifierSettings(tiedIndex === null
+                    ? this.item.system[modifierKey]
+                    : resource.tiedModifiers[tiedIndex]?.[modifierKey]);
+                field.value = String(settings[property] ?? 0);
+                return;
+            }
+        }
+
+        this._saveScrollPosition();
+        const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
+            ? null
+            : Number(field.dataset.advantageResourceTiedIndex);
+        if (tiedIndex !== null) {
+            const resource = normalizeNewResource(this.item.system.newResource);
+            const tied = resource.tiedModifiers[tiedIndex];
+            if (!tied) return;
+            const settings = normalizeRollModifierSettings(tied[modifierKey]);
+            settings[property] = value;
+            tied[modifierKey] = settings;
+            await this._updateNewResource(resource);
+            return;
+        }
+
+        const settings = normalizeRollModifierSettings(this.item.system[modifierKey]);
+        settings[property] = value;
+        await this.item.update({
+            [`system.${modifierKey}`]:settings,
+            "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), modifierKey.replace(/Modifier$/, "")])],
+            "system.modifierTypesConfigured":true
+        });
+    }
+
+    async _onDamagePenaltyReductionChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const property = field.dataset.advantageDamagePenaltyReduction;
+        if (!Object.hasOwn({amount:1, activeByDefault:1, description:1}, property)) return;
+
+        let value;
+        if (property === "activeByDefault") value = field.checked;
+        else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else {
+            value = Number(field.value);
+            if (!Number.isInteger(value) || value < 0 || value > 5) {
+                ui.notifications.warn("Damage penalty reduction must be a whole number from 0 to 5.");
+                field.value = String(normalizeDamagePenaltyReduction(this.item.system.damagePenaltyReduction).amount);
+                return;
+            }
+        }
+
+        const settings = normalizeDamagePenaltyReduction(this.item.system.damagePenaltyReduction);
+        settings[property] = value;
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.damagePenaltyReduction":settings,
+                "system.damagePenaltyReductionConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "reduceDamagePenalty"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage damage penalty reduction", error);
+            ui.notifications.error("Could not save this Damage Penalty Reduction.");
+        }
+    }
+
+    async _onSanityPenaltyReductionChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        if (field.dataset.advantageSanityPenaltyReduction !== "amount") return;
+        const amount = Number(field.value);
+        if (!Number.isInteger(amount) || amount < 1 || amount > 10) {
+            ui.notifications.warn("Sanity Penalty reduction must be a whole number from 1 to 10.");
+            field.value = String(normalizeSanityPenaltyReduction(this.item.system.sanityPenaltyReduction).amount);
+            return;
+        }
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.sanityPenaltyReduction":{amount},
+                "system.sanityPenaltyReductionConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "reduceSanityPenalty"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage Sanity Penalty reduction", error);
+            ui.notifications.error("Could not save this Sanity Penalty Reduction.");
+        }
+    }
+
+    async _onDigestionTargetReductionChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const amount = Number(field.value);
+        if (!Number.isSafeInteger(amount) || amount < 0) {
+            ui.notifications.warn("Digestion target reduction must be a non-negative whole number.");
+            field.value = String(Math.max(0, Math.trunc(Number(this.item.system.digestionTargetReduction) || 0)));
+            return;
+        }
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.digestionTargetReduction":amount,
+                "system.digestionTargetReductionConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "reduceDigestionTarget"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage Digestion Target reduction", error);
+            ui.notifications.error("Could not save this Digestion Target Reduction.");
+        }
+    }
+
+    async _onOnTheBrinkModifierChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const property = field.dataset.advantageOnTheBrink;
+        if (!Object.hasOwn({extraDice:1, difficultyReduction:1, automaticSuccesses:1}, property)) return;
+        const ranges = {extraDice:[0, 100], difficultyReduction:[0, 9], automaticSuccesses:[0, 100]};
+        const [minimum, maximum] = ranges[property];
+        const value = Number(field.value);
+        if (!Number.isInteger(value) || value < minimum || value > maximum) {
+            ui.notifications.warn(`On the Brink ${property === "extraDice" ? "dice" : property === "difficultyReduction" ? "difficulty reduction" : "automatic successes"} must be a whole number from ${minimum} to ${maximum}.`);
+            field.value = String(normalizeOnTheBrinkModifier(this.item.system.onTheBrinkModifier)[property]);
+            return;
+        }
+        const settings = normalizeOnTheBrinkModifier(this.item.system.onTheBrinkModifier);
+        settings[property] = value;
+        this._saveScrollPosition();
+        await this.item.update({
+            "system.onTheBrinkModifier":settings,
+            "system.onTheBrinkModifierConfigured":true,
+            "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "onTheBrink"])],
+            "system.modifierTypesConfigured":true
+        });
+    }
+
+    async _onNewResourceFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const property = field.dataset.advantageNewResourceField;
+        const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
+            ? null
+            : Number(field.dataset.advantageResourceTiedIndex);
+        const resource = normalizeNewResource(this.item.system.newResource);
+        const properties = {
+            name:"name",
+            minimum:"minimum",
+            maximum:"maximum",
+            threshold:"threshold",
+            modifierType:"modifierType",
+            abilityKey:"abilityKey",
+            attributeKey:"attributeKey",
+            modifier:"modifier",
+            difficultyReduction:"difficultyReduction",
+            automaticSuccesses:"automaticSuccesses",
+            doubleDice:"doubleDice",
+            description:"description",
+            attackModifier:"attackModifiers",
+            attackDifficultyReduction:"attackModifiers",
+            attackAutomaticSuccesses:"attackModifiers",
+            attackActiveByDefault:"attackModifiers",
+            attackDescription:"attackModifiers",
+            unspecifiedRollModifier:"unspecifiedRoll",
+            unspecifiedRollDifficultyReduction:"unspecifiedRoll",
+            unspecifiedRollAutomaticSuccesses:"unspecifiedRoll",
+            unspecifiedRollActiveByDefault:"unspecifiedRoll",
+            unspecifiedRollDescription:"unspecifiedRoll",
+            damagePenaltyReductionAmount:"damagePenaltyReduction",
+            damagePenaltyReductionDescription:"damagePenaltyReduction",
+            sanityPenaltyReductionAmount:"sanityPenaltyReduction",
+            digestionTargetReduction:"digestionTargetReduction",
+            onTheBrinkExtraDice:"onTheBrinkModifier.extraDice",
+            onTheBrinkDifficultyReduction:"onTheBrinkModifier.difficultyReduction",
+            onTheBrinkAutomaticSuccesses:"onTheBrinkModifier.automaticSuccesses",
+            integrityRecoveryBashing:"integrityRecovery.bashing",
+            integrityRecoveryLethal:"integrityRecovery.lethal",
+            integrityRecoveryAggravated:"integrityRecovery.aggravated",
+            endOfRoundCard:"endOfRoundCard"
+        };
+        if (!Object.hasOwn(properties, property)) return;
+        if (tiedIndex !== null && (!Number.isInteger(tiedIndex) || !resource.tiedModifiers[tiedIndex])) return;
+
+        let key = properties[property];
+        let value;
+        if (field.type === "checkbox") value = field.checked;
+        else if (field.type === "number") {
+            const raw = String(field.value ?? "").trim();
+            value = tiedIndex !== null && key.startsWith("integrityRecovery.") && raw === "" ? null : Number(raw);
+        } else value = String(field.value ?? "");
+
+        if (key === "attackModifiers") {
+            const track = field.dataset.advantageResourceTrack;
+            const settingKey = {
+                attackModifier:"modifier",
+                attackDifficultyReduction:"difficultyReduction",
+                attackAutomaticSuccesses:"automaticSuccesses",
+                attackActiveByDefault:"activeByDefault",
+                attackDescription:"description"
+            }[property];
+            if (!Object.hasOwn({attack:1, damage:1}, track) || tiedIndex === null || !settingKey) return;
+            key = `attackModifiers.${track}.${settingKey}`;
+        }
+        if (key === "unspecifiedRoll") {
+            const settingKey = {
+                unspecifiedRollModifier:"modifier",
+                unspecifiedRollDifficultyReduction:"difficultyReduction",
+                unspecifiedRollAutomaticSuccesses:"automaticSuccesses",
+                unspecifiedRollActiveByDefault:"activeByDefault",
+                unspecifiedRollDescription:"description"
+            }[property];
+            if (tiedIndex === null || !settingKey) return;
+            key = `unspecifiedRoll.${settingKey}`;
+        }
+        if (key === "damagePenaltyReduction") {
+            const settingKey = property === "damagePenaltyReductionAmount" ? "amount" : "description";
+            key = `damagePenaltyReduction.${settingKey}`;
+        }
+        if (key === "sanityPenaltyReduction") key = "sanityPenaltyReduction.amount";
+
+        const numericLimits = {
+            minimum:[0, 100], maximum:[0, 100], threshold:[0, 100], modifier:[-100, 100],
+            difficultyReduction:[0, 9], automaticSuccesses:[0, 100],
+            "damagePenaltyReduction.amount":[0, 5],
+            "sanityPenaltyReduction.amount":[1, 10],
+            digestionTargetReduction:[0, Number.MAX_SAFE_INTEGER],
+            "onTheBrinkModifier.extraDice":[0, 100],
+            "onTheBrinkModifier.difficultyReduction":[0, 9],
+            "onTheBrinkModifier.automaticSuccesses":[0, 100],
+            "integrityRecovery.bashing":[0, 100],
+            "integrityRecovery.lethal":[0, 100],
+            "integrityRecovery.aggravated":[0, 100],
+            "attackModifiers.attack.modifier":[-100, 100],
+            "attackModifiers.damage.modifier":[-100, 100],
+            "attackModifiers.attack.difficultyReduction":[0, 9],
+            "attackModifiers.damage.difficultyReduction":[0, 9],
+            "attackModifiers.attack.automaticSuccesses":[0, 100],
+            "attackModifiers.damage.automaticSuccesses":[0, 100],
+            "unspecifiedRoll.modifier":[-100, 100],
+            "unspecifiedRoll.difficultyReduction":[0, 9],
+            "unspecifiedRoll.automaticSuccesses":[0, 100]
+        };
+        if (Object.hasOwn(numericLimits, key) && value !== null) {
+            const [minimum, maximum] = numericLimits[key];
+            if (!Number.isInteger(value) || value < minimum || value > maximum) {
+                ui.notifications.warn(`New Resource ${key} must be a whole number from ${minimum} to ${maximum}.`);
+                const oldValue = tiedIndex === null ? resource[key] : foundry.utils.getProperty(resource.tiedModifiers[tiedIndex], key);
+                field.value = String(oldValue ?? "");
+                return;
+            }
+        }
+        if (key === "name") value = value.trim().slice(0, 80);
+        if (key === "description" || key.endsWith(".description")) value = value.slice(0, 200);
+        if (key === "endOfRoundCard") value = value.slice(0, 2000);
+        if (key === "modifierType" && !Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, value)) return;
+        if (key === "abilityKey" && value !== "all" && !BEYONDER_POWER_ABILITY_OPTIONS.some(option => option.value === value)) return;
+        if (key === "attributeKey" && value !== "all" && !BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === value)) return;
+
+        if (tiedIndex === null) resource[key] = value;
+        else if (key.startsWith("integrityRecovery.")) {
+            const recovery = normalizeIntegrityRecovery(resource.tiedModifiers[tiedIndex].integrityRecovery);
+            recovery.enabled = true;
+            foundry.utils.setProperty(recovery, key.slice("integrityRecovery.".length), value);
+            resource.tiedModifiers[tiedIndex].integrityRecovery = recovery;
+        } else if (key.startsWith("attackModifiers.")) {
+            const attack = normalizeAttackModifiers(resource.tiedModifiers[tiedIndex].attackModifiers);
+            foundry.utils.setProperty(attack, key.slice("attackModifiers.".length), value);
+            resource.tiedModifiers[tiedIndex].attackModifiers = attack;
+        } else if (key.startsWith("damagePenaltyReduction.")) {
+            const reduction = normalizeDamagePenaltyReduction(resource.tiedModifiers[tiedIndex].damagePenaltyReduction);
+            foundry.utils.setProperty(reduction, key.slice("damagePenaltyReduction.".length), value);
+            resource.tiedModifiers[tiedIndex].damagePenaltyReduction = reduction;
+        } else if (key.startsWith("sanityPenaltyReduction.")) {
+            const reduction = normalizeSanityPenaltyReduction(resource.tiedModifiers[tiedIndex].sanityPenaltyReduction);
+            foundry.utils.setProperty(reduction, key.slice("sanityPenaltyReduction.".length), value);
+            resource.tiedModifiers[tiedIndex].sanityPenaltyReduction = reduction;
+        } else if (key.startsWith("onTheBrinkModifier.")) {
+            const modifier = normalizeOnTheBrinkModifier(resource.tiedModifiers[tiedIndex].onTheBrinkModifier);
+            foundry.utils.setProperty(modifier, key.slice("onTheBrinkModifier.".length), value);
+            resource.tiedModifiers[tiedIndex].onTheBrinkModifier = modifier;
+        } else if (key.startsWith("unspecifiedRoll.")) {
+            const modifier = normalizeUnspecifiedRollModifier(resource.tiedModifiers[tiedIndex].unspecifiedRoll);
+            foundry.utils.setProperty(modifier, key.slice("unspecifiedRoll.".length), value);
+            resource.tiedModifiers[tiedIndex].unspecifiedRoll = modifier;
+        } else {
+            resource.tiedModifiers[tiedIndex][key] = value;
+        }
+        if (tiedIndex === null && key === "minimum" && value > resource.maximum) resource.maximum = value;
+        if (tiedIndex === null && key === "maximum" && value < resource.minimum) {
+            ui.notifications.warn("The maximum amount cannot be lower than the minimum amount.");
+            field.value = String(resource.maximum);
+            return;
+        }
+        this._saveScrollPosition();
+        await this._updateNewResource(resource);
+    }
+
+    async _onNewResourceTiedAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const action = button.dataset.advantageNewResourceTiedAction;
+        const resource = normalizeNewResource(this.item.system.newResource);
+        if (action === "add") resource.tiedModifiers.push(createDefaultNewResourceTiedModifier());
+        else {
+            const index = Number(button.dataset.advantageResourceTiedIndex);
+            if (action !== "remove" || !Number.isInteger(index) || !resource.tiedModifiers[index]) return;
+            resource.tiedModifiers.splice(index, 1);
+        }
+        this._saveScrollPosition();
+        await this._updateNewResource(resource);
+    }
+
+    async _updateNewResource(resource) {
+        const normalized = normalizeNewResource(resource);
+        try {
+            await this.item.update({
+                "system.newResource":normalized,
+                "system.newResourceConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "newResource"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage New Resource", error);
+            ui.notifications.error("Could not save this New Resource modifier.");
+        }
+    }
+
+    async _onDamageImmunityChange(event) {
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+
+        const field = event.currentTarget;
+        const property = field.dataset.advantageImmunity;
+        const damageType = field.dataset.advantageDamageType;
+        const ruleIndex = Number(field.dataset.advantageDamageRuleIndex);
+        const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
+            ? null
+            : Number(field.dataset.advantageResourceTiedIndex);
+        if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return;
+        if (!Number.isInteger(ruleIndex) || ruleIndex < 0) return;
+
+        const resource = tiedIndex === null ? null : normalizeNewResource(this.item.system.newResource);
+        if (tiedIndex !== null && (!Number.isInteger(tiedIndex) || !resource.tiedModifiers[tiedIndex])) return;
+        const settings = normalizeDamageImmunities(tiedIndex === null
+            ? this.item.system.damageImmunities
+            : resource.tiedModifiers[tiedIndex].damageImmunities);
+
+        let value;
+        if (property === "effect") {
+            if (!Object.hasOwn(DAMAGE_IMMUNITY_EFFECTS, field.value)) return;
+            value = field.value;
+        } else if (property === "amount") {
+            value = Number(field.value);
+            if (!Number.isInteger(value) || value < 1 || value > 100) {
+                ui.notifications.warn("Damage reduction must be a whole number from 1 to 100.");
+                field.value = String(settings[damageType]?.rules?.[ruleIndex]?.amount ?? 1);
+                return;
+            }
+        } else if (property === "changeTo") {
+            if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === field.value)) return;
+            value = field.value;
+        } else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else return;
+
+        const rule = settings[damageType]?.rules?.[ruleIndex];
+        if (!rule) return;
+        rule[property] = value;
+        if (tiedIndex !== null) {
+            resource.tiedModifiers[tiedIndex].damageImmunities = settings;
+            await this._updateNewResource(resource);
+            return;
+        }
+        try {
+            await this.item.update({"system.damageImmunities":settings});
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage damage immunity", error);
+            ui.notifications.error("Could not save this Damage Immunity.");
+        }
+    }
+
+    async _onDamageImmunityAction(event) {
+        if (!this.isEditable) return;
+        this._saveScrollPosition();
+
+        const button = event.currentTarget;
+        const action = button.dataset.advantageDamageImmunityAction;
+        const damageType = button.dataset.advantageDamageType;
+        const ruleIndex = Number(button.dataset.advantageDamageRuleIndex);
+        const tiedIndex = button.dataset.advantageResourceTiedIndex === undefined
+            ? null
+            : Number(button.dataset.advantageResourceTiedIndex);
+        if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return;
+
+        const resource = tiedIndex === null ? null : normalizeNewResource(this.item.system.newResource);
+        if (tiedIndex !== null && (!Number.isInteger(tiedIndex) || !resource.tiedModifiers[tiedIndex])) return;
+        const sourceSettings = tiedIndex === null
+            ? this.item.system.damageImmunities
+            : resource.tiedModifiers[tiedIndex].damageImmunities;
+        const settings = changeDamageImmunityRules(sourceSettings, {damageType, action, ruleIndex});
+        if (!settings) return;
+
+        if (tiedIndex !== null) {
+            resource.tiedModifiers[tiedIndex].damageImmunities = settings;
+            await this._updateNewResource(resource);
+            return;
+        }
+        try {
+            await this.item.update({"system.damageImmunities":settings});
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage damage immunity", error);
+            ui.notifications.error("Could not save this Damage Immunity.");
+        }
+    }
+
+    async _onIgnoreConditionAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const action = button.dataset.advantageIgnoreConditionAction;
+        const condition = button.dataset.advantageIgnoreCondition;
+        const index = Number(button.dataset.advantageIgnoreConditionIndex);
+        const tiedIndex = button.dataset.advantageResourceTiedIndex === undefined
+            ? null
+            : Number(button.dataset.advantageResourceTiedIndex);
+        const resource = tiedIndex === null ? null : normalizeNewResource(this.item.system.newResource);
+        if (tiedIndex !== null && (!Number.isInteger(tiedIndex) || !resource.tiedModifiers[tiedIndex])) return;
+        const sourceSettings = tiedIndex === null
+            ? this.item.system.ignoreConditions
+            : resource.tiedModifiers[tiedIndex].ignoreConditions;
+        const settings = changeIgnoreConditionEntries(sourceSettings, {action, condition, index});
+        if (!settings) return;
+        this._saveScrollPosition();
+        if (tiedIndex !== null) {
+            resource.tiedModifiers[tiedIndex].ignoreConditions = settings;
+            await this._updateNewResource(resource);
+            return;
+        }
+        try {
+            await this.item.update({
+                "system.ignoreConditions":settings,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "ignoreConditions"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage / Disadvantage Ignore Condition", error);
+            ui.notifications.error("Could not save this Ignore Condition modifier.");
+        }
+    }
+
+    async _onIgnoreConditionLevelChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const index = Number(field.dataset.advantageIgnoreConditionLevels);
+        const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
+            ? null
+            : Number(field.dataset.advantageResourceTiedIndex);
+        const resource = tiedIndex === null ? null : normalizeNewResource(this.item.system.newResource);
+        if (tiedIndex !== null && (!Number.isInteger(tiedIndex) || !resource.tiedModifiers[tiedIndex])) return;
+        const sourceSettings = tiedIndex === null
+            ? this.item.system.ignoreConditions
+            : resource.tiedModifiers[tiedIndex].ignoreConditions;
+        const value = Number(field.value);
+        const {settings, valid} = setIgnoreConditionLevel(sourceSettings, index, value);
+        if (!valid) {
+            field.value = String(settings[index]?.levels ?? 1);
+            return;
+        }
+        this._saveScrollPosition();
+        if (tiedIndex !== null) {
+            resource.tiedModifiers[tiedIndex].ignoreConditions = settings;
+            await this._updateNewResource(resource);
+        } else await this.item.update({"system.ignoreConditions":settings});
+    }
+}

@@ -1,0 +1,132 @@
+<div class="sheet-page mysticism-page" data-page="mysticism" hidden>
+            <section class="beyonder-power-list mysticism-convergence" data-view-state-key="mysticism-convergence">
+                <h2>Convergence</h2>
+                <div class="convergence-current-level">
+                    <span>Current Level</span>
+                    <strong data-convergence-current-level>{{convergence.currentLevel}}</strong>
+                </div>
+                <div class="convergence-fields">
+                    <div class="convergence-field">
+                        <span>From Sequence</span>
+                        <output>{{convergence.fromSequence}}</output>
+                    </div>
+                    <div class="convergence-field convergence-loose-characteristics">
+                        <span>From Loose Characteristics</span>
+                        <div class="convergence-stepper">
+                            <button type="button" data-convergence-loose-adjust="-1" aria-label="Remove a loose characteristic" {{#unless editable}}disabled{{/unless}} {{#unless convergence.canReduceLoose}}disabled{{/unless}}>−</button>
+                            <input type="number" min="0" step="1" inputmode="numeric" data-convergence-loose value="{{convergence.looseCharacteristics}}" aria-label="Loose characteristics" {{#unless editable}}disabled{{/unless}}>
+                            <button type="button" data-convergence-loose-adjust="1" aria-label="Add a loose characteristic" {{#unless editable}}disabled{{/unless}}>+</button>
+                        </div>
+                        <small>Each one adds 1.</small>
+                    </div>
+                    <div class="convergence-field">
+                        <span>From Artifacts</span>
+                        <output>+{{convergence.artifactBonus}}</output>
+                        <small>{{convergence.carriedHighGradeArtifacts}} carried Grade 2–0 artifact(s); the first adds 0.</small>
+                    </div>
+                    <label class="convergence-field convergence-checkbox-field">
+                        <span>Bearing a Uniqueness</span>
+                        <span class="convergence-checkbox-control"><input type="checkbox" data-convergence-toggle="bearingUniqueness" {{#if convergence.bearingUniqueness}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><strong>+2</strong></span>
+                    </label>
+                    <label class="convergence-field convergence-checkbox-field">
+                        <span>Bearing a Sefirah</span>
+                        <span class="convergence-checkbox-control"><input type="checkbox" data-convergence-toggle="bearingSefirah" {{#if convergence.bearingSefirah}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><strong>Base level 6</strong></span>
+                    </label>
+                </div>
+                <p class="convergence-roll-rule">Roll Wisdom + Occult + Current Level at difficulty 6.</p>
+                <button type="button" class="convergence-roll-button" data-convergence-roll {{#unless editable}}disabled{{/unless}}>Convergence Roll</button>
+            </section>
+            <section class="beyonder-power-list mysticism-ritual" data-view-state-key="mysticism-ritual">
+                <h2>Ritualistic Magic</h2>
+                <div class="ritual-content">
+                <div class="ritual-settings">
+                    <label>Effect Sequence
+                        <select data-ritual-setting="effectSequence" {{#if ritualMagic.settingsDisabled}}disabled{{/if}} {{#unless editable}}disabled{{/unless}}>
+                            {{#each ritualMagic.effectSequenceOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                        </select>
+                    </label>
+                    <label>Target
+                        <select data-ritual-setting="targetType" {{#if ritualMagic.settingsDisabled}}disabled{{/if}} {{#unless editable}}disabled{{/unless}}>
+                            {{#each ritualMagic.targetOptions as |option|}}<option value="{{option.value}}" title="Requirements: {{option.requirements}} Catastrophic failure: {{option.failure}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                        </select>
+                    </label>
+                    <label>Target Name
+                        <input type="text" maxlength="120" data-ritual-setting="targetName" value="{{ritualMagic.settings.targetName}}" {{#if ritualMagic.settingsDisabled}}disabled{{/if}} {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <label>Honorific Name
+                        <select data-ritual-setting="honorific" {{#if ritualMagic.settingsDisabled}}disabled{{/if}} {{#unless editable}}disabled{{/unless}}>
+                            {{#each ritualMagic.honorificOptions as |option|}}<option value="{{option.value}}" title="{{option.dice}} dice on Incantation{{#if option.stabilityAtEnd}}; Stability roll at ritual end{{/if}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                        </select>
+                    </label>
+                    <label>Sacrifice
+                        <select data-ritual-setting="sacrifice" {{#if ritualMagic.settingsDisabled}}disabled{{/if}} {{#unless editable}}disabled{{/unless}}>
+                            {{#each ritualMagic.sacrificeOptions as |option|}}<option value="{{option.value}}" title="{{#if option.perHundred}}+1 automatic success, Transgression, and Stability per 100 souls{{else}}+{{option.automaticSuccesses}} automatic successes; +{{option.transgressions}} Transgression; +{{option.stability}} Stability{{/if}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                        </select>
+                    </label>
+                    {{#if ritualMagic.showSoulAmount}}
+                        <label>100-soul units (max {{ritualMagic.maxSoulHundreds}})
+                            <input type="number" min="1" max="{{ritualMagic.maxSoulHundreds}}" step="1" inputmode="numeric" data-ritual-setting="soulHundreds" value="{{ritualMagic.settings.soulHundreds}}" {{#if ritualMagic.settingsDisabled}}disabled{{/if}} {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                    {{/if}}
+                </div>
+                <div class="ritual-rule-summary">
+                    <span>Gap <strong>{{ritualMagic.rules.gap}}</strong></span>
+                    <span>Difficulty <strong>{{ritualMagic.rules.difficulty}}</strong></span>
+                    <span>Target <strong>{{ritualMagic.rules.target}}</strong></span>
+                    <span>Step penalty <strong>−{{ritualMagic.rules.dicePenalty}}d</strong></span>
+                    <span>Spirituality <strong>{{ritualMagic.rules.spiritualityCost}}</strong></span>
+                    <span>Sacrifice <strong>+{{ritualMagic.sacrificeSuccesses}} / +{{ritualMagic.rules.sacrificeTransgressions}}T +{{ritualMagic.rules.sacrificeStability}}S</strong></span>
+                </div>
+                <p class="ritual-target-failure"><strong>Target's catastrophic failure:</strong> {{ritualMagic.targetFailure}}</p>
+                {{#if ritualMagic.hasCurrent}}
+                    <div class="ritual-progress">
+                        <span>{{ritualMagic.currentStepLabel}}</span>
+                        <strong>{{ritualMagic.totalSuccesses}} / {{ritualMagic.rules.target}} successes</strong>
+                        {{#if ritualMagic.suspended}}<em>{{#if ritualMagic.suspensionExpired}}Suspension expired; resuming will forfeit the ritual.{{else}}Suspended. Resume within one in-world day.{{/if}}</em>{{/if}}
+                    </div>
+                {{/if}}
+                <div class="ritual-steps" aria-label="Ritual steps">
+                    {{#each ritualMagic.steps as |step|}}
+                        <div class="ritual-step {{#if step.completed}}complete{{/if}} {{#if step.isCurrent}}current{{/if}}" title="{{step.description}}">
+                            <span class="ritual-step-label">{{step.label}}</span>
+                            <small class="ritual-step-pool">{{step.poolLabel}}</small>
+                            {{#if step.showMissingComponents}}
+                                <label class="ritual-missing-components">Missing
+                                    <input type="number" min="0" max="99" step="1" inputmode="numeric" data-ritual-missing-components value="{{ritualMagic.missingComponents}}" {{#if ritualMagic.missingComponentsDisabled}}disabled{{/if}}>
+                                </label>
+                            {{else if step.completed}}
+                                <span class="ritual-step-result">✓ +{{step.successes}}</span>
+                            {{else}}
+                                {{#if step.isClosing}}
+                                    <div class="ritual-closing-actions">
+                                        <button type="button" data-ritual-step="{{step.key}}" {{#if step.disabled}}disabled{{/if}}>Close ritual</button>
+                                        <button type="button" data-ritual-leave-open {{#if step.disabled}}disabled{{/if}}>Leave open</button>
+                                    </div>
+                                {{else}}
+                                    <button type="button" data-ritual-step="{{step.key}}" {{#if step.disabled}}disabled{{/if}}>Roll</button>
+                                {{/if}}
+                            {{/if}}
+                        </div>
+                    {{/each}}
+                </div>
+                <div class="ritual-footer-actions">
+                    <div class="ritual-history-actions">
+                        <button type="button" class="ritual-history-button" data-open-ritual-history>History ({{ritualMagic.history.length}})</button>
+                    </div>
+                    {{#if ritualMagic.canSuspend}}
+                        <button type="button" class="ritual-suspend-button" data-ritual-suspend {{#unless editable}}disabled{{/unless}}>Suspend Ritual</button>
+                    {{/if}}
+                    {{#if ritualMagic.canCancel}}
+                        <button type="button" class="ritual-suspend-button ritual-cancel-button" data-ritual-cancel {{#unless editable}}disabled{{/unless}}>Cancel Ritual</button>
+                    {{/if}}
+                    {{#if ritualMagic.canResume}}
+                        <button type="button" class="ritual-suspend-button" data-ritual-resume {{#unless editable}}disabled{{/unless}}>{{#if ritualMagic.suspensionExpired}}End Expired Ritual{{else}}Resume Ritual{{/if}}</button>
+                    {{/if}}
+                </div>
+                </div>
+            </section>
+            <section class="beyonder-power-list mysticism-divination" data-view-state-key="mysticism-divination">
+                <h2>Divination</h2>
+                <p>Divination tools will be added here.</p>
+            </section>
+        </div>

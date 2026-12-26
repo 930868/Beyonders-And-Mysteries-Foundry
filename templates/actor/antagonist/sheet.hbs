@@ -1,0 +1,110 @@
+<div class="beyonder-sheet antagonist-sheet">
+    <header class="identity antagonist-identity">
+        <div class="character-portrait" data-action="edit-portrait" role="button" tabindex="0" data-tooltip="Change portrait">
+            <img src="{{actor.img}}" alt="{{actor.name}} portrait">
+        </div>
+        <div class="identity-content">
+            <h1>Record of Identity</h1>
+            <div class="identity-row antagonist-identity-primary">
+                <label class="character-name">
+                    <input type="text" name="name" value="{{actor.name}}" {{#unless editable}}disabled{{/unless}}>
+                    Character Name
+                </label>
+                <label class="pathway">
+                    <input type="text" value="{{system.pathway.pathway.name}}" placeholder="Drag a Pathway item here" disabled>
+                    Pathway
+                </label>
+                <label class="sequence">
+                    <select data-antagonist-sequence {{#unless editable}}{{#if antagonistHasPathway}}disabled{{/if}}{{/unless}} {{#unless antagonistHasPathway}}disabled{{/unless}}>
+                        {{#unless antagonistHasPathway}}<option value="" selected>No pathway</option>{{/unless}}
+                        {{#each antagonistSequenceOptions as |sequence|}}
+                            <option value="{{sequence.number}}" {{#if sequence.selected}}selected{{/if}}>S.{{sequence.number}}{{#if sequence.name}} · {{sequence.name}}{{/if}}</option>
+                        {{/each}}
+                    </select>
+                    Sequence
+                </label>
+            </div>
+            <div class="identity-row antagonist-identity-secondary">
+                <label class="sequence-title">
+                    <input type="text" value="{{system.pathway.sequence.name}}" disabled>
+                    Sequence Title
+                </label>
+                <label class="antagonist-profile">
+                    <input type="text" value="{{pathwayPage.profile}}" disabled>
+                    Profile
+                </label>
+                <label class="antagonist-tier">
+                    <select data-antagonist-tier {{#unless editable}}disabled{{/unless}}>
+                        {{#each antagonistTierOptions as |option|}}
+                            <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                        {{/each}}
+                    </select>
+                    Tier
+                </label>
+                <label class="antagonist-auto-grant" title="Automatically grant powers from this Pathway when its sequence changes">
+                    <input type="checkbox" data-antagonist-auto-grant {{#if antagonistGrantSaved}}checked{{/if}} {{#unless antagonistHasPathway}}disabled{{/unless}} {{#unless editable}}disabled{{/unless}}>
+                    Auto-grant powers
+                </label>
+            </div>
+            <div class="identity-row antagonist-identity-third">
+                <label class="organization">
+                    <input type="text" name="system.details.organization" value="{{system.details.organization}}" {{#unless editable}}disabled{{/unless}}>
+                    Organization / Church
+                </label>
+                <label class="honorific">
+                    <textarea name="system.details.honorificName" rows="1" {{#unless editable}}disabled{{/unless}}>{{system.details.honorificName}}</textarea>
+                    Honorific Name
+                </label>
+            </div>
+        </div>
+    </header>
+
+    {{#if combatTurnStatus.visible}}
+        <section class="combat-turn-status" aria-label="Combat turn status">
+            <div class="combat-turn-status-value"><span>Initiative:</span><strong data-combat-initiative-value>{{combatTurnStatus.initiativeLabel}}</strong></div>
+            <label class="combat-turn-status-toggle">
+                <input type="checkbox" data-combat-status-toggle="mainActionUsed" {{#if combatTurnStatus.mainActionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Main Action</span>
+            </label>
+            <div class="combat-turn-status-value combat-turn-movement"><span>Movement:</span><strong>{{combatTurnStatus.movementLabel}} / {{combatTurnStatus.maxMovementLabel}} M</strong></div>
+            <label class="combat-turn-status-toggle">
+                <input type="checkbox" data-combat-status-toggle="reactionUsed" {{#if combatTurnStatus.reactionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Reaction</span>
+            </label>
+            <label class="combat-turn-position-field">Cover
+                <select data-combat-position="cover" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.coverOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label class="combat-turn-position-field">Concealment
+                <select data-combat-position="concealment" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.concealmentOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+            <label class="combat-turn-position-field">Size
+                <select data-combat-position="size" {{#unless editable}}disabled{{/unless}}>
+                    {{#each combatTurnStatus.sizeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                </select>
+            </label>
+        </section>
+    {{/if}}
+
+    <nav class="fields antagonist-tabs" aria-label="Antagonist sheet pages">
+        <div class="field-tab-row">
+            <button type="button" class="field-tab active" data-page="sheet">Sheet</button>
+            <button type="button" class="field-tab" data-page="powers">Powers</button>
+            <button type="button" class="field-tab" data-page="social">Social</button>
+            {{#if mythicalForm.active}}<button type="button" class="field-tab" data-page="mythicalForm">Mythical Form</button>{{/if}}
+        </div>
+    </nav>
+
+    <div class="sheet-pages">
+        {{> "systems/Beyond/templates/actor/antagonist/sections/sheet.hbs"}}
+
+        {{> "systems/Beyond/templates/actor/antagonist/sections/powers.hbs"}}
+        {{> "systems/Beyond/templates/actor/antagonist/sections/social.hbs"}}
+        {{#if mythicalForm.active}}
+            {{> "systems/Beyond/templates/actor/antagonist/sections/mythicalForm.hbs"}}
+        {{/if}}
+    </div>
+</div>

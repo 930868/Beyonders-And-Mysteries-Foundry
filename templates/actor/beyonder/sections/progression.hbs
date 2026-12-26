@@ -1,0 +1,178 @@
+<div class="sheet-page progression-page" data-page="progression" hidden>
+            <section class="progression-dashboard">
+                <h2 class="progression-panel-heading">Progression</h2>
+
+                <div class="progression-tracks">
+                    <section class="progression-field progression-digestion-field">
+                        <div class="progression-digestion-heading">
+                            <h3 class="progression-subsection-heading">Digestion</h3>
+                        </div>
+                        <div class="progression-digestion-max-row">
+                            <label class="progression-digestion-max">Maximum<input type="number" min="0" step="1" value="{{progressionPage.digestionBaseMax}}" aria-label="Maximum Digestion" data-progression-field="digestionMax" {{#if progressionPage.digestionMaxInputDisabled}}disabled{{/if}}></label>
+                            <button type="button" class="progression-digestion-lock" data-digestion-lock-toggle aria-label="{{#if progressionPage.digestionMaxLocked}}Unlock{{else}}Lock{{/if}} maximum Digestion" data-tooltip="{{#if progressionPage.digestionMaxLocked}}Unlock to edit the maximum Digestion target{{else}}Lock the maximum Digestion target{{/if}}" {{#unless editable}}disabled{{/unless}}>
+                                <img class="lock-icon" src="systems/Beyond/assets/icons/{{#if progressionPage.digestionMaxLocked}}lock-closed{{else}}lock-open{{/if}}.svg" alt="">
+                            </button>
+                        </div>
+                        <span class="progression-field-state progression-digestion-current" data-digestion-value>{{progressionPage.digestion}} / {{progressionPage.digestionTarget}}</span>
+                        <div class="progression-digestion-display">
+                            <img src="{{progressionPage.digestionImage}}" alt="Digestion: {{progressionPage.digestion}} out of {{progressionPage.digestionTarget}}" data-digestion-image>
+                            <div class="progression-digestion-slider-row">
+                                <button type="button" data-progression-adjust="digestion" data-delta="-5" aria-label="Decrease Digestion by 5" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canDecreaseDigestion}}disabled{{/unless}}>−</button>
+                                <input class="progression-digestion-slider" type="range" min="0" max="{{progressionPage.digestionTarget}}" step="5" value="{{progressionPage.digestion}}" aria-label="Digestion" style="--digestion-fill: {{progressionPage.digestionFill}}%" data-progression-field="digestion" {{#unless editable}}disabled{{/unless}}>
+                                <button type="button" data-progression-adjust="digestion" data-delta="5" aria-label="Increase Digestion by 5" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canIncreaseDigestion}}disabled{{/unless}}>+</button>
+                            </div>
+                            <button class="progression-advance-button" type="button" data-advance-pathway {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canAdvance}}disabled{{/unless}}>Advance</button>
+                            {{#if progressionPage.digestionOverflow}}
+                                <small class="progression-digestion-overflow" data-clear-digestion-overflow title="Right-click to clear negative Digestion">Negative Digestion: {{progressionPage.digestionOverflow}} / 20 toward +1 Stability. Right-click to clear.</small>
+                            {{/if}}
+                        </div>
+                    </section>
+
+                    <section class="progression-field progression-transgressions-field">
+                        <h3 class="progression-subsection-heading">Transgressions</h3>
+                        <span class="progression-field-state">{{#if progressionPage.hasTransgressions}}{{progressionPage.transgressions}} · {{progressionPage.transgressionStage}}{{else}}None yet{{/if}} / 10</span>
+                        <div class="progression-box-stepper">
+                            <button type="button" data-progression-adjust="transgressions" data-delta="-1" aria-label="Decrease Transgressions" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canDecreaseTransgressions}}disabled{{/unless}}>−</button>
+                            <div class="progression-boxes progression-boxes-square" aria-label="Transgressions track">
+                                {{#each progressionPage.transgressionBoxes as |box|}}
+                                    <span class="progression-box {{#if box.active}}active{{/if}}"></span>
+                                {{/each}}
+                            </div>
+                            <button type="button" data-progression-adjust="transgressions" data-delta="1" aria-label="Increase Transgressions" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canIncreaseTransgressions}}disabled{{/unless}}>+</button>
+                        </div>
+                        <small>Each added point removes 10 Digestion. <br> {{progressionPage.transgressionEffects}}</small>
+                        {{#if progressionPage.canApplyRupture}}
+                            <button class="progression-consequence-button" type="button" data-apply-rupture {{#unless editable}}disabled{{/unless}}>Apply Rupture</button>
+                        {{/if}}
+                        {{#if progressionPage.canRollImminentRupture}}
+                            <button class="progression-consequence-button" type="button" data-imminent-rupture-roll {{#unless editable}}disabled{{/unless}}>Roll to Avoid Rupture (Difficulty 8)</button>
+                        {{else if progressionPage.imminentRuptureUsed}}
+                            <small>The Imminent Rupture roll has already been made this scene.</small>
+                        {{/if}}
+                    </section>
+
+                    <section class="progression-field progression-stability-field">
+                        <h3 class="progression-subsection-heading">Stability</h3>
+                        <span class="progression-field-state">{{progressionPage.stability}} / 7</span>
+                        <span class="progression-field-state">{{progressionPage.stabilityStage}}</span>
+                        <div class="progression-box-stepper">
+                            <button type="button" data-progression-adjust="stability" data-delta="-1" aria-label="Decrease Stability" {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.stability}}disabled{{/unless}}>−</button>
+                            <div class="progression-boxes progression-boxes-round" aria-label="Stability track">
+                                {{#each progressionPage.stabilityBoxes as |box|}}
+                                    <span class="progression-box {{#if box.active}}active{{/if}}"></span>
+                                {{/each}}
+                            </div>
+                            <button type="button" data-progression-adjust="stability" data-delta="1" aria-label="Increase Stability" {{#unless editable}}disabled{{/unless}} {{#if progressionPage.stabilityAtMaximum}}disabled{{/if}}>+</button>
+                        </div>
+                        <small>Each filled dot represents one point of Sanity Penalty and reduces effective maximum Determination by one. {{progressionPage.stabilityEffects}}</small>
+                        {{#if progressionPage.collapsePending}}
+                            <button class="progression-consequence-button" type="button" data-apply-collapse {{#unless editable}}disabled{{/unless}}>Apply Collapse</button>
+                        {{/if}}
+                    </section>
+
+                    <section class="progression-stability-rolls">
+                        <h3 class="progression-subsection-heading">Stability Rolls</h3>
+                        <header class="progression-stability-rolls-controls">
+                            <p>Roll one die per effective maximum Determination.</p>
+                            <div class="progression-stability-actions">
+                                <button type="button" class="progression-history-link" data-open-stability-history>History ({{stabilityHistoryCount}})</button>
+                                <button type="button" data-cogitation-roll {{#unless editable}}disabled{{/unless}}>Cogitation</button>
+                                <button type="button" data-stability-roll {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canRollStability}}disabled{{/unless}}>Roll Stability</button>
+                            </div>
+                        </header>
+                        {{#if stabilityCogitation.active}}<small class="progression-cogitation-pending">Next Stability roll: −{{stabilityCogitation.difficultyReduction}} difficulty{{#if stabilityCogitation.preventsDerangement}}; prevents Derangement from a Catastrophic Failure{{/if}}.</small>{{/if}}
+
+                        {{#if stabilityHistory.length}}
+                            <ol class="progression-stability-history" hidden>
+                                {{#each stabilityHistory as |entry|}}
+                                    <li>
+                                        <strong>{{entry.trigger}}</strong>
+                                        <span>Exposure {{entry.exposure}} · Difficulty {{entry.difficulty}} · {{entry.pool}} dice · {{entry.successes}} successes</span>
+                                        <span class="{{#if entry.passed}}passed{{else}}failed{{/if}}">{{#if entry.passed}}Success{{else}}Fail{{/if}} {{entry.timestampLabel}}</span>
+                                        {{#if entry.outcomeLabel}}<span>{{entry.outcomeLabel}}</span>{{/if}}
+                                    </li>
+                                {{/each}}
+                            </ol>
+                        {{else}}
+                            <p class="progression-history-empty" hidden>No Stability rolls recorded yet.</p>
+                        {{/if}}
+                    </section>
+
+                    <section class="progression-loss-control" aria-label="Loss of Control">
+                        <h2 class="progression-panel-heading">Loss of Control</h2>
+                        <div class="progression-loss-control-steps">
+                            {{#each progressionPage.controlRungs as |rung|}}
+                                <div class="progression-loss-control-step {{#if rung.active}}active{{/if}} {{#if rung.current}}current{{/if}}" style="--rung: {{rung.number}}">
+                                    <div class="progression-loss-control-label">
+                                        <button type="button" class="progression-loss-control-box" data-control-rung="{{rung.number}}" aria-label="Set Loss of Control to rung {{rung.number}}" aria-pressed="{{#if rung.active}}true{{else}}false{{/if}}">{{rung.number}}</button>
+                                        <strong title="{{rung.description}}">{{rung.label}}</strong>
+                                    </div>
+                                    <div class="progression-loss-control-fill"></div>
+                                </div>
+                            {{/each}}
+                        </div>
+                        <p class="progression-loss-control-roll-note">
+                            Pool: {{progressionPage.lossControlEffectiveDetermination}} Effective Determination dice · Base difficulty 6.
+                            {{#if progressionPage.canRollLossOfControl}}
+                                Sequence Points: {{progressionPage.lossControlSequencePoints}}.
+                                {{#if progressionPage.lossControlMandatoryFailure}}The Sequence parity rule means this automatically fails without a roll.{{/if}}
+                            {{else}}
+                                Assign a valid Pathway Sequence to enable this roll.
+                            {{/if}}
+                        </p>
+                        <button type="button" class="progression-loss-control-roll" data-loss-control-roll {{#unless editable}}disabled{{/unless}} {{#unless progressionPage.canRollLossOfControl}}disabled{{/unless}}>
+                            {{#if progressionPage.lossControlMandatoryFailure}}Resolve Automatic Failure{{else}}Roll Loss of Control{{/if}}
+                        </button>
+                        {{#if progressionPage.controlAtFinalRung}}<small>Final rung; resolve the loss of control with the Narrator.</small>{{/if}}
+                        {{#if progressionPage.controlSessionCostAvailable}}<button type="button" class="progression-consequence-button" data-control-session-cost {{#unless editable}}disabled{{/unless}}>Apply Instability Session Cost (+1 Transgression)</button>{{/if}}
+                    </section>
+                </div>
+
+            </section>
+            <div class="pathway-traits-grid">
+                <section class="pathway-trait-field" data-transgression-drop aria-label="Transgression Marks">
+                    <header>
+                        <h3>Transgression Marks</h3>
+                        <span>Drag Transgression items here.</span>
+                    </header>
+                    {{#if progressionPage.transgressionMarks.length}}
+                        <div class="pathway-trait-list">
+                            {{#each progressionPage.transgressionMarks as |mark|}}
+                                <details class="pathway-trait-card" data-view-state-key="transgression-mark-{{mark.id}}">
+                                    <summary><span><strong>{{mark.name}}</strong><small>Transgression Mark</small></span></summary>
+                                    <div class="pathway-trait-card-content">
+                                        {{#if mark.description}}<p>{{mark.description}}</p>{{else}}<p class="empty">No description.</p>{{/if}}
+                                        <div class="pathway-trait-card-actions">
+                                            <button type="button" data-open-transgression="{{mark.id}}">Open Item</button>
+                                            <button type="button" data-remove-transgression="{{mark.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove from Character</button>
+                                        </div>
+                                    </div>
+                                </details>
+                            {{/each}}
+                        </div>
+                    {{/if}}
+                </section>
+                <section class="pathway-trait-field" data-derangement-drop aria-label="Derangements">
+                    <header>
+                        <h3>Derangements</h3>
+                        <span>Drag Derangement items here.</span>
+                    </header>
+                    {{#if progressionPage.derangementMarks.length}}
+                        <div class="pathway-trait-list">
+                            {{#each progressionPage.derangementMarks as |mark|}}
+                                <details class="pathway-trait-card" data-view-state-key="derangement-{{mark.id}}">
+                                    <summary><span><strong>{{mark.name}}</strong><small>Derangement</small></span></summary>
+                                    <div class="pathway-trait-card-content">
+                                        {{#if mark.description}}<p>{{mark.description}}</p>{{else}}<p class="empty">No description.</p>{{/if}}
+                                        <div class="pathway-trait-card-actions">
+                                            <button type="button" data-open-derangement="{{mark.id}}">Open Item</button>
+                                            <button type="button" data-remove-derangement="{{mark.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove from Character</button>
+                                        </div>
+                                    </div>
+                                </details>
+                            {{/each}}
+                        </div>
+                    {{/if}}
+                </section>
+            </div>
+        </div>

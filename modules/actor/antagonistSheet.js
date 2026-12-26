@@ -1,11 +1,11 @@
 import {BeyonderSheet} from "./beyonderSheet.js";
 import {rollD10Pool} from "../rolls/roll.js";
-import {grantEligibleBeyonderPowers} from "./beyonderPowerProgression.js";
-import {getPathwayItemForActor} from "./pathwayProgression.js";
+import {grantEligibleBeyonderPowers} from "./features/powers/beyonderPowerProgression.js";
+import {getPathwayItemForActor} from "./features/progression/pathwayProgression.js";
 import {getApplicableAdvantageRollModifiers} from "../models/advantage.js";
 import {getWeaponRangeMeters, INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
-import {reloadWeapon, runAntagonistWeaponAttack} from "./inventoryCombat.js";
-import {getMythicalCreatureForm} from "./mythicalCreatureForm.js";
+import {reloadWeapon, runAntagonistWeaponAttack} from "./features/inventory/inventoryCombat.js";
+import {getMythicalCreatureForm} from "./features/mysticism/mythicalCreatureForm.js";
 import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
@@ -14,7 +14,7 @@ import {
     getEffectiveBeyonderPowerVersion
 } from "../models/beyonderPower.js";
 import {escapeHTML} from "../utils.js";
-import {getIntegrityPenalty} from "./progressionRules.js";
+import {getIntegrityPenalty} from "./features/progression/progressionRules.js";
 
 function makeId() {
     return globalThis.foundry?.utils?.randomID?.() ?? `antagonist-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -30,7 +30,15 @@ export class AntagonistSheet extends BeyonderSheet {
     };
 
     static PARTS = {
-        form:{template:"systems/Beyond/templates/actor/antagonist-sheet.hbs"}
+        form: {
+            template: "systems/Beyond/templates/actor/antagonist/sheet.hbs",
+            templates: [
+                "systems/Beyond/templates/actor/antagonist/sections/sheet.hbs",
+                "systems/Beyond/templates/actor/antagonist/sections/powers.hbs",
+                "systems/Beyond/templates/actor/antagonist/sections/social.hbs",
+                "systems/Beyond/templates/actor/antagonist/sections/mythicalForm.hbs"
+            ]
+        }
     };
 
     async _prepareContext(options) {

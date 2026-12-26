@@ -1,0 +1,412 @@
+<div class="sheet-page" data-page="inventory" hidden>
+            <div class="inventory-layout">
+            <section class="wallet-section" data-view-state-key="inventory-wallet">
+                <h2>Wallet</h2>
+
+                <div class="wallet-summary">
+                    <div class="wallet-balance-display">
+                        <span>Current Total</span>
+                        <strong>{{wallet.balanceLabel}}</strong>
+                    </div>
+
+                    <div class="wallet-quick-actions">
+                        <button type="button" class="wallet-weekly-income-button" data-wallet-action="weekly-income" title="Collect weekly income: {{wallet.weeklyIncomeLabel}}" data-tooltip="Collect weekly income: {{wallet.weeklyIncomeLabel}}" aria-label="Collect weekly income: {{wallet.weeklyIncomeLabel}}" {{#unless editable}}disabled{{/unless}}>Collect Income</button>
+                        <button type="button" class="wallet-ledger-button" data-open-wallet-ledger>Ledger ({{wallet.ledgerCount}})</button>
+                    </div>
+                </div>
+
+                <div class="wallet-transaction-form">
+                    <label class="wallet-amount-field">Amount
+                        <input type="number" min="0" step="1" inputmode="numeric" data-wallet-amount placeholder="0" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <label class="wallet-coin-field">Coin
+                        <select data-wallet-coin {{#unless editable}}disabled{{/unless}}>
+                            <option value="pounds">Pounds</option>
+                            <option value="soli">Soli</option>
+                            <option value="pence">Pence</option>
+                        </select>
+                    </label>
+                    <label class="wallet-what-for-field">What For
+                        <input type="text" maxlength="200" data-wallet-description placeholder="Optional description" {{#unless editable}}disabled{{/unless}}>
+                    </label>
+                    <div class="wallet-transaction-buttons">
+                        <button type="button" class="wallet-gain-button" data-wallet-action="gain" {{#unless editable}}disabled{{/unless}}>Gain</button>
+                        <button type="button" class="wallet-set-button" data-wallet-action="set" {{#unless editable}}disabled{{/unless}}>Set</button>
+                        <button type="button" class="wallet-spend-button" data-wallet-action="spend" {{#unless editable}}disabled{{/unless}}>Spend</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="load-section" data-view-state-key="inventory-load">
+                <h2>Load</h2>
+                <div class="load-add-buttons">
+                    <details class="load-add-menu">
+                        <summary title="Add inventory item" aria-label="Add inventory item">+</summary>
+                        <div class="load-add-menu-options">
+                            <button type="button" data-add-inventory-item="Weapon" {{#unless editable}}disabled{{/unless}}>Weapon</button>
+                            <button type="button" data-add-inventory-item="Armor" {{#unless editable}}disabled{{/unless}}>Armor</button>
+                            <button type="button" data-add-inventory-item="Container" {{#unless editable}}disabled{{/unless}}>Container</button>
+                            <button type="button" data-add-inventory-item="Other" {{#unless editable}}disabled{{/unless}}>Other</button>
+                        </div>
+                    </details>
+                </div>
+                <div class="load-overview">
+                    <div class="load-slots {{#if load.overloaded}}overloaded{{/if}}">
+                        <span>Slots Used</span>
+                        <strong>{{load.usedSlots}} / {{load.capacity}}</strong>
+                        <small>Base {{load.baseCapacity}} + Containers {{load.containerCapacity}} · Sealed Artifacts {{load.carriedArtifactSlots}} slots</small>
+                        {{#if load.overloaded}}<small>Over capacity by {{load.overage}} slots</small><small>{{load.overloadDescription}}</small>{{/if}}
+                        {{#if load.canApplyOverloadExhaustion}}<button type="button" class="load-overload-exhaustion" data-load-overload-exhaustion {{#unless editable}}disabled{{/unless}}>Apply Exhaustion at Scene End</button>{{/if}}
+                    </div>
+                    {{#if load.hasWornArmor}}
+                        <label class="load-social-suitability">Social Suitability
+                            <input type="number" min="-3" max="3" step="1" value="{{load.socialSuitability}}" data-inventory-social-suitability {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                    {{/if}}
+                </div>
+
+                <div class="load-item-state-group">
+                    <h3>Carried ({{load.carriedItems.length}})</h3>
+                    {{#if load.carriedItems.length}}
+                        <div class="load-item-list">
+                            {{#each load.carriedItems as |entry|}}
+                                <article class="load-item-card" data-item-type="{{entry.itemType}}">
+                                    <details data-view-state-key="load-item-{{entry.id}}">
+                                        <summary>
+                                            <span class="load-item-name">{{entry.name}}</span>
+                                            {{#if entry.isWeapon}}
+                                                <span class="load-item-summary">{{entry.weaponTypeLabel}} · {{entry.damageTypeLabel}} {{entry.damageModifierLabel}}{{#if entry.isRanged}} · Shots {{entry.shotsRemaining}}/{{entry.shots}}{{#if entry.jammed}} · Jammed{{/if}}{{/if}}</span>
+                                            {{/if}}
+                                            {{#if entry.isArmorType}}
+                                                <span class="load-item-summary">Armor · B {{entry.protection.bashing}} / L {{entry.protection.lethal}} / A {{entry.protection.aggravated}}</span>
+                                            {{/if}}
+                                            {{#if entry.isShield}}
+                                                <span class="load-item-summary">Shield · {{entry.defenseDice}} Defense Dice</span>
+                                            {{/if}}
+                                            {{#if entry.isOther}}<span class="load-item-summary">Other item</span>{{/if}}
+                                            {{#if entry.isContainer}}<span class="load-item-summary">Container capacity</span>{{/if}}
+                                            <span class="load-item-slots">{{#if entry.isContainer}}+{{entry.containerCapacity}} capacity{{else}}{{entry.slots}} slots{{/if}}</span>
+                                        </summary>
+                                        <div class="load-item-details">
+                                            {{#if entry.isWeapon}}
+                                                {{#if (eq entry.weaponType "melee")}}<p><strong>Melee Attack Attribute:</strong> {{entry.meleeAttributeLabel}}</p>{{/if}}
+                                                {{#if entry.range}}<p><strong>Range:</strong> {{entry.range}}</p>{{/if}}
+                                                {{#if entry.weaponProperties.length}}
+                                                    <ul class="load-item-properties">
+                                                        {{#each entry.weaponProperties as |property|}}
+                                                            <li><strong>{{property.label}}:</strong> {{property.description}}</li>
+                                                        {{/each}}
+                                                    </ul>
+                                                {{/if}}
+                                                {{#if (eq entry.weaponType "ranged")}}
+                                                    <p><strong>Shots:</strong> {{entry.shotsRemaining}} / {{entry.shots}}{{#if entry.jammed}} · <strong>Jammed</strong>{{/if}}</p>
+                                                    <p><strong>Reload:</strong> every {{entry.reloadTurns}} turn{{#unless (eq entry.reloadTurns 1)}}s{{/unless}}, {{entry.reloadActions}} {{entry.reloadActionType}} action{{#unless (eq entry.reloadActions 1)}}s{{/unless}}{{#if entry.reloadPeople}} for {{entry.reloadPeople}} people{{/if}}{{#if entry.reloadSingleUse}} · Single use{{/if}}</p>
+                                                {{/if}}
+                                            {{/if}}
+                                            {{#if entry.isArmorType}}
+                                                <p><strong>Protection:</strong> {{entry.protection.bashing}} Bashing, {{entry.protection.lethal}} Lethal, {{entry.protection.aggravated}} Aggravated</p>
+                                                {{#if entry.restrictionDescription}}<p><strong>Restriction:</strong> {{entry.restrictionDescription}}</p>{{/if}}
+                                                {{#if entry.restrictionAbilities.length}}
+                                                    <p><strong>Ability Restrictions:</strong> {{#each entry.restrictionAbilities as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>
+                                                {{/if}}
+                                                {{#if entry.restrictionAttributes.length}}
+                                                    <p><strong>Attribute Restrictions:</strong> {{#each entry.restrictionAttributes as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>
+                                                {{/if}}
+                                                {{#if entry.socialImpactDescription}}<p><strong>Social Impact:</strong> {{entry.socialImpactDescription}}</p>{{/if}}
+                                                {{#if entry.socialImpactAbilities.length}}
+                                                    <p><strong>Social Ability Modifiers:</strong> {{#each entry.socialImpactAbilities as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>
+                                                {{/if}}
+                                                {{#if entry.socialImpactAttributes.length}}
+                                                    <p><strong>Social Attribute Modifiers:</strong> {{#each entry.socialImpactAttributes as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>
+                                                {{/if}}
+                                            {{/if}}
+                                            {{#if entry.isShield}}
+                                                <p><strong>Defense Dice:</strong> {{entry.defenseDice}} · <strong>Minimum Strength:</strong> {{entry.minimumStrength}}</p>
+                                            {{/if}}
+                                            {{#if entry.isContainer}}
+                                                <p><strong>Slots Provided:</strong> +{{entry.containerCapacity}}</p>
+                                                <p><strong>Minimum Strength:</strong> {{entry.minimumStrength}}</p>
+                                                {{#if entry.containerPenaltyApplies}}<p><strong>Penalty applies:</strong> Strength is below the minimum.</p>{{/if}}
+                                                {{#if entry.containerPenaltyDescription}}<p><strong>Penalty note:</strong> {{entry.containerPenaltyDescription}}</p>{{/if}}
+                                                {{#if entry.containerPenaltyAbilities.length}}<p><strong>Ability Penalties:</strong> {{#each entry.containerPenaltyAbilities as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>{{/if}}
+                                                {{#if entry.containerPenaltyAttributes.length}}<p><strong>Attribute Penalties:</strong> {{#each entry.containerPenaltyAttributes as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>{{/if}}
+                                            {{/if}}
+                                            {{#if entry.description}}<p class="load-item-description">{{entry.description}}</p>{{/if}}
+                                        </div>
+                                    </details>
+                                    <div class="load-item-actions">
+                                        <button type="button" class="load-item-edit" data-edit-inventory-item="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                        {{#if entry.isWeapon}}
+                                            <button type="button" data-use-load-weapon="{{entry.id}}" {{#if entry.weaponUseDisabled}}disabled{{/if}}>{{#if entry.jammed}}Clear Jam{{else}}Use{{/if}}</button>
+                                            {{#if entry.canReload}}<button type="button" data-reload-load-weapon="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Reload</button>{{/if}}
+                                        {{/if}}
+                                        {{#if entry.isArmor}}
+                                            <button type="button" data-toggle-inventory-equipped="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>{{entry.equippedLabel}}</button>
+                                        {{/if}}
+                                        <button type="button" class="load-item-carry-toggle" data-toggle-inventory-carried="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Move to Stored</button>
+                                        <button type="button" class="load-item-remove" data-remove-inventory-item="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                    </div>
+                                </article>
+                            {{/each}}
+                        </div>
+                    {{else}}
+                        <p class="load-empty">Nothing is currently carried.</p>
+                    {{/if}}
+                </div>
+
+                <div class="load-item-state-group">
+                    <h3>Stored ({{load.storedItems.length}})</h3>
+                    {{#if load.storedItems.length}}
+                        <div class="load-item-list">
+                            {{#each load.storedItems as |entry|}}
+                                <article class="load-item-card" data-item-type="{{entry.itemType}}">
+                                    <details data-view-state-key="load-item-{{entry.id}}">
+                                        <summary>
+                                            <span class="load-item-name">{{entry.name}}</span>
+                                            {{#if entry.isWeapon}}<span class="load-item-summary">{{entry.weaponTypeLabel}} · {{entry.damageTypeLabel}} {{entry.damageModifierLabel}}{{#if entry.isRanged}} · Shots {{entry.shotsRemaining}}/{{entry.shots}}{{#if entry.jammed}} · Jammed{{/if}}{{/if}}</span>{{/if}}
+                                            {{#if entry.isArmorType}}<span class="load-item-summary">Armor · B {{entry.protection.bashing}} / L {{entry.protection.lethal}} / A {{entry.protection.aggravated}}</span>{{/if}}
+                                            {{#if entry.isShield}}<span class="load-item-summary">Shield · {{entry.defenseDice}} Defense Dice</span>{{/if}}
+                                            {{#if entry.isOther}}<span class="load-item-summary">Other item</span>{{/if}}
+                                            {{#if entry.isContainer}}<span class="load-item-summary">Container capacity</span>{{/if}}
+                                            <span class="load-item-slots">{{#if entry.isContainer}}+{{entry.containerCapacity}} capacity{{else}}{{entry.slots}} slots{{/if}}</span>
+                                        </summary>
+                                        <div class="load-item-details">
+                                            {{#if entry.isWeapon}}
+                                                {{#if (eq entry.weaponType "melee")}}<p><strong>Melee Attack Attribute:</strong> {{entry.meleeAttributeLabel}}</p>{{/if}}
+                                                {{#if entry.range}}<p><strong>Range:</strong> {{entry.range}}</p>{{/if}}
+                                                {{#if entry.weaponProperties.length}}<ul class="load-item-properties">{{#each entry.weaponProperties as |property|}}<li><strong>{{property.label}}:</strong> {{property.description}}</li>{{/each}}</ul>{{/if}}
+                                                {{#if (eq entry.weaponType "ranged")}}<p><strong>Shots:</strong> {{entry.shotsRemaining}} / {{entry.shots}}</p><p><strong>Reload:</strong> every {{entry.reloadTurns}} turn{{#unless (eq entry.reloadTurns 1)}}s{{/unless}}, {{entry.reloadActions}} {{entry.reloadActionType}} action{{#unless (eq entry.reloadActions 1)}}s{{/unless}}{{#if entry.reloadPeople}} for {{entry.reloadPeople}} people{{/if}}{{#if entry.reloadSingleUse}} · Single use{{/if}}</p>{{/if}}
+                                            {{/if}}
+                                            {{#if entry.isArmorType}}
+                                                <p><strong>Protection:</strong> {{entry.protection.bashing}} Bashing, {{entry.protection.lethal}} Lethal, {{entry.protection.aggravated}} Aggravated</p>
+                                                {{#if entry.restrictionDescription}}<p><strong>Restriction:</strong> {{entry.restrictionDescription}}</p>{{/if}}
+                                                {{#if entry.socialImpactDescription}}<p><strong>Social Impact:</strong> {{entry.socialImpactDescription}}</p>{{/if}}
+                                            {{/if}}
+                                            {{#if entry.isShield}}<p><strong>Defense Dice:</strong> {{entry.defenseDice}} · <strong>Minimum Strength:</strong> {{entry.minimumStrength}}</p>{{/if}}
+                                            {{#if entry.isContainer}}<p><strong>Slots Provided:</strong> +{{entry.containerCapacity}}</p><p><strong>Minimum Strength:</strong> {{entry.minimumStrength}}</p>{{#if entry.containerPenaltyApplies}}<p><strong>Penalty applies:</strong> Strength is below the minimum.</p>{{/if}}{{#if entry.containerPenaltyDescription}}<p><strong>Penalty note:</strong> {{entry.containerPenaltyDescription}}</p>{{/if}}{{#if entry.containerPenaltyAbilities.length}}<p><strong>Ability Penalties:</strong> {{#each entry.containerPenaltyAbilities as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>{{/if}}{{#if entry.containerPenaltyAttributes.length}}<p><strong>Attribute Penalties:</strong> {{#each entry.containerPenaltyAttributes as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>{{/if}}{{/if}}
+                                            {{#if entry.description}}<p class="load-item-description">{{entry.description}}</p>{{/if}}
+                                        </div>
+                                    </details>
+                                    <div class="load-item-actions">
+                                        <button type="button" class="load-item-edit" data-edit-inventory-item="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                        {{#if entry.isWeapon}}<button type="button" data-use-load-weapon="{{entry.id}}" disabled>Use</button>{{/if}}
+                                        {{#if entry.isArmor}}<button type="button" data-toggle-inventory-equipped="{{entry.id}}" disabled>Equip</button>{{/if}}
+                                        <button type="button" class="load-item-carry-toggle" data-toggle-inventory-carried="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Move to Carried</button>
+                                        <button type="button" class="load-item-remove" data-remove-inventory-item="{{entry.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                    </div>
+                                </article>
+                            {{/each}}
+                        </div>
+                    {{else}}
+                        <p class="load-empty">Nothing is stored.</p>
+                    {{/if}}
+                </div>
+            </section>
+            <section class="sealed-artifacts-section" data-sealed-artifact-drop data-view-state-key="inventory-sealed-artifacts">
+                <h2>Sealed Artifacts</h2>
+                <button type="button" class="sealed-artifact-add-button" data-add-sealed-artifact title="Add sealed artifact" aria-label="Add sealed artifact" {{#unless editable}}disabled{{/unless}}>+</button>
+                <div class="sealed-artifact-columns">
+                    <section class="sealed-artifact-column">
+                        <h3>Carried ({{sealedArtifactsCarried.length}})</h3>
+                        {{#if sealedArtifactsCarried.length}}
+                            <div class="load-item-list sealed-artifact-list">
+                                {{#each sealedArtifactsCarried as |artifact|}}
+                                    <article class="load-item-card" data-item-type="SealedArtifact">
+                                        <details data-view-state-key="sealed-artifact-{{artifact.id}}">
+                                            <summary>
+                                                <span class="load-item-name">{{artifact.name}}</span>
+                                                <span class="load-item-summary">{{artifact.gradeLabel}} · {{artifact.effectTierLabel}}</span>
+                                                <span class="load-item-slots">{{artifact.slots}} slots</span>
+                                                {{#if artifact.activeEffects.length}}
+                                                    <span class="sealed-artifact-summary-actions">
+                                                        {{#each artifact.activeEffects as |effect|}}<button type="button" class="sealed-artifact-use-button" title="Use {{effect.name}}" aria-label="Use {{effect.name}}" data-use-sealed-artifact-effect="{{effect.artifactId}}" data-sealed-artifact-effect-index="{{effect.index}}" {{#unless @root.editable}}disabled{{/unless}}>Use</button>{{/each}}
+                                                    </span>
+                                                {{/if}}
+                                            </summary>
+                                            <div class="load-item-details">
+                                                {{#if artifact.mainEffectDescription}}<p class="load-item-description"><strong>Passive Effects:</strong> {{artifact.mainEffectDescription}}</p>{{/if}}
+                                                <p><strong>Effect Tier:</strong> {{artifact.effectTierLabel}} · <strong>Grade:</strong> {{artifact.gradeLabel}}</p>
+                                                {{#each artifact.flaws as |flaw|}}
+                                                    <p class="load-item-description"><strong>Flaw · {{flaw.label}}:</strong> {{flaw.rule}}</p>
+                                                    {{#if flaw.description}}<p class="load-item-description">{{flaw.description}}</p>{{/if}}
+                                                {{/each}}
+                                                {{#if artifact.sealingProtocolDescription}}<p class="load-item-description"><strong>Sealing Protocol:</strong> {{artifact.sealingProtocolDescription}}</p>{{/if}}
+                                                <p class="load-item-summary">Protocol {{#if artifact.protocolIntact}}intact; Flaw dormant{{else}}broken; Flaw active{{/if}}</p>
+                                                {{#if artifact.activeEffects.length}}
+                                                    <div class="sealed-artifact-actor-active-effects">
+                                                        <h4>Active Effects</h4>
+                                                        {{#each artifact.activeEffects as |effect|}}
+                                                            <article class="sealed-artifact-actor-active-effect">
+                                                                <div><strong>{{effect.name}}</strong><span>{{effect.poolSummary}} · Difficulty {{effect.difficulty}}</span></div>
+                                                                {{#if effect.successEffect}}<p>{{effect.successEffect}}</p>{{/if}}
+                                                            </article>
+                                                        {{/each}}
+                                                    </div>
+                                                {{/if}}
+                                                <div class="sealed-artifact-contamination-track" aria-label="Contamination failures with this artifact">
+                                                    <span>Contamination failures</span>
+                                                    {{#each artifact.contaminationFailureDots as |dot|}}
+                                                        <button type="button" class="sealed-artifact-contamination-dot {{#if dot.active}}active{{/if}}" data-artifact-contamination-dot="{{artifact.id}}" data-dot-value="{{dot.value}}" title="Set repeated contamination failures to {{dot.value}}" aria-label="Contamination failure {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>
+                                                    {{/each}}
+                                                    <small>{{artifact.contaminationFailures}} / 3</small>
+                                                </div>
+                                                <div class="load-item-actions">
+                                                    <button type="button" class="load-item-edit" data-edit-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                                    <button type="button" class="load-item-carry-toggle" data-toggle-sealed-artifact-carried="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Move to Not Carried</button>
+                                                    <button type="button" class="load-item-carry-toggle" data-toggle-sealed-artifact-protocol="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>{{#if artifact.protocolIntact}}Mark Protocol Broken{{else}}Mark Protocol Intact{{/if}}</button>
+                                                    <button type="button" class="load-item-remove" data-remove-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                                </div>
+                                            </div>
+                                        </details>
+                                    </article>
+                                {{/each}}
+                            </div>
+                        {{else}}
+                            <p class="load-empty">No carried sealed artifacts.</p>
+                        {{/if}}
+                    </section>
+                    <section class="sealed-artifact-column">
+                        <h3>Not Carried ({{sealedArtifactsStored.length}})</h3>
+                        {{#if sealedArtifactsStored.length}}
+                            <div class="load-item-list sealed-artifact-list">
+                                {{#each sealedArtifactsStored as |artifact|}}
+                                    <article class="load-item-card" data-item-type="SealedArtifact">
+                                        <details data-view-state-key="sealed-artifact-{{artifact.id}}">
+                                            <summary>
+                                                <span class="load-item-name">{{artifact.name}}</span>
+                                                <span class="load-item-summary">{{artifact.gradeLabel}} · {{artifact.effectTierLabel}}</span>
+                                                <span class="load-item-slots">{{artifact.slots}} slots</span>
+                                            </summary>
+                                            <div class="load-item-details">
+                                                {{#if artifact.mainEffectDescription}}<p class="load-item-description"><strong>Passive Effects:</strong> {{artifact.mainEffectDescription}}</p>{{/if}}
+                                                {{#each artifact.flaws as |flaw|}}
+                                                    <p class="load-item-description"><strong>Flaw · {{flaw.label}}:</strong> {{flaw.rule}}</p>
+                                                    {{#if flaw.description}}<p class="load-item-description">{{flaw.description}}</p>{{/if}}
+                                                {{/each}}
+                                                {{#if artifact.sealingProtocolDescription}}<p class="load-item-description"><strong>Sealing Protocol:</strong> {{artifact.sealingProtocolDescription}}</p>{{/if}}
+                                                <p class="load-item-summary">Not carried; its effects are inactive for this character.</p>
+                                                {{#if artifact.activeEffects.length}}
+                                                    <div class="sealed-artifact-actor-active-effects">
+                                                        <h4>Active Effects</h4>
+                                                        {{#each artifact.activeEffects as |effect|}}
+                                                            <article class="sealed-artifact-actor-active-effect">
+                                                                <div><strong>{{effect.name}}</strong><span>{{effect.poolSummary}} · Difficulty {{effect.difficulty}}</span></div>
+                                                                {{#if effect.successEffect}}<p>{{effect.successEffect}}</p>{{/if}}
+                                                            </article>
+                                                        {{/each}}
+                                                    </div>
+                                                {{/if}}
+                                                <div class="sealed-artifact-contamination-track" aria-label="Contamination failures with this artifact">
+                                                    <span>Contamination failures</span>
+                                                    {{#each artifact.contaminationFailureDots as |dot|}}
+                                                        <button type="button" class="sealed-artifact-contamination-dot {{#if dot.active}}active{{/if}}" data-artifact-contamination-dot="{{artifact.id}}" data-dot-value="{{dot.value}}" title="Set repeated contamination failures to {{dot.value}}" aria-label="Contamination failure {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>
+                                                    {{/each}}
+                                                    <small>{{artifact.contaminationFailures}} / 3</small>
+                                                </div>
+                                                <div class="load-item-actions">
+                                                    <button type="button" class="load-item-edit" data-edit-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Edit</button>
+                                                    <button type="button" class="load-item-carry-toggle" data-toggle-sealed-artifact-carried="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Move to Carried</button>
+                                                    <button type="button" class="load-item-carry-toggle" data-toggle-sealed-artifact-protocol="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>{{#if artifact.protocolIntact}}Mark Protocol Broken{{else}}Mark Protocol Intact{{/if}}</button>
+                                                    <button type="button" class="load-item-remove" data-remove-inventory-item="{{artifact.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                                </div>
+                                            </div>
+                                        </details>
+                                    </article>
+                                {{/each}}
+                            </div>
+                        {{else}}
+                            <p class="load-empty">No sealed artifacts stored or left behind.</p>
+                        {{/if}}
+                    </section>
+                </div>
+                {{#unless sealedArtifacts.length}}<p class="load-empty">Drag a Sealed Artifact here or add one with +.</p>{{/unless}}
+            </section>
+            <section class="crafting-section" data-view-state-key="inventory-crafting">
+                <h2>Crafting &amp; Repair</h2>
+                {{#if crafting.active}}
+                    <article class="crafting-active-task">
+                        <header>
+                            <h3>{{crafting.task.itemName}}</h3>
+                            <span>{{crafting.task.categoryLabel}} · {{crafting.task.templateLabel}}</span>
+                        </header>
+                        <div class="crafting-task-summary">
+                            <p><strong>Extended progress:</strong> {{crafting.task.successes}} / {{crafting.task.target}} successes</p>
+                            <p><strong>Time spent:</strong> {{crafting.task.timeSpentLabel}}</p>
+                            <p><strong>Roll:</strong> {{crafting.task.attributeLabel}} + {{crafting.task.abilityLabel}} · Difficulty {{crafting.task.difficulty}}</p>
+                            <p><strong>Time per roll:</strong> {{crafting.task.timePerRollLabel}}</p>
+                            {{#if crafting.task.hasSpiritualityTarget}}
+                                <p><strong>Spirituality invested:</strong> {{crafting.task.spiritualityInvested}} / {{crafting.task.spiritualityTarget}}</p>
+                                <p><strong>Uses:</strong> {{crafting.task.uses}}</p>
+                            {{/if}}
+                        </div>
+                        <p class="crafting-task-locked-note">This task’s setup stays fixed until it is completed or cancelled. A catastrophic failure destroys the work and clears its progress.</p>
+                        <div class="crafting-task-actions">
+                            <button type="button" class="crafting-roll-button" data-crafting-roll {{#unless editable}}disabled{{/unless}}>Make Crafting / Repair Roll</button>
+                            <button type="button" class="crafting-cancel-button" data-crafting-cancel="{{crafting.task.id}}" {{#unless editable}}disabled{{/unless}}>Cancel Task</button>
+                        </div>
+                    </article>
+                {{else}}
+                    <div class="crafting-setup-fields">
+                        <label>Attribute
+                            <select data-crafting-setup="attribute" {{#unless editable}}disabled{{/unless}}>
+                                {{#each crafting.attributeOptions as |option|}}
+                                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                {{/each}}
+                            </select>
+                        </label>
+                        <label>Ability
+                            <select data-crafting-setup="ability" {{#unless editable}}disabled{{/unless}}>
+                                {{#each crafting.abilityOptions as |option|}}
+                                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                                {{/each}}
+                            </select>
+                        </label>
+                        <label>Item to craft or repair
+                            <input type="text" maxlength="120" value="{{crafting.setup.itemName}}" data-crafting-setup="itemName" {{#unless editable}}disabled{{/unless}}>
+                        </label>
+                    </div>
+
+                    <div class="crafting-category-grid">
+                        <section class="crafting-category">
+                            <h3>Regular Items</h3>
+                            <label>Template
+                                <select data-crafting-template="regular" {{#unless editable}}disabled{{/unless}}>
+                                    {{#each crafting.regularTemplates as |template|}}
+                                        <option value="{{template.key}}" {{#if template.selected}}selected{{/if}}>{{template.optionLabel}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+                            <div class="crafting-custom-fields" data-crafting-custom-fields="regular" {{#unless (eq crafting.setup.regularTemplate "custom")}}hidden{{/unless}}>
+                                <label>Template name<input type="text" maxlength="120" value="{{crafting.setup.customRegular.templateLabel}}" data-crafting-custom="regular-templateLabel" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Difficulty<input type="number" min="3" max="10" step="1" value="{{crafting.setup.customRegular.difficulty}}" data-crafting-custom="regular-difficulty" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Target successes<input type="number" min="1" step="1" value="{{crafting.setup.customRegular.target}}" data-crafting-custom="regular-target" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Hours per roll<input type="number" min="0.1" step="0.1" value="{{crafting.setup.customRegular.timePerRollHours}}" data-crafting-custom="regular-timePerRollHours" {{#unless editable}}disabled{{/unless}}></label>
+                            </div>
+                            <button type="button" data-crafting-start="regular" {{#unless editable}}disabled{{/unless}}>Start Regular Task</button>
+                        </section>
+
+                        <section class="crafting-category">
+                            <h3>Mystical Items</h3>
+                            <label>Template
+                                <select data-crafting-template="mystical" {{#unless editable}}disabled{{/unless}}>
+                                    {{#each crafting.mysticalTemplates as |template|}}
+                                        <option value="{{template.key}}" {{#if template.selected}}selected{{/if}}>{{template.optionLabel}}</option>
+                                    {{/each}}
+                                </select>
+                            </label>
+                            <div class="crafting-custom-fields" data-crafting-custom-fields="mystical" {{#unless (eq crafting.setup.mysticalTemplate "custom")}}hidden{{/unless}}>
+                                <label>Template name<input type="text" maxlength="120" value="{{crafting.setup.customMystical.templateLabel}}" data-crafting-custom="mystical-templateLabel" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Difficulty<input type="number" min="3" max="10" step="1" value="{{crafting.setup.customMystical.difficulty}}" data-crafting-custom="mystical-difficulty" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Target successes<input type="number" min="1" step="1" value="{{crafting.setup.customMystical.target}}" data-crafting-custom="mystical-target" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Hours per roll<input type="number" min="0.1" step="0.1" value="{{crafting.setup.customMystical.timePerRollHours}}" data-crafting-custom="mystical-timePerRollHours" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Spirituality target<input type="number" min="1" step="1" value="{{crafting.setup.customMystical.spiritualityTarget}}" data-crafting-custom="mystical-spiritualityTarget" {{#unless editable}}disabled{{/unless}}></label>
+                                <label>Uses<input type="text" maxlength="120" value="{{crafting.setup.customMystical.uses}}" data-crafting-custom="mystical-uses" {{#unless editable}}disabled{{/unless}}></label>
+                            </div>
+                            <button type="button" data-crafting-start="mystical" {{#unless editable}}disabled{{/unless}}>Start Mystical Task</button>
+                        </section>
+                    </div>
+                    <p class="crafting-task-locked-note">Mystical items spend their Spirituality target in installments, limited by the normal per-roll investment cap.</p>
+                {{/if}}
+            </section>
+            </div>
+        </div>

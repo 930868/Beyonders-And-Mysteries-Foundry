@@ -1,0 +1,262 @@
+<div class="sheet-page pathway-page" data-page="pathway" hidden>
+            <section class="pathway-overview">
+                <div class="pathway-overview-icon">
+                    {{#if pathwayPage.icon}}
+                        <img src="{{pathwayPage.icon}}" alt="{{pathwayPage.name}} icon">
+                    {{else}}
+                        <span>No icon</span>
+                    {{/if}}
+                </div>
+
+                <div class="pathway-overview-details">
+                    <h2>{{pathwayPage.name}}</h2>
+
+                    <div class="pathway-overview-fields">
+                        <div class="pathway-overview-field">
+                            <span>Current Sequence</span>
+                            {{#if pathwayPage.hasSequence}}
+                                <strong>Sequence {{pathwayPage.sequenceNumber}}{{#if pathwayPage.sequenceName}} · {{pathwayPage.sequenceName}}{{/if}}</strong>
+                            {{else}}
+                                <strong>Not set</strong>
+                            {{/if}}
+                        </div>
+
+                        <div class="pathway-overview-field">
+                            <span>Profile</span>
+                            <strong>{{pathwayPage.profile}}</strong>
+                        </div>
+
+                        <div class="pathway-overview-field">
+                            <span>Authorities</span>
+                            {{#if pathwayPage.authorities}}
+                                <strong>{{pathwayPage.authorities}}</strong>
+                            {{else}}
+                                <strong>Not set</strong>
+                            {{/if}}
+                        </div>
+
+                        {{#if mythicalForm.available}}
+                            <div class="pathway-overview-field pathway-overview-mythical-form">
+                                <span>Mythical Creature Form</span>
+                                <button type="button" class="mythical-form-toggle" data-mythical-form-toggle {{#unless editable}}disabled{{/unless}}>{{mythicalForm.buttonLabel}}</button>
+                            </div>
+                        {{/if}}
+                    </div>
+
+                    <div class="pathway-overview-actions">
+                        {{#if pathwayPage.hasSequence}}
+                            <button class="pathway-sequence-roll-button" type="button" data-sequence-roll {{#unless editable}}disabled{{/unless}}>Sequence Roll</button>
+                        {{/if}}
+                        {{#if pathwayPage.hasPathway}}
+                            <button class="pathway-remove-button" type="button" data-remove-pathway {{#unless editable}}disabled{{/unless}}>Remove Pathway</button>
+                        {{/if}}
+                    </div>
+                </div>
+            </section>
+            {{#if mythicalForm.active}}
+                <section class="mythical-form-panel">
+                    <header>
+                        <h3>{{mythicalForm.name}} Active</h3>
+                        <span>{{mythicalForm.safeDuration}}</span>
+                    </header>
+                    <p>Rounds elapsed: {{mythicalForm.roundsElapsed}} · Scenes completed: {{mythicalForm.scenesElapsed}} · Spirituality spent: {{mythicalForm.spiritualitySpent}}</p>
+                    {{#if mythicalForm.showWitnessButton}}
+                        <button type="button" data-mythical-form-witness {{#unless editable}}disabled{{/unless}}>Witness Form (target witnesses)</button>
+                        <p>Containment: {{#if mythicalForm.containmentEntireScene}}whole scene{{else}}{{mythicalForm.containedWitnessCount}} protected; {{mythicalForm.witnessProtectionSlots}} protection slots remain{{/if}}</p>
+                    {{/if}}
+                    <p>Original Creator's Will: {{mythicalForm.willOfCreatorAccumulation}} / {{mythicalForm.willOfCreatorTarget}} scene points{{#if mythicalForm.willOfCreatorTakeover}} · Narrator controls one action per scene{{/if}}</p>
+                    {{#if mythicalForm.willOfCreatorRollReady}}
+                        <button type="button" data-will-of-creator-roll {{#unless editable}}disabled{{/unless}}>Roll Against the Original Creator's Will</button>
+                    {{/if}}
+                    {{#if mythicalForm.showTransformation}}
+                        <p>Transformation: {{mythicalForm.transformationLabel}}</p>
+                    {{/if}}
+                    <div class="mythical-form-stage-details">
+                        <span>Mythic Dice: {{#if mythicalForm.mythicDiceAttributes.length}}{{#each mythicalForm.mythicDiceAttributes as |attribute|}}{{#unless @first}}, {{/unless}}{{attribute}}{{/each}}{{else}}None{{/if}}</span>
+                        <span>Mythic Boxes: {{mythicalForm.mythicBoxes}}</span>
+                        <span>Size: {{mythicalForm.tokenSize}}</span>
+                    </div>
+                    {{#if mythicalForm.quality}}
+                        <section class="mythical-form-trait">
+                            <h4>Quality</h4>
+                            <p>{{mythicalForm.quality}}</p>
+                        </section>
+                    {{/if}}
+                    {{#if mythicalForm.burden}}
+                        <section class="mythical-form-trait">
+                            <h4>Burden</h4>
+                            <p>{{mythicalForm.burden}}</p>
+                        </section>
+                    {{/if}}
+                    {{#if mythicalForm.mythicProficiencies.length}}
+                        <section class="mythical-form-trait mythical-form-proficiencies">
+                            <h4>Mythic Proficiencies</h4>
+                            <ul>
+                                {{#each mythicalForm.mythicProficiencies as |proficiency|}}
+                                    <li>{{proficiency.label}} (&minus;{{proficiency.difficultyReduction}} difficulty)</li>
+                                {{/each}}
+                            </ul>
+                        </section>
+                    {{/if}}
+                    {{#if mythicalForm.overstayRounds}}
+                        <p class="mythical-form-warning">Extended for {{mythicalForm.overstayRounds}} rounds. Loss of Control difficulty has increased by {{mythicalForm.sessionPenalty}} this session.</p>
+                    {{/if}}
+                    {{#if mythicalForm.manualRoundAvailable}}
+                        <button type="button" data-mythical-form-round {{#unless editable}}disabled{{/unless}}>Mark Round Elapsed</button>
+                    {{else}}
+                        <p>Combat rounds are tracked automatically.</p>
+                    {{/if}}
+                </section>
+            {{/if}}
+            {{#if mythicalForm.physicalRecoveryPenalty}}
+                <section class="mythical-form-recovery">
+                    <span>Physical rolls have −{{mythicalForm.physicalRecoveryPenalty}} dice until this scene ends.</span>
+                </section>
+            {{/if}}
+            {{#if mythicalForm.sessionPenalty}}
+                <section class="mythical-form-session-strain">
+                    <span>Loss of Control rolls: +{{mythicalForm.sessionPenalty}} difficulty until session end.</span>
+                    {{#if mythicalForm.canClearSessionPenalty}}
+                        <button type="button" data-clear-mythical-form-strain>Clear at Session End</button>
+                    {{/if}}
+                </section>
+            {{/if}}
+            <div class="progression-notes-grid pathway-notes-grid">
+                <section class="progression-field progression-note-field">
+                    <h3 class="progression-subsection-heading">Acting Method</h3>
+                    <textarea aria-label="Acting Method" rows="4" data-progression-field="actingMethod" {{#unless editable}}disabled{{/unless}}>{{pathwayPage.actingMethod}}</textarea>
+                </section>
+
+                <section class="progression-field progression-note-field">
+                    <header class="progression-anchor-header">
+                        <h3 class="progression-subsection-heading">Anchors</h3>
+                        <button type="button" class="progression-anchor-add" data-anchor-add aria-label="Add anchor" {{#unless editable}}disabled{{/unless}}>+</button>
+                    </header>
+                    {{#if pathwayPage.anchorEntries.length}}
+                        <div class="progression-anchor-list">
+                            {{#each pathwayPage.anchorEntries as |anchor|}}
+                                <details class="progression-anchor-card" data-anchor-id="{{anchor.id}}" data-view-state-key="anchor-{{anchor.id}}">
+                                    <summary><span><strong>{{#if anchor.name}}{{anchor.name}}{{else}}New Anchor{{/if}}</strong><small>{{anchor.typeLabel}}</small></span></summary>
+                                    <div class="progression-anchor-card-fields">
+                                        <label>Name<input type="text" aria-label="Anchor name" value="{{anchor.name}}" data-anchor-field="name" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                        <label>Type<select data-anchor-field="type" {{#unless @root.editable}}disabled{{/unless}}>
+                                            {{#each @root.pathwayPage.anchorTypeOptions as |option|}}<option value="{{option.value}}" {{#if (eq option.value anchor.type)}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                        </select></label>
+                                        <label>Description<textarea rows="2" data-anchor-field="description" {{#unless @root.editable}}disabled{{/unless}}>{{anchor.description}}</textarea></label>
+                                        <button type="button" data-anchor-remove="{{anchor.id}}" aria-label="Remove anchor" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                    </div>
+                                </details>
+                            {{/each}}
+                        </div>
+                    {{else}}
+                        <small class="progression-anchor-empty">Add the character's named anchors here.</small>
+                    {{/if}}
+                    <small>Up to {{pathwayPage.activeAnchorLimit}} anchors can be active at once.</small>
+                </section>
+            </div>
+
+            <div class="pathway-traits-grid">
+                <section class="pathway-trait-field">
+                    <header>
+                        <h3>Advantages</h3>
+                    </header>
+                    {{#if pathwayPage.advantages.length}}
+                        <div class="pathway-trait-list">
+                            {{#each pathwayPage.advantages as |trait|}}
+                                <details class="pathway-trait-card" data-view-state-key="pathway-trait-{{trait.id}}">
+                                    <summary>
+                                        <span><strong>{{trait.name}} &middot; {{trait.pointsLabel}} </strong></span>
+                                    </summary>
+                                    <div class="pathway-trait-card-content">
+                                        {{#if trait.description}}<p>{{trait.description}}</p>{{else}}<p class="empty">No description.</p>{{/if}}
+                                        {{#if trait.applicableDuringRoll}}
+                                            <small class="pathway-trait-roll-status">Applicable during rolls</small>
+                                        {{else}}
+                                            <small class="pathway-trait-roll-status">Not enabled for rolls</small>
+                                        {{/if}}
+                                        {{#if trait.abilities.length}}
+                                            <div class="beyonder-power-card-abilities">
+                                                <span>Relevant Abilities</span>
+                                                <div>
+                                                    {{#each trait.abilities as |ability|}}
+                                                        <span>{{ability.label}}{{#if ability.modifier}} <strong>{{ability.modifierLabel}}d</strong>{{/if}}{{#if ability.difficultyReduction}}<small>-{{ability.difficultyReduction}} difficulty</small>{{/if}}{{#if ability.automaticSuccesses}}<small>+{{ability.automaticSuccesses}} automatic successes</small>{{/if}}{{#if ability.description}}<small>{{ability.description}}</small>{{/if}}</span>
+                                                    {{/each}}
+                                                </div>
+                                            </div>
+                                        {{/if}}
+                                        {{#if trait.attributes.length}}
+                                            <div class="beyonder-power-card-abilities beyonder-power-card-attributes">
+                                                <span>Relevant Attributes</span>
+                                                <div>
+                                                    {{#each trait.attributes as |attribute|}}
+                                                        <span>{{attribute.label}}{{#if attribute.modifier}} <strong>{{attribute.modifierLabel}}d</strong>{{/if}}{{#if attribute.doubleDice}}<small>Double the Dice</small>{{/if}}{{#if attribute.difficultyReduction}}<small>-{{attribute.difficultyReduction}} difficulty</small>{{/if}}{{#if attribute.automaticSuccesses}}<small>+{{attribute.automaticSuccesses}} automatic successes</small>{{/if}}{{#if attribute.description}}<small>{{attribute.description}}</small>{{/if}}</span>
+                                                    {{/each}}
+                                                </div>
+                                            </div>
+                                        {{/if}}
+                                        <div class="pathway-trait-card-actions">
+                                            <button type="button" data-open-advantage="{{trait.id}}">Open Item</button>
+                                            <button type="button" data-remove-advantage="{{trait.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove from Character</button>
+                                        </div>
+                                    </div>
+                                </details>
+                            {{/each}}
+                        </div>
+                    {{else}}
+                        <p class="pathway-trait-empty">Drag Advantage items onto this sheet to add them.</p>
+                    {{/if}}
+                </section>
+
+                <section class="pathway-trait-field">
+                    <header>
+                        <h3>Disadvantages</h3>
+                    </header>
+                    {{#if pathwayPage.disadvantages.length}}
+                        <div class="pathway-trait-list">
+                            {{#each pathwayPage.disadvantages as |trait|}}
+                                <details class="pathway-trait-card" data-view-state-key="pathway-trait-{{trait.id}}">
+                                    <summary>
+                                        <span><strong>{{trait.name}}</strong><small>{{trait.typeLabel}} &middot; {{trait.pointsLabel}} points</small></span>
+                                    </summary>
+                                    <div class="pathway-trait-card-content">
+                                        {{#if trait.description}}<p>{{trait.description}}</p>{{else}}<p class="empty">No description.</p>{{/if}}
+                                        {{#if trait.applicableDuringRoll}}
+                                            <small class="pathway-trait-roll-status">Applicable during rolls</small>
+                                        {{else}}
+                                            <small class="pathway-trait-roll-status">Not enabled for rolls</small>
+                                        {{/if}}
+                                        {{#if trait.abilities.length}}
+                                            <div class="beyonder-power-card-abilities">
+                                                <span>Relevant Abilities</span>
+                                                <div>
+                                                    {{#each trait.abilities as |ability|}}
+                                                        <span>{{ability.label}}{{#if ability.modifier}} <strong>{{ability.modifierLabel}}d</strong>{{/if}}{{#if ability.difficultyReduction}}<small>-{{ability.difficultyReduction}} difficulty</small>{{/if}}{{#if ability.automaticSuccesses}}<small>+{{ability.automaticSuccesses}} automatic successes</small>{{/if}}{{#if ability.description}}<small>{{ability.description}}</small>{{/if}}</span>
+                                                    {{/each}}
+                                                </div>
+                                            </div>
+                                        {{/if}}
+                                        {{#if trait.attributes.length}}
+                                            <div class="beyonder-power-card-abilities beyonder-power-card-attributes">
+                                                <span>Relevant Attributes</span>
+                                                <div>
+                                                    {{#each trait.attributes as |attribute|}}
+                                                        <span>{{attribute.label}}{{#if attribute.modifier}} <strong>{{attribute.modifierLabel}}d</strong>{{/if}}{{#if attribute.doubleDice}}<small>Double the Dice</small>{{/if}}{{#if attribute.difficultyReduction}}<small>-{{attribute.difficultyReduction}} difficulty</small>{{/if}}{{#if attribute.automaticSuccesses}}<small>+{{attribute.automaticSuccesses}} automatic successes</small>{{/if}}{{#if attribute.description}}<small>{{attribute.description}}</small>{{/if}}</span>
+                                                    {{/each}}
+                                                </div>
+                                            </div>
+                                        {{/if}}
+                                        <div class="pathway-trait-card-actions">
+                                            <button type="button" data-open-advantage="{{trait.id}}">Open Item</button>
+                                            <button type="button" data-remove-advantage="{{trait.id}}" {{#unless @root.editable}}disabled{{/unless}}>Remove from Character</button>
+                                        </div>
+                                    </div>
+                                </details>
+                            {{/each}}
+                        </div>
+                    {{else}}
+                        <p class="pathway-trait-empty">Drag Disadvantage items onto this sheet to add them.</p>
+                    {{/if}}
+                </section>
+            </div>
+            <p class="pathway-points-used">{{pathwayPage.pointsUsedText}}</p>
+        </div>

@@ -1,0 +1,44 @@
+<div class="sheet-page antagonist-mythical-form-page" data-page="mythicalForm" hidden>
+                <section class="mythical-form-panel">
+                    <header>
+                        <h3>{{mythicalForm.name}} Active</h3>
+                        <span>{{mythicalForm.safeDuration}}</span>
+                    </header>
+                    <p>Rounds elapsed: {{mythicalForm.roundsElapsed}} · Scenes completed: {{mythicalForm.scenesElapsed}} · Spirituality spent: {{mythicalForm.spiritualitySpent}}</p>
+                    {{#if mythicalForm.showWitnessButton}}
+                        <button type="button" data-mythical-form-witness {{#unless editable}}disabled{{/unless}}>Witness Form (target witnesses)</button>
+                        <p>Containment: {{#if mythicalForm.containmentEntireScene}}whole scene{{else}}{{mythicalForm.containedWitnessCount}} protected; {{mythicalForm.witnessProtectionSlots}} protection slots remain{{/if}}</p>
+                    {{/if}}
+                    <p>Original Creator's Will: {{mythicalForm.willOfCreatorAccumulation}} / {{mythicalForm.willOfCreatorTarget}} scene points{{#if mythicalForm.willOfCreatorTakeover}} · Narrator controls one action per scene{{/if}}</p>
+                    {{#if mythicalForm.willOfCreatorRollReady}}
+                        <button type="button" data-will-of-creator-roll {{#unless editable}}disabled{{/unless}}>Roll Against the Original Creator's Will</button>
+                    {{/if}}
+                    {{#if mythicalForm.showTransformation}}<p>Transformation: {{mythicalForm.transformationLabel}}</p>{{/if}}
+                    <div class="mythical-form-stage-details">
+                        <span>Mythic Dice: {{#if mythicalForm.mythicDiceAttributes.length}}{{#each mythicalForm.mythicDiceAttributes as |attribute|}}{{#unless @first}}, {{/unless}}{{attribute}}{{/each}}{{else}}None{{/if}}</span>
+                        <span>Mythic Boxes: {{mythicalForm.mythicBoxes}}</span>
+                        <span>Size: {{mythicalForm.tokenSize}}</span>
+                    </div>
+                    {{#if mythicalForm.quality}}<section class="mythical-form-trait"><h4>Quality</h4><p>{{mythicalForm.quality}}</p></section>{{/if}}
+                    {{#if mythicalForm.burden}}<section class="mythical-form-trait"><h4>Burden</h4><p>{{mythicalForm.burden}}</p></section>{{/if}}
+                    {{#if mythicalForm.mythicProficiencies.length}}
+                        <section class="mythical-form-trait mythical-form-proficiencies">
+                            <h4>Mythic Proficiencies</h4>
+                            <ul>{{#each mythicalForm.mythicProficiencies as |proficiency|}}<li>{{proficiency.label}} (&minus;{{proficiency.difficultyReduction}} difficulty)</li>{{/each}}</ul>
+                        </section>
+                    {{/if}}
+                    {{#if mythicalForm.overstayRounds}}<p class="mythical-form-warning">Extended for {{mythicalForm.overstayRounds}} rounds. Loss of Control difficulty has increased by {{mythicalForm.sessionPenalty}} this session.</p>{{/if}}
+                    {{#if mythicalForm.manualRoundAvailable}}
+                        <button type="button" data-mythical-form-round {{#unless editable}}disabled{{/unless}}>Mark Round Elapsed</button>
+                    {{else}}
+                        <p>Combat rounds are tracked automatically.</p>
+                    {{/if}}
+                </section>
+                {{#if mythicalForm.physicalRecoveryPenalty}}<section class="mythical-form-recovery"><span>Physical rolls have −{{mythicalForm.physicalRecoveryPenalty}} dice until this scene ends.</span></section>{{/if}}
+                {{#if mythicalForm.sessionPenalty}}
+                    <section class="mythical-form-session-strain">
+                        <span>Loss of Control rolls: +{{mythicalForm.sessionPenalty}} difficulty until session end.</span>
+                        {{#if mythicalForm.canClearSessionPenalty}}<button type="button" data-clear-mythical-form-strain>Clear at Session End</button>{{/if}}
+                    </section>
+                {{/if}}
+            </div>

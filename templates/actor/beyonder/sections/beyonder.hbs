@@ -1,0 +1,294 @@
+<div class="sheet-page beyonder-powers-page" data-page="beyonder" hidden>
+            <details class="effect-maker beyonder-power-list" data-effect-maker data-view-state-key="effect-maker">
+                <summary class="effect-maker-header">Effect Maker</summary>
+
+                <div class="effect-maker-content">
+                <div class="effect-maker-attempt">
+                    <label>What you attempt
+                        <select data-effect-maker-field="attempt">
+                            {{#each effectMaker.attemptOptions as |option|}}
+                                <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}} · Difficulty {{option.difficulty}}</option>
+                            {{/each}}
+                        </select>
+                    </label>
+                    <div class="effect-maker-resource-field">
+                        <span>Spirituality spent (−1 difficulty each)</span>
+                        <div class="effect-maker-counter">
+                            <button type="button" data-effect-maker-adjust="spiritualityReduction" data-delta="-1" aria-label="Spend one fewer Spirituality" {{#unless effectMaker.canDecreaseSpiritualityReduction}}disabled{{/unless}}>−</button>
+                            <output data-effect-maker-resource-value="spiritualityReduction">{{effectMaker.spiritualityReduction}}</output>
+                            <button type="button" data-effect-maker-adjust="spiritualityReduction" data-delta="1" aria-label="Spend one more Spirituality" {{#unless effectMaker.canIncreaseSpiritualityReduction}}disabled{{/unless}}>+</button>
+                        </div>
+                    </div>
+                    <div class="effect-maker-resource-field">
+                        <span>Determination spent (+1 success each)</span>
+                        <div class="effect-maker-counter">
+                            <button type="button" data-effect-maker-adjust="determinationSpend" data-delta="-1" aria-label="Spend one fewer Determination" {{#unless effectMaker.canDecreaseDeterminationSpend}}disabled{{/unless}}>−</button>
+                            <output data-effect-maker-resource-value="determinationSpend">{{effectMaker.determinationSpend}}</output>
+                            <button type="button" data-effect-maker-adjust="determinationSpend" data-delta="1" aria-label="Spend one more Determination" {{#unless effectMaker.canIncreaseDeterminationSpend}}disabled{{/unless}}>+</button>
+                        </div>
+                    </div>
+                    {{#if effectMaker.showMythicalScope}}
+                        <label>Mythical Form scope
+                            <select data-effect-maker-field="mythicalScope">
+                                <option value="none" {{#if (eq effectMaker.mythicalScope "none")}}selected{{/if}}>Outside Authority / Concept</option>
+                                <option value="authority" {{#if (eq effectMaker.mythicalScope "authority")}}selected{{/if}}>Within Authority</option>
+                                <option value="concept" {{#if (eq effectMaker.mythicalScope "concept")}}selected{{/if}}>Within Concept</option>
+                            </select>
+                        </label>
+                    {{/if}}
+                    <div class="effect-maker-roll-action">
+                        <button type="button" data-effect-maker-roll>Roll Sequence</button>
+                        <span>Difficulty <strong data-effect-maker-difficulty>{{effectMaker.difficultyPreview}}</strong></span>
+                        <small data-effect-maker-active-count {{#unless effectMaker.activeEffectCount}}hidden{{/unless}}>{{effectMaker.activeEffectCount}} active effect(s): +{{effectMaker.activeEffectCount}} difficulty</small>
+                    </div>
+                    <output class="effect-maker-roll-result" data-effect-maker-result aria-live="polite">
+                        {{#if effectMaker.hasRollResult}}<strong>{{effectMaker.successes}} successes</strong>{{else}}Roll to determine available successes.{{/if}}
+                    </output>
+                </div>
+
+                <div class="effect-maker-presets">
+                    <label>Saved effects
+                        <select data-effect-maker-preset>
+                            <option value="">Choose a saved effect</option>
+                            {{#each effectMaker.presets as |preset|}}
+                                <option value="{{preset.id}}">{{preset.name}}</option>
+                            {{/each}}
+                        </select>
+                    </label>
+                    <button type="button" data-effect-maker-load-preset>Load preset</button>
+                    <label>Effect name (optional)
+                        <input type="text" data-effect-maker-field="name" value="{{effectMaker.name}}" maxlength="100">
+                    </label>
+                </div>
+
+                <div class="effect-maker-allocations">
+                    <fieldset class="effect-maker-allocation" data-effect-maker-category="damage">
+                        <legend>Damage and Healing</legend>
+                        <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="damage" data-delta="-1" aria-label="Spend one fewer Damage and Healing success">−</button><output data-effect-maker-count="damage">{{effectMaker.allocation.damage}}</output><button type="button" data-effect-maker-adjust="damage" data-delta="1" aria-label="Spend one more Damage and Healing success">+</button><span>successes</span></div>
+                        <label>Effect
+                            <select data-effect-maker-field="damageType">
+                                <option value="bashing" {{#if (eq effectMaker.damageType "bashing")}}selected{{/if}}>Bashing damage</option>
+                                <option value="lethal" {{#if (eq effectMaker.damageType "lethal")}}selected{{/if}}>Lethal damage</option>
+                                <option value="aggravated" {{#if (eq effectMaker.damageType "aggravated")}}selected{{/if}}>Aggravated damage</option>
+                                <option value="healing" {{#if (eq effectMaker.damageType "healing")}}selected{{/if}}>Integrity healing</option>
+                            </select>
+                        </label>
+                        <p data-effect-maker-description="damage">{{effectMaker.damageDescription}}</p>
+                    </fieldset>
+
+                    <fieldset class="effect-maker-allocation" data-effect-maker-category="duration">
+                        <legend>Duration</legend>
+                        <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="duration" data-delta="-1" aria-label="Spend one fewer Duration success">−</button><output data-effect-maker-count="duration">{{effectMaker.allocation.duration}}</output><button type="button" data-effect-maker-adjust="duration" data-delta="1" aria-label="Spend one more Duration success">+</button><span>successes</span></div>
+                        <p data-effect-maker-description="duration">{{effectMaker.durationDescription}}</p>
+                    </fieldset>
+
+                    <fieldset class="effect-maker-allocation" data-effect-maker-category="targets">
+                        <legend>Targets and Area</legend>
+                        <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="targets" data-delta="-1" aria-label="Spend one fewer Targets and Area success">−</button><output data-effect-maker-count="targets">{{effectMaker.allocation.targets}}</output><button type="button" data-effect-maker-adjust="targets" data-delta="1" aria-label="Spend one more Targets and Area success">+</button><span>successes</span></div>
+                        <p data-effect-maker-description="targets">{{effectMaker.targetDescription}}</p>
+                    </fieldset>
+
+                    <fieldset class="effect-maker-allocation" data-effect-maker-category="conditions">
+                        <legend>Imposing Conditions</legend>
+                        <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="conditions" data-delta="-1" aria-label="Spend one fewer Condition success">−</button><output data-effect-maker-count="conditions">{{effectMaker.allocation.conditions}}</output><button type="button" data-effect-maker-adjust="conditions" data-delta="1" aria-label="Spend one more Condition success">+</button><span>successes</span></div>
+                        <label>Condition
+                            <select data-effect-maker-field="conditionKey">
+                                {{#if effectMaker.hasEffectMakerConditionOptions}}
+                                    {{#each effectMaker.conditionOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                {{else}}
+                                    <option value="" selected disabled>Allocate Condition successes first</option>
+                                {{/if}}
+                            </select>
+                        </label>
+                        <label class="effect-maker-checkbox" data-effect-maker-condition-option="burning" {{#unless effectMaker.showBurningMystical}}hidden{{/unless}}><input type="checkbox" data-effect-maker-field="burningMystical" {{#if effectMaker.burningMystical}}checked{{/if}}>Mystical flame</label>
+                        <label class="effect-maker-checkbox" data-effect-maker-condition-option="sick" {{#unless effectMaker.showSickMystical}}hidden{{/unless}}><input type="checkbox" data-effect-maker-field="sickMystical" {{#if effectMaker.sickMystical}}checked{{/if}}>Mystical disease</label>
+                        <p data-effect-maker-description="conditions">{{effectMaker.conditionDescription}}</p>
+                    </fieldset>
+
+                    <fieldset class="effect-maker-allocation" data-effect-maker-category="bonuses">
+                        <legend>Bonuses</legend>
+                        <div class="effect-maker-bonus-row">
+                            <div><strong>Extra dice</strong></div>
+                            <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="bonusDice" data-delta="-1" aria-label="Spend one fewer success on extra dice">−</button><output data-effect-maker-count="bonusDice">{{effectMaker.allocation.bonusDice}}</output><button type="button" data-effect-maker-adjust="bonusDice" data-delta="1" aria-label="Spend one more success on extra dice">+</button></div>
+                            <p data-effect-maker-description="bonusDice" {{#unless effectMaker.allocation.bonusDice}}hidden{{/unless}}>{{effectMaker.bonusDiceDescription}}</p>
+                        </div>
+                        <div class="effect-maker-bonus-row">
+                            <div><strong>Reduce difficulty</strong></div>
+                            <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="bonusDifficulty" data-delta="-1" aria-label="Spend two fewer successes on difficulty reduction">−</button><output data-effect-maker-count="bonusDifficulty">{{effectMaker.allocation.bonusDifficulty}}</output><button type="button" data-effect-maker-adjust="bonusDifficulty" data-delta="1" aria-label="Spend two more successes on difficulty reduction">+</button></div>
+                            <p data-effect-maker-description="bonusDifficulty" {{#unless effectMaker.allocation.bonusDifficulty}}hidden{{/unless}}>{{effectMaker.bonusDifficultyDescription}}</p>
+                        </div>
+                        <div class="effect-maker-bonus-row">
+                            <div><strong>Automatic successes</strong></div>
+                            <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="bonusAutomatic" data-delta="-1" aria-label="Spend one fewer success on automatic successes">−</button><output data-effect-maker-count="bonusAutomatic">{{effectMaker.allocation.bonusAutomatic}}</output><button type="button" data-effect-maker-adjust="bonusAutomatic" data-delta="1" aria-label="Spend one more success on automatic successes">+</button></div>
+                            <p data-effect-maker-description="bonusAutomatic" {{#unless effectMaker.allocation.bonusAutomatic}}hidden{{/unless}}>{{effectMaker.bonusAutomaticDescription}}</p>
+                        </div>
+                    </fieldset>
+                </div>
+
+                <div class="effect-maker-cast-row">
+                    <small data-effect-maker-cost-warning {{#unless effectMaker.castSpiritualityRequired}}hidden{{/unless}}>At least 1 Spirituality must have been spent lowering the Sequence roll for Aggravated damage, Integrity healing, or a Permanent effect.</small>
+                    <div class="effect-maker-success-budget"><span>Existence + allocated</span><strong data-effect-maker-allocated>{{effectMaker.allocated}}</strong><span>/</span><strong data-effect-maker-success-total>{{#if effectMaker.hasRollResult}}{{effectMaker.successes}}{{else}}—{{/if}}</strong><span>successes</span><span data-effect-maker-remaining>{{#if effectMaker.hasRollResult}}({{effectMaker.remaining}} remaining){{/if}}</span></div>
+                    <button type="button" class="effect-maker-cast" data-effect-maker-cast {{#unless effectMaker.canCast}}disabled{{/unless}}>Cast Effect</button>
+                </div>
+
+                {{#if effectMaker.activeEffects.length}}
+                    <details class="effect-maker-active-effects" data-view-state-key="effect-maker-active-effects">
+                        <summary>Active Effects ({{effectMaker.activeEffects.length}})</summary>
+                        <ul>
+                            {{#each effectMaker.activeEffects as |effect|}}
+                                <li><span><strong>{{effect.name}}</strong> · {{effect.durationLabel}} {{#if effect.targetsLabel}}· {{effect.targetsLabel}}{{/if}}</span><button type="button" data-effect-maker-end="{{effect.id}}">End</button></li>
+                            {{/each}}
+                        </ul>
+                    </details>
+                {{/if}}
+                </div>
+            </details>
+
+            <section class="beyonder-power-list">
+                <h2>Beyonder Powers</h2>
+
+                {{#if beyonderPowerSections.length}}
+                    {{#each beyonderPowerSections as |section|}}
+                        <details class="beyonder-power-sequence-group {{#if section.isFavorite}}beyonder-power-favorites{{/if}}" data-view-state-key="actor-power-section-{{section.label}}" {{#if section.isFavorite}}open{{/if}}>
+                            <summary>{{section.label}} <span>{{section.powers.length}}</span></summary>
+                            <div class="beyonder-power-cards">
+                        {{#each section.powers as |power|}}
+                            <details class="beyonder-power-card" data-view-state-key="actor-power-{{power.id}}">
+                                <summary class="beyonder-power-card-summary">
+                                    <div class="beyonder-power-card-heading">
+                                        <h3>{{power.name}}</h3>
+                                        <span>{{#if power.pathwayName}}{{power.pathwayName}} - {{/if}}S.{{power.sequence}}</span>
+                                    </div>
+                                    <span class="beyonder-power-card-summary-actions">
+                                        {{#if power.preMadeRolls.length}}
+                                            <button type="button" class="beyonder-power-quick-roll" data-roll-premade-power="{{power.id}}" title="Roll {{power.name}}" aria-label="Roll {{power.name}}" {{#if power.spiritualityCost}}{{#unless @root.editable}}disabled{{/unless}}{{/if}}>Roll</button>
+                                        {{/if}}
+                                        {{#unless power.preMadeRolls.length}}
+                                            {{#if power.spiritualityCost}}
+                                                <button type="button" class="beyonder-power-quick-roll" data-use-beyonder-power="{{power.id}}" title="Use {{power.name}} for {{power.spiritualityCost}} Spirituality" {{#unless @root.editable}}disabled{{/unless}}>Use</button>
+                                            {{/if}}
+                                        {{/unless}}
+                                        <span class="beyonder-power-expand-indicator" aria-hidden="true"></span>
+                                    </span>
+                                    <button type="button" class="beyonder-power-favorite {{#if power.isFavorite}}active{{/if}}" data-favorite-beyonder-power="{{power.id}}" aria-label="{{#if power.isFavorite}}Remove{{else}}Add{{/if}} {{power.name}} {{#if power.isFavorite}}from{{else}}to{{/if}} favorites" title="{{#if power.isFavorite}}Remove from{{else}}Add to{{/if}} favorites" {{#unless @root.editable}}disabled{{/unless}}>{{#if power.isFavorite}}&#9733;{{else}}&#9734;{{/if}}</button>
+                                </summary>
+
+                                <div class="beyonder-power-card-content">
+                                    <small class="beyonder-power-current-version">Current version: {{power.activeVersionLabel}}</small>
+                                    {{#if power.spiritualityCost}}
+                                        <small class="beyonder-power-card-spirituality-cost">Spirituality cost: {{power.spiritualityCost}}</small>
+                                    {{/if}}
+                                    {{#if power.description}}
+                                        <p class="beyonder-power-card-description">{{power.description}}</p>
+                                    {{/if}}
+
+                                    {{#if power.enhancements.length}}
+                                        <details class="beyonder-power-card-enhancements" data-view-state-key="actor-power-{{power.id}}-enhancements">
+                                            <summary>Enhancements</summary>
+                                            <div class="beyonder-power-card-enhancement-list">
+                                                {{#each power.enhancements as |enhancement|}}
+                                                    <details data-view-state-key="actor-power-{{power.id}}-enhancement-{{enhancement.sequence}}">
+                                                        <summary>Sequence {{enhancement.sequence}}</summary>
+                                                        {{#if enhancement.description}}
+                                                            <p>{{enhancement.description}}</p>
+                                                        {{else}}
+                                                            <p class="empty">No description configured.</p>
+                                                        {{/if}}
+                                                    </details>
+                                                {{/each}}
+                                            </div>
+                                        </details>
+                                    {{/if}}
+
+                                    {{#if power.relevantAbilities.length}}
+                                    <div class="beyonder-power-card-abilities">
+                                        <span>Relevant Abilities · Current Version</span>
+                                            <div>
+                                                {{#each power.relevantAbilities as |ability|}}
+                                                    <span>{{ability.label}}{{#if ability.modifier}} <strong>{{ability.modifierLabel}}d</strong>{{/if}}{{#if ability.difficultyReduction}}<small>-{{ability.difficultyReduction}} difficulty</small>{{/if}}{{#if ability.automaticSuccesses}}<small>+{{ability.automaticSuccesses}} automatic successes</small>{{/if}}{{#if ability.description}}<small>{{ability.description}}</small>{{/if}}</span>
+                                                {{/each}}
+                                            </div>
+                                    </div>
+                                    {{/if}}
+
+                                    {{#if power.relevantAttributes.length}}
+                                    <div class="beyonder-power-card-abilities beyonder-power-card-attributes">
+                                        <span>Relevant Attributes · Current Version</span>
+                                            <div>
+                                                {{#each power.relevantAttributes as |attribute|}}
+                                                    <span>{{attribute.label}}{{#if attribute.modifier}} <strong>{{attribute.modifierLabel}}d</strong>{{/if}}{{#if attribute.doubleDice}}<small>Double the Dice</small>{{/if}}{{#if attribute.difficultyReduction}}<small>-{{attribute.difficultyReduction}} difficulty</small>{{/if}}{{#if attribute.automaticSuccesses}}<small>+{{attribute.automaticSuccesses}} automatic successes</small>{{/if}}{{#if attribute.description}}<small>{{attribute.description}}</small>{{/if}}</span>
+                                                {{/each}}
+                                            </div>
+                                    </div>
+                                    {{/if}}
+
+                                    <details class="beyonder-power-card-effects" data-view-state-key="actor-power-{{power.id}}-effect-rolls">
+                                        <summary>Premade Effect Rolls</summary>
+                                        {{#if power.effectRolls}}
+                                            <p>{{power.effectRolls}}</p>
+                                        {{/if}}
+
+                                        {{#if power.preMadeRolls.length}}
+                                            <div class="beyonder-power-card-premade-rolls">
+                                                {{#each power.preMadeRolls as |roll|}}
+                                                    <div class="beyonder-power-card-premade-roll">
+                                                        <div>
+                                                            <strong>{{#if roll.name}}{{roll.name}}{{else}}{{roll.poolSummary}}{{/if}}</strong>
+                                                            <span>{{roll.poolSummary}} · Difficulty {{roll.difficulty}}</span>
+                                                        </div>
+                                                        {{#if roll.successEffect}}<p><strong>Each success:</strong> {{roll.successEffect}}</p>{{/if}}
+                                                        <button type="button" data-roll-premade-power="{{power.id}}" data-premade-roll-index="{{roll.index}}" {{#if power.spiritualityCost}}{{#unless @root.editable}}disabled{{/unless}}{{/if}}>Roll</button>
+                                                    </div>
+                                                {{/each}}
+                                            </div>
+                                        {{else}}
+                                            {{#unless power.effectRolls}}<p class="empty">No effect rolls configured yet.</p>{{/unless}}
+                                        {{/if}}
+                                    </details>
+
+                                    <div class="beyonder-power-card-actions">
+                                        <button type="button" data-open-beyonder-power="{{power.id}}">Open Power</button>
+                                        <button type="button" class="remove" data-remove-beyonder-power="{{power.id}}">Remove from Character</button>
+                                    </div>
+                                </div>
+                            </details>
+                        {{/each}}
+                            </div>
+                        </details>
+                    {{/each}}
+                {{else}}
+                    <p class="beyonder-power-empty">No Beyonder Powers have been granted yet.</p>
+                {{/if}}
+            </section>
+            {{#if newResources.length}}
+            <section class="new-resource-section" data-view-state-key="extra-resources">
+                <h2>Extra Resources</h2>
+                <div class="new-resource-list">
+                    {{#each newResources as |resource|}}
+                    <article class="new-resource-entry" data-new-resource-id="{{resource.itemId}}">
+                        <header class="new-resource-entry-header">
+                            <strong>{{resource.name}}</strong>
+                            <small>{{resource.sourceName}}</small>
+                        </header>
+                        <div class="new-resource-entry-controls">
+                            <div class="new-resource-track" aria-label="{{resource.name}}: {{resource.current}} of {{resource.maximum}}">
+                                {{#each resource.dots as |dot|}}
+                                <button type="button" class="new-resource-dot {{#if dot.active}}active{{/if}} {{#if dot.belowMinimum}}below-minimum{{/if}}" data-new-resource-dot="{{dot.value}}" title="{{../name}} {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>
+                                {{/each}}
+                                {{#if resource.showPlus}}
+                                <button type="button" class="new-resource-dot new-resource-plus {{#if resource.plusActive}}active{{/if}}" data-new-resource-plus title="Increase {{resource.name}} beyond 10" {{#if resource.plusDisabled}}disabled{{/if}}>+</button>
+                                {{/if}}
+                            </div>
+                            <label class="new-resource-current-field">Current
+                                <span class="new-resource-current-control">
+                                    <input type="number" min="{{resource.minimum}}" max="{{resource.maximum}}" step="1" value="{{resource.current}}" data-new-resource-current {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span>/ {{resource.maximum}}</span>
+                                </span>
+                            </label>
+                        </div>
+                    </article>
+                    {{/each}}
+                </div>
+            </section>
+            {{/if}}
+        </div>

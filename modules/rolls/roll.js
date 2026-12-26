@@ -18,20 +18,20 @@ import {
     getStabilityValue,
     getSpiritualityInvestmentLimit,
     getUsableSpirituality
-} from "../actor/progressionRules.js";
-import {recordMythicalFormSpiritualitySpend} from "../actor/mythicalCreatureForm.js";
+} from "../actor/features/progression/progressionRules.js";
+import {recordMythicalFormSpiritualitySpend} from "../actor/features/mysticism/mythicalCreatureForm.js";
 import {
     getMythicDiceForAttribute,
     getMythicProficiencyDifficultyReduction,
     getMythicSequenceDice,
     getMythicalCreatureForm
-} from "../actor/mythicalCreatureForm.js";
-import {applyConfiguredIntegrityRecovery} from "../actor/integrityRecovery.js";
+} from "../actor/features/mysticism/mythicalCreatureForm.js";
+import {applyConfiguredIntegrityRecovery} from "../actor/features/integrity/integrityRecovery.js";
 import {
     getActorRollModifiers,
     getActorTiedResourceRollModifiers,
     getSanityPenaltyModifierSources
-} from "../actor/rollModifiers.js";
+} from "../actor/features/rolls/rollModifiers.js";
 import {getInventoryRollModifiers} from "../models/inventoryItems.js";
 import {
     getCombatPosition,
@@ -39,7 +39,7 @@ import {
     getTargetConcealmentFailureThreshold,
     getTargetCoverDifficulty,
     isTargetCompletelyCovered
-} from "../actor/combatPosition.js";
+} from "../actor/features/combat/combatPosition.js";
 import {normalizeIntegrityRecovery, normalizeOnTheBrinkModifier, normalizeRollModifierSettings, normalizeUnspecifiedRollModifier} from "../models/beyonderPower.js";
 import {evaluateSuccesses, countSuccesses} from "./rollMath.js";
 import {escapeHTML as escape} from "../utils.js";
@@ -198,6 +198,7 @@ export async function rollD10Pool({
     extendedRollRecord = null,
     allowExtendedRollCompletionRemoval = true,
     fixedSpiritualityCost = 0,
+    fixedSpiritualityCostLabel = "Power",
     allowFixedSpiritualityCostToggle = false,
     silentRoll = false,
     silentDeterminationSpend = 0,
@@ -651,7 +652,7 @@ export async function rollD10Pool({
         return null;
     }
     if (configuredSpiritualityCost > currentSpirituality && !allowFixedSpiritualityCostToggle) {
-        ui.notifications.warn(`This Power costs ${configuredSpiritualityCost} Spirituality, but this character only has ${currentSpirituality}.`);
+        ui.notifications.warn(`This ${fixedSpiritualityCostLabel} costs ${configuredSpiritualityCost} Spirituality, but this character only has ${currentSpirituality}.`);
         return null;
     }
     let spiritualityCost = configuredSpiritualityCost > currentSpirituality ? 0 : configuredSpiritualityCost;
@@ -1394,14 +1395,14 @@ export async function rollD10Pool({
                             <div class="beyond-roll-resource-spend beyond-roll-optional-power-cost">
                                 <label>
                                     <input type="checkbox" name="payFixedSpiritualityCost" data-power-cost-toggle ${spiritualityCost > 0 ? "checked" : ""} ${configuredSpiritualityCost > currentSpirituality ? "disabled" : ""}>
-                                    Pay Power cost (${configuredSpiritualityCost} Spirituality)
+                                    Pay ${fixedSpiritualityCostLabel} cost (${configuredSpiritualityCost} Spirituality)
                                 </label>
                                 <small>Uncheck this to use the Power without paying its Spirituality cost.</small>
                             </div>
                         ` : ""}
 
                         ${configuredSpiritualityCost > 0 ? `
-                            <p class="beyond-roll-fixed-spirituality-cost" data-power-cost-note>${spiritualityCost > 0 ? `Power cost: ${spiritualityCost} Spirituality.` : "Power cost skipped."} Available ${investmentOnlySpirituality ? "to invest" : "for difficulty reduction"}: ${spiritualityAvailable}.</p>
+                            <p class="beyond-roll-fixed-spirituality-cost" data-power-cost-note>${spiritualityCost > 0 ? `${fixedSpiritualityCostLabel} cost: ${spiritualityCost} Spirituality.` : `${fixedSpiritualityCostLabel} cost skipped.`}${allowSpiritualitySpending ? ` Available ${investmentOnlySpirituality ? "to invest" : "for difficulty reduction"}: ${spiritualityAvailable}.` : ""}</p>
                         ` : ""}
 
                         ${allowSpiritualitySpending ? `
@@ -1733,8 +1734,8 @@ export async function rollD10Pool({
                     if (note) {
                         const availableDescription = investmentOnlySpirituality ? "to invest" : "for difficulty reduction";
                         note.textContent = `${spiritualityCost > 0
-                            ? `Power cost: ${spiritualityCost} Spirituality.`
-                            : "Power cost skipped."} Available ${availableDescription}: ${spiritualityAvailable}.`;
+                            ? `${fixedSpiritualityCostLabel} cost: ${spiritualityCost} Spirituality.`
+                            : `${fixedSpiritualityCostLabel} cost skipped.`}${allowSpiritualitySpending ? ` Available ${availableDescription}: ${spiritualityAvailable}.` : ""}`;
                     }
                     const availableNote = root.querySelector("[data-spirituality-available-note]");
                     if (availableNote) availableNote.textContent = investmentOnlySpirituality
@@ -2590,7 +2591,7 @@ export async function rollD10Pool({
             ${spiritualityCost > 0 ? `
                 <div class="beyond-roll-breakdown-cost">
                     <div class="beyond-roll-stat">
-                        <span>Power Cost</span>
+                        <span>${foundry.utils.escapeHTML(fixedSpiritualityCostLabel)} Cost</span>
                         <strong>-${spiritualityCost} Spirituality</strong>
                     </div>
                 </div>

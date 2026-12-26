@@ -1,0 +1,288 @@
+<div class="sheet-page" data-page="resources">
+            <div class="integrity">
+                <h2>Integrity</h2>
+
+                <div class="integrity-track">
+
+                {{#if mythicalIntegrity}}
+                    <section class="mythical-integrity">
+                        <h3>Mythic Boxes</h3>
+                        <p>These absorb damage before normal Integrity. Damage here disappears on reversion.</p>
+                        <div class="mythical-integrity-boxes">
+                            {{#each mythicalIntegrity.boxes as |box|}}
+                                <div class="integrity-box {{box.type}} mythical-integrity-box" data-mythic-integrity-index="{{box.index}}" title="Mythic {{box.label}}"></div>
+                            {{/each}}
+                        </div>
+                    </section>
+                {{/if}}
+
+                <div class="integrity-boxes">
+                    {{#each integrityBoxes as |box|}}
+                        <div class="integrity-box {{box.type}}"
+                            data-index="{{box.index}}"
+                            title="{{box.label}}"></div>
+                    {{/each}}
+                </div>
+
+                <div class="integrity-conditions">
+                    <div class="integrity-condition-list">
+
+                        <div class="integrity-condition">
+                            <span class="condition-marker normal {{#if integrityConditions.unharmed}}active{{/if}}"></span>
+                            <span class="condition-points">5+</span>
+                            <span class="condition-name">Unharmed</span>
+                            <span class="condition-penalty">no penalty</span>
+                        </div>
+
+                        <div class="integrity-condition">
+                            <span class="condition-marker normal {{#if integrityConditions.bruised}}active{{/if}}"></span>
+                            <span class="condition-points">4</span>
+                            <span class="condition-name">Bruised</span>
+                            <span class="condition-penalty">{{#if integrityConditions.bruised}}{{integrityConditions.currentPenaltyLabel}}{{else}}{{integrityConditions.bruisedPenalty}}{{/if}}</span>
+                        </div>
+
+                        <div class="integrity-condition">
+                            <span class="condition-marker normal {{#if integrityConditions.wounded}}active{{/if}}"></span>
+                            <span class="condition-points">3</span>
+                            <span class="condition-name">Wounded</span>
+                            <span class="condition-penalty">{{#if integrityConditions.wounded}}{{integrityConditions.currentPenaltyLabel}}{{else}}{{integrityConditions.woundedPenalty}}{{/if}}</span>
+                        </div>
+
+                        <div class="integrity-condition">
+                            <span class="condition-marker severe {{#if integrityConditions.badlyWounded}}active{{/if}}"></span>
+                            <span class="condition-points">2</span>
+                            <span class="condition-name">Badly Wounded</span>
+                            <span class="condition-penalty">{{#if integrityConditions.badlyWounded}}{{integrityConditions.currentPenaltyLabel}}; no running or jumping actions{{else}}{{integrityConditions.badlyWoundedPenalty}}{{/if}}</span>
+                        </div>
+
+                        <div class="integrity-condition">
+                            <span class="condition-marker severe {{#if integrityConditions.crippled}}active{{/if}}"></span>
+                            <span class="condition-points">1</span>
+                            <span class="condition-name">Crippled</span>
+                            <span class="condition-penalty">{{#if integrityConditions.crippled}}{{integrityConditions.currentPenaltyLabel}}; a single action per turn{{else}}{{integrityConditions.crippledPenalty}}{{/if}}</span>
+                        </div>
+
+                        <div class="integrity-condition">
+                            <span class="condition-marker severe {{#if integrityConditions.onTheBrink}}active{{/if}} {{#if integrityConditions.awakeAfterBashing}}active{{/if}} {{#if integrityConditions.awaitingConsciousnessRoll}}active{{/if}} {{#if integrityConditions.incapacitated}}active{{/if}}"></span>
+                            <span class="condition-points">0</span>
+                            <span class="condition-name">{{#if integrityConditions.onTheBrink}}On the Brink{{else if integrityConditions.awakeAfterBashing}}Conscious after Bashing{{else if integrityConditions.awaitingConsciousnessRoll}}At 0 Integrity{{else}}Incapacitated{{/if}}</span>
+                            <span class="condition-penalty">{{#if integrityConditions.onTheBrink}}{{integrityConditions.currentPenaltyLabel}}; a single action per turn; roll again each turn{{else if integrityConditions.awakeAfterBashing}}{{integrityConditions.currentPenaltyLabel}}; woke at scene end{{else if integrityConditions.awaitingConsciousnessRoll}}roll to stay conscious{{else}}unconscious{{/if}}</span>
+                        </div>
+
+                    </div>
+                </div>
+                <section class="integrity-adjustment-controls" aria-label="Integrity damage and healing">
+                    {{#each integrityDamageControls as |control|}}
+                        <div class="integrity-adjustment-control">
+                            <h3>{{control.label}}</h3>
+                            <div class="integrity-adjustment-stepper">
+                                <button type="button" data-integrity-adjust="{{control.type}}" data-integrity-delta="-1" aria-label="Decrease {{control.label}} amount" {{#unless @root.editable}}disabled{{/unless}}>−</button>
+                                <output data-integrity-adjustment-amount="{{control.type}}">{{control.amount}}</output>
+                                <button type="button" data-integrity-adjust="{{control.type}}" data-integrity-delta="1" aria-label="Increase {{control.label}} amount" {{#unless @root.editable}}disabled{{/unless}}>+</button>
+                            </div>
+                            <button type="button" class="integrity-adjustment-apply" data-integrity-adjustment-apply="{{control.type}}" {{#if control.disabled}}disabled{{/if}}>{{control.actionLabel}}</button>
+                        </div>
+                    {{/each}}
+                </section>
+                {{#if integritySuppression.visible}}
+                    <div class="integrity-suppression-control">
+                        <span>{{integritySuppression.currentPenaltyLabel}} · Difficulty {{integritySuppression.difficulty}}</span>
+                        <button type="button" data-suppress-wound-pain aria-label="{{#if integritySuppression.active}}Pain suppressed; right-click to restore the penalty{{else}}Suppress Pain{{/if}}" data-tooltip="{{#if integritySuppression.active}}Right-click to restore wound pain{{else}}Roll to suppress wound pain; right-click after a success to restore it{{/if}}" {{#if integritySuppression.disabled}}disabled{{/if}}>{{#if integritySuppression.active}}Pain Suppressed{{else}}Suppress Pain{{/if}}</button>
+                    </div>
+                {{/if}}
+                {{#if integrityConsciousness.visible}}
+                    <div class="integrity-consciousness-control">
+                        <span>{{integrityConsciousness.successfulRollsLabel}} · Difficulty {{integrityConsciousness.difficulty}}</span>
+                        <button type="button" data-stay-conscious-roll {{#if integrityConsciousness.disabled}}disabled{{/if}}>Roll to Stay Conscious</button>
+                    </div>
+                {{/if}}
+                </div>
+                <div class="integrity-condition-panels">
+                    <aside class="condition-panel physical-condition-panel">
+                        <h3>Physical</h3>
+                        <div class="sheet-condition-list">
+                            {{#each physicalConditions as |condition|}}
+                                <label class="sheet-condition" title="{{condition.description}}">
+                                    <input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span>{{condition.name}}</span>
+                                </label>
+                            {{/each}}
+                            <div class="exhaustion-condition" title="{{exhaustionDescription}}">
+                                <label class="sheet-condition">
+                                    <input type="checkbox" data-exhaustion-toggle {{#if exhaustionLevel}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                    <span>Exhausted</span>
+                                </label>
+                                {{#if exhaustionLevel}}
+                                    <div class="exhaustion-dots" aria-label="Exhaustion level {{exhaustionLevel}}">
+                                        {{#each exhaustionDots as |dot|}}
+                                            <button type="button" class="exhaustion-dot {{#if dot.active}}active{{/if}}" data-exhaustion-level="{{dot.value}}" title="Exhaustion {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>
+                                        {{/each}}
+                                    </div>
+                                {{/if}}
+                            </div>
+                        </div>
+                    </aside>
+                    <aside class="condition-panel mental-condition-panel">
+                        <h3>Mental</h3>
+                        <div class="sheet-condition-list">
+                            {{#each mentalConditions as |condition|}}
+                                <label class="sheet-condition" title="{{condition.description}}">
+                                    <input type="checkbox" data-condition-field="{{condition.path}}" {{#if condition.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span>{{condition.name}}</span>
+                                </label>
+                            {{/each}}
+                        </div>
+                    </aside>
+                </div>
+                <section class="lasting-effects">
+                    <div class="lasting-effects-grid">
+                        <div class="lasting-effect" title="Lethal damage per round equal to its level (1–4).">
+                            <label class="lasting-effect-toggle">
+                                <input type="checkbox" data-bleeding-toggle {{#if bleedingLevel}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                <span>Bleeding</span>
+                            </label>
+                            {{#if bleedingLevel}}
+                                <div class="lasting-effect-levels" aria-label="Bleeding level {{bleedingLevel}}">
+                                    {{#each bleedingDots as |dot|}}
+                                        <button type="button" class="lasting-effect-dot {{#if dot.active}}active{{/if}}" data-bleeding-level="{{dot.value}}" title="Bleeding level {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>
+                                    {{/each}}
+                                </div>
+                            {{/if}}
+                        </div>
+
+                        <div class="lasting-effect" title="2 levels of Lethal damage per round, or Aggravated if the flame is mystical.">
+                            <label class="lasting-effect-toggle">
+                                <input type="checkbox" data-condition-field="system.conditions.lastingEffects.burning" {{#if burning}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                <span>Burning</span>
+                            </label>
+                            {{#if burning}}
+                                <label class="lasting-effect-option" title="Burning damage is Aggravated instead of Lethal.">
+                                    <input type="checkbox" data-condition-field="system.conditions.lastingEffects.burningMystical" {{#if burningMystical}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                    <span>Mystical flame</span>
+                                </label>
+                            {{/if}}
+                        </div>
+
+                        <div class="lasting-effect" title="1 level of Lethal damage per round and −1d on physical rolls while the poison lasts.">
+                            <label class="lasting-effect-toggle">
+                                <input type="checkbox" data-condition-field="system.conditions.lastingEffects.poisoned" {{#if poisoned}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                <span>Poisoned</span>
+                            </label>
+                        </div>
+
+                        <div class="lasting-effect" title="−2d on physical rolls and half recovery when resting. Mystical disease also blocks 1 point of Spirituality per day.">
+                            <label class="lasting-effect-toggle">
+                                <input type="checkbox" data-condition-field="system.conditions.lastingEffects.sick" {{#if sick}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                <span>Sick</span>
+                            </label>
+                            {{#if sick}}
+                                <label class="lasting-effect-option" title="Blocks 1 point of Spirituality per day.">
+                                    <input type="checkbox" data-condition-field="system.conditions.lastingEffects.sickMystical" {{#if sickMystical}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                    <span>Mystical disease</span>
+                                </label>
+                            {{/if}}
+                        </div>
+
+                        <div class="lasting-effect" title="A spiritual mark that adds +1 to the difficulty of every roll against Loss of Control and attracts mystical attention.">
+                            <label class="lasting-effect-toggle">
+                                <input type="checkbox" data-condition-field="system.conditions.lastingEffects.corrupted" {{#if corrupted}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                                <span>Corrupted</span>
+                            </label>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            <div class="spirituality">
+                <h2>Spirituality</h2>
+
+                <div class="spirituality-count">
+                    {{spirituality.value}} / {{spirituality.max}}
+                </div>
+
+                <div class="spirituality-track">
+                    {{#each spirituality.boxes as |box|}}
+                        <button
+                            type="button"
+                            class="spirituality-box {{#if box.checked}}filled{{/if}} {{#if box.aggravated}}aggravated{{/if}}"
+                            data-value="{{box.value}}"
+                            data-locked="{{box.locked}}"
+                            title="{{#if box.locked}}Locked Spirituality {{box.value}} · Right-click to remove one locked point{{else}}Spirituality {{box.value}}{{/if}}"
+                            {{#unless @root.editable}}disabled{{/unless}}>
+                        </button>
+                    {{/each}}
+
+                    {{#unless spirituality.max}}
+                        <span class="spirituality-empty">No pathway</span>
+                    {{/unless}}
+                </div>
+                {{#if spiritualityRecovery.description}}
+                    <p class="spirituality-recovery-description">{{spiritualityRecovery.description}}</p>
+                {{/if}}
+                {{#if spiritualityRecovery.draws.length}}
+                    <div class="spirituality-recovery-actions">
+                        {{#each spiritualityRecovery.draws as |draw|}}
+                            <button type="button" class="spirituality-recovery-button {{#if draw.used}}used{{/if}}" data-spirituality-background-draw data-spirituality-draw-amount="{{draw.amount}}" aria-disabled="{{#if draw.used}}true{{else}}false{{/if}}" title="{{#if draw.used}}Already used this session. Right-click to reset this draw.{{else}}Right-click to reset this draw.{{/if}}" {{#unless ../editable}}disabled{{/unless}}>{{draw.label}}</button>
+                        {{/each}}
+                    </div>
+                {{/if}}
+            </div>
+            <div class="determination">
+
+            <h2>Determination</h2>
+
+            <!-- Maximum Lock -->
+            <label class="section-lock">
+                <input type="checkbox"
+                    data-lock="determination"
+                    {{#if determinationLocked}}checked{{/if}}
+                    {{#unless editable}}disabled{{/unless}}>
+
+                <img class="lock-icon"
+                    src="systems/Beyond/assets/icons/{{#if determinationLocked}}lock-closed{{else}}lock-open{{/if}}.svg"
+                    alt="Toggle determination maximum lock"
+                    data-tooltip-direction="DOWN"
+                    data-tooltip="Lock or unlock maximum Determination">
+            </label>
+
+            <div class="determination-tracks">
+
+                <!-- MAXIMUM -->
+                <div class="determination-track determination-max-track">
+                    <div class="determination-track-label determination-max-label">
+                        <span>Maximum</span>
+                    </div>
+
+                    <div class="determination-boxes determination-max-boxes">
+                        {{#each determination.maxBoxes as |box|}}
+                            <div class="determination-box max-box {{#if box.checked}}active{{/if}} {{#if box.penalized}}penalized{{/if}}"
+                                data-track="max"
+                                data-value="{{box.value}}"
+                                title="{{#if box.penalized}}Reduced by Sanity Penalty · Right-click to remove one penalty{{else}}Maximum Determination {{box.value}}{{/if}}">
+                            </div>
+                        {{/each}}
+                    </div>
+                </div>
+
+                <!-- TEMPORARY -->
+                <div class="determination-track determination-temp-track">
+                    <div class="determination-track-label determination-temp-label">
+                        <span>Temporary</span>
+                        <span>{{determination.temp}} / {{determination.max}}{{#if progressionPage.isCollapse}} · unavailable{{/if}}</span>
+                    </div>
+
+                    <div class="determination-boxes determination-temp-boxes">
+                        {{#each determination.tempBoxes as |box|}}
+                            <div class="determination-box temp-box {{#if box.checked}}active{{/if}} {{#if box.disabled}}disabled{{/if}}"
+                                data-track="temp"
+                                data-value="{{box.value}}">
+                            </div>
+                        {{/each}}
+                    </div>
+                </div>
+
+            </div>
+            <div class="determination-roll-actions">
+                <button type="button" class="determination-roll-button" data-determination-roll {{#unless editable}}disabled{{/unless}} {{#unless determination.canRoll}}disabled{{/unless}}>Roll Determination</button>
+            </div>
+            </div>
+        </div>
