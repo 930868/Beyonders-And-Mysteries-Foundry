@@ -1,0 +1,226 @@
+<main class="character-creation" data-character-creation>
+    <header class="character-creation-header">
+        <div>
+            <h1>Character Creation</h1>
+            <p>Build the character step by step. Point totals update as you make choices.</p>
+        </div>
+        <button type="button" data-creation-exit>Return to Character Sheet</button>
+    </header>
+
+    <nav class="character-creation-nav" aria-label="Character creation pages">
+        {{#each characterCreation.pages as |page|}}
+            {{#unless page.hidden}}
+                <button type="button" data-creation-page="{{page.number}}" class="{{#if page.selected}}active{{/if}}">{{page.number}}. {{page.label}}</button>
+            {{/unless}}
+        {{/each}}
+    </nav>
+
+    <section class="character-creation-body">
+        {{#if (eq characterCreation.draft.page 1)}}
+            <fieldset class="character-creation-section">
+                <legend>Character Tier</legend>
+                <label class="creation-tier-select">Tier
+                    <select data-creation-tier>
+                        {{#each characterCreation.tierOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                    </select>
+                </label>
+                <div class="creation-tier-stats">
+                    <div><span>Sequence Points</span><strong>{{characterCreation.tier.sequencePoints}}</strong></div>
+                    <div><span>Starting Sequence</span><strong>{{characterCreation.startingSequenceLabel}}</strong></div>
+                    <div><span>Cap at Creation</span><strong>{{characterCreation.sequenceCapLabel}}</strong></div>
+                    <div><span>Customization Points</span><strong>{{characterCreation.tier.customization}}</strong></div>
+                    <div><span>Background Points</span><strong>{{characterCreation.tier.backgroundPoints}}</strong></div>
+                </div>
+                {{#if (eq characterCreation.draft.tier "Mundane")}}
+                    <p class="creation-note">Mundane characters cannot buy a Sequence at creation.</p>
+                {{else}}
+                    <p class="creation-note">Sequence Points are 10 minus the Sequence number. Buying each Sequence Point above the tier’s starting amount costs 10 customization points.</p>
+                {{/if}}
+            </fieldset>
+        {{else if (eq characterCreation.draft.page 2)}}
+            <fieldset class="character-creation-section creation-archetype-section">
+                <legend>Archetype and Determination</legend>
+                <label>Archetype
+                    <input type="text" data-creation-archetype value="{{characterCreation.draft.archetype}}" maxlength="120" placeholder="Character archetype">
+                </label>
+                <label>Starting Determination
+                    <input type="number" data-creation-determination value="{{characterCreation.draft.determination}}" min="1" max="10" step="1">
+                </label>
+                <p>Determination starts at 1. Each point above 1 costs 1 customization point.</p>
+                <div class="creation-cost-preview">Determination cost <strong>{{characterCreation.costs.determinationCost}}</strong></div>
+            </fieldset>
+        {{else if (eq characterCreation.draft.page 3)}}
+            <fieldset class="character-creation-section">
+                <legend>Backgrounds</legend>
+                <p class="creation-note">Spend the tier’s free Background Points across these eight backgrounds. Each rating is capped at 5 during creation. Purchases cost 1 customization point per added Background Point until the total reaches 13, then 2 per point above 13.</p>
+                <div class="creation-background-grid">
+                    {{#each characterCreation.backgrounds as |background|}}
+                        <article class="creation-background-card">
+                            <label class="creation-background-input">{{background.label}}
+                                <input type="number" data-creation-background="{{background.key}}" value="{{background.value}}" min="0" max="5" step="1">
+                            </label>
+                            <p>{{background.description}}</p>
+                            <details>
+                                <summary>Background levels</summary>
+                                <ol start="0">
+                                    {{#each background.levelOptions as |level|}}<li value="{{level.value}}"><strong>{{level.value}}</strong> {{level.description}}</li>{{/each}}
+                                </ol>
+                            </details>
+                        </article>
+                    {{/each}}
+                </div>
+                <div class="creation-cost-preview">Total allocated <strong>{{characterCreation.costs.backgroundTotal}}</strong> · Tier budget <strong>{{characterCreation.costs.backgroundBudget}}</strong> · Customization cost <strong>{{characterCreation.costs.backgroundCost}}</strong></div>
+            </fieldset>
+        {{else if (eq characterCreation.draft.page 4)}}
+            <fieldset class="character-creation-section">
+                <legend>Attributes</legend>
+                <p class="creation-note">All attributes start at 1. Choose one Primary, Secondary, and Tertiary category. Their free increases are 7, 5, and 3 points. Scores are capped at {{characterCreation.attributeCap}} during creation.</p>
+                <div class="creation-attribute-grid">
+                    {{#each characterCreation.attributeGroups as |group|}}
+                        <article class="creation-score-group">
+                            <header>
+                                <label>{{group.label}}
+                                    <select data-creation-importance="attributes" data-creation-category="{{group.key}}">
+                                        {{#each @root.characterCreation.importanceOptions as |option|}}<option value="{{option.value}}" {{#if (eq option.value group.importance)}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                    </select>
+                                </label>
+                                <span>{{group.points}} / {{group.freePoints}} free · {{group.extraCost}} CP</span>
+                            </header>
+                            <div class="creation-score-entries">
+                                {{#each group.attributes as |attribute|}}
+                                    <label>{{attribute.label}}<input type="number" data-creation-attribute="{{group.key}}.{{attribute.key}}" value="{{attribute.value}}" min="1" max="{{@root.characterCreation.attributeCap}}" step="1"></label>
+                                {{/each}}
+                            </div>
+                        </article>
+                    {{/each}}
+                </div>
+                <div class="creation-cost-preview">Customization cost <strong>{{characterCreation.costs.attributeCost}}</strong></div>
+            </fieldset>
+        {{else if (eq characterCreation.draft.page 5)}}
+            <fieldset class="character-creation-section">
+                <legend>Abilities</legend>
+                <p class="creation-note">Choose one Primary, Secondary, and Tertiary category. Their free pools are 13, 8, and 5 points. Each Ability is capped at 5; Cosmology, Mysticism, and Occult cap at 3 above Sequence 5.</p>
+                <div class="creation-ability-grid">
+                    {{#each characterCreation.abilities as |group|}}
+                        <article class="creation-score-group creation-ability-group">
+                            <header>
+                                <label>{{group.label}}
+                                    <select data-creation-importance="abilities" data-creation-category="{{group.key}}">
+                                        {{#each @root.characterCreation.importanceOptions as |option|}}<option value="{{option.value}}" {{#if (eq option.value group.importance)}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                                    </select>
+                                </label>
+                                <span>{{group.points}} / {{group.freePoints}} free · {{group.extraCost}} CP</span>
+                            </header>
+                            <div class="creation-ability-entries">
+                                {{#each group.entries as |ability|}}
+                                    <label>{{ability.label}}<input type="number" data-creation-ability="{{group.key}}.{{ability.key}}" data-creation-ability-max="{{ability.max}}" value="{{ability.value}}" min="0" max="{{ability.max}}" step="1"></label>
+                                {{/each}}
+                            </div>
+                            <small>Free pool: {{group.freePoints}} points per category; each further point costs 2 customization points.</small>
+                        </article>
+                    {{/each}}
+                </div>
+                <div class="creation-cost-preview">Customization cost <strong>{{characterCreation.costs.abilityCost}}</strong></div>
+            </fieldset>
+        {{else if (eq characterCreation.draft.page 6)}}
+            <fieldset class="character-creation-section">
+                <legend>Advantages and Disadvantages</legend>
+                <p>Drag Advantage items into this area. Advantages spend their listed points; Disadvantages grant points, up to 7 total.</p>
+                <div class="creation-drop-zone" data-creation-drop="advantages" role="region" aria-label="Drop Advantages and Disadvantages here">
+                    <span class="creation-drop-hint">Drop Advantages or Disadvantages here</span>
+                    {{#if characterCreation.advantageItems.length}}
+                        <ul class="creation-selected-items">
+                            {{#each characterCreation.advantageItems as |item index|}}
+                                <li>
+                                    <span class="{{#if (eq item.polarity 'disadvantage')}}creation-disadvantage{{else}}creation-advantage{{/if}}">{{item.name}}</span>
+                                    <small>{{#if (eq item.polarity 'disadvantage')}}Disadvantage · +{{item.points}}{{else}}Advantage · −{{item.points}}{{/if}} CP</small>
+                                    <button type="button" data-creation-remove-advantage="{{index}}" aria-label="Remove {{item.name}}">Remove</button>
+                                </li>
+                            {{/each}}
+                        </ul>
+                    {{/if}}
+                </div>
+                <div class="creation-point-split">
+                    <div>Advantages cost <strong>{{characterCreation.costs.advantageCost}}</strong></div>
+                    <div>Disadvantages grant <strong>{{characterCreation.costs.disadvantageGain}}</strong> / 7</div>
+                </div>
+            </fieldset>
+        {{else if (eq characterCreation.draft.page 7)}}
+            <fieldset class="character-creation-section">
+                <legend>Pathway and Sequence</legend>
+                {{#if (eq characterCreation.draft.tier "Mundane")}}
+                    <p>Mundane characters do not select a Pathway or Sequence.</p>
+                {{else}}
+                    <p>Drag a Pathway item here. The tier starts at {{characterCreation.startingSequenceLabel}} and allows advancement through {{characterCreation.sequenceCapLabel}}.</p>
+                    <div class="creation-drop-zone creation-pathway-drop" data-creation-drop="pathway" role="region" aria-label="Drop a Pathway item here">
+                        {{#if characterCreation.pathway}}
+                            {{#if characterCreation.pathway.img}}<img src="{{characterCreation.pathway.img}}" alt="">{{/if}}
+                            <strong>{{characterCreation.pathway.name}}</strong>
+                            <button type="button" data-creation-clear-pathway>Remove Pathway</button>
+                        {{else}}
+                            <span>Drop a Pathway item here</span>
+                        {{/if}}
+                    </div>
+                    <label class="creation-sequence-select">Starting Sequence
+                        <select data-creation-sequence {{#unless characterCreation.pathway}}disabled{{/unless}}>
+                            {{#each characterCreation.sequenceOptions as |option|}}<option value="{{option.number}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                        </select>
+                    </label>
+                    <p>Additional Sequence Points cost 10 customization points each. Current Sequence Points: <strong>{{characterCreation.costs.sequencePoints}}</strong>. Sequence cost: <strong>{{characterCreation.costs.sequenceCost}}</strong>.</p>
+                    {{#if characterCreation.pathwayAttributeOptions.length}}
+                        <section class="creation-pathway-attribute-gains">
+                            <h3>Sequence Attribute Gains</h3>
+                            <p>Choose how much of each available Pathway increase to apply. These gains are included in the final Attribute scores and do not cost customization points.</p>
+                            <div>
+                                {{#each characterCreation.pathwayAttributeOptions as |option|}}
+                                    <label>{{option.label}} <small>+0 to +{{option.maxIncrease}}</small>
+                                        <input type="number" data-creation-pathway-attribute="{{option.key}}" value="{{option.amount}}" min="0" max="{{option.maxIncrease}}" step="1">
+                                    </label>
+                                {{/each}}
+                            </div>
+                        </section>
+                    {{else}}
+                        <p>No Pathway Attribute increases are available at this Sequence.</p>
+                    {{/if}}
+                {{/if}}
+            </fieldset>
+        {{else}}
+            <fieldset class="character-creation-section">
+                <legend>Summary</legend>
+                <div class="creation-summary-grid">
+                    <section><h3>Tier</h3><p>{{characterCreation.tier.label}} · {{characterCreation.costs.sequencePoints}} Sequence Points · {{characterCreation.startingSequenceLabel}}</p></section>
+                    <section><h3>Identity</h3><p>{{#if characterCreation.draft.archetype}}{{characterCreation.draft.archetype}}{{else}}No Archetype entered{{/if}} · Determination {{characterCreation.draft.determination}}</p></section>
+                    <section><h3>Backgrounds</h3><p>{{characterCreation.backgroundSummary}}<br>Starting money: {{characterCreation.resourcesEconomy.starting}} · Weekly income: {{characterCreation.resourcesEconomy.weekly}}</p></section>
+                    <section><h3>Attributes</h3><p>{{characterCreation.attributeSummary}}</p></section>
+                    <section><h3>Abilities</h3><p>{{characterCreation.abilitySummary}}</p></section>
+                    <section><h3>Advantages and Disadvantages</h3><p>{{characterCreation.advantageSummary}}</p></section>
+                    <section><h3>Pathway</h3><p>{{#if characterCreation.pathway}}{{characterCreation.pathway.name}} · Sequence {{characterCreation.effectiveSequence}}{{else}}None{{/if}}</p></section>
+                </div>
+                <div class="creation-cost-breakdown">
+                    <span>Determination <strong>{{characterCreation.costs.determinationCost}}</strong></span>
+                    <span>Backgrounds <strong>{{characterCreation.costs.backgroundCost}}</strong></span>
+                    <span>Attributes <strong>{{characterCreation.costs.attributeCost}}</strong></span>
+                    <span>Abilities <strong>{{characterCreation.costs.abilityCost}}</strong></span>
+                    <span>Advantages <strong>{{characterCreation.costs.advantageCost}}</strong></span>
+                    <span>Disadvantages <strong>−{{characterCreation.costs.disadvantageGain}}</strong></span>
+                    <span>Sequence <strong>{{characterCreation.costs.sequenceCost}}</strong></span>
+                </div>
+                <div class="creation-budget-summary">
+                    <span>Customization budget <strong>{{characterCreation.costs.budget}}</strong></span>
+                    <span>Spent <strong>{{characterCreation.costs.totalSpent}}</strong></span>
+                    <span>Remaining <strong>{{characterCreation.costs.remaining}}</strong></span>
+                </div>
+                {{#if characterCreation.validationMessage}}<p class="creation-validation">{{characterCreation.validationMessage}}</p>{{/if}}
+                <button type="button" class="creation-finalize" data-creation-create {{#unless characterCreation.canCreate}}disabled{{/unless}}>Create Character</button>
+            </fieldset>
+        {{/if}}
+    </section>
+
+    <footer class="character-creation-footer">
+        {{#if characterCreation.costs}}<span>Customization points remaining: <strong>{{characterCreation.costs.remaining}}</strong></span>{{/if}}
+        <div>
+            {{#if characterCreation.hasPreviousPage}}<button type="button" data-creation-page="{{characterCreation.previousPage}}">Previous</button>{{/if}}
+            {{#if characterCreation.hasNextPage}}<button type="button" data-creation-page="{{characterCreation.nextPage}}">Next</button>{{/if}}
+        </div>
+    </footer>
+</main>

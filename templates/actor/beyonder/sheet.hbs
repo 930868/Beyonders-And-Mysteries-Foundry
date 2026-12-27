@@ -1,5 +1,8 @@
 
 <div class="beyonder-sheet">
+    {{#if characterCreation.active}}
+        {{> "systems/Beyond/templates/actor/beyonder/sections/character-creation.hbs"}}
+    {{else}}
 
     <div class="sheet-quick-actions">
         <div class="sheet-primary-actions">
@@ -179,4 +182,5 @@
             title="Thank You Cat"
             alt="Kleincat." role="button" tabindex="0">
     </div>
+    {{/if}}
 </div>

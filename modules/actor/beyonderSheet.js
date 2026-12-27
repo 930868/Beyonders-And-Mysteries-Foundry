@@ -22,6 +22,14 @@ import {
 } from "./features/progression/spiritualityRecovery.js";
 import {getSequenceTier} from "../models/pathwayItem.js";
 import {getPathwayProfileScaling} from "../models/pathwayProfiles.js";
+import {
+    CHARACTER_CREATION_ANSWERED_FLAG,
+    CHARACTER_CREATION_DRAFT_FLAG,
+    buildCharacterCreationContext,
+    createCharacterCreationDraft,
+    finishCharacterCreation,
+    normalizeCharacterCreationDraft
+} from "./features/creation/characterCreation.js";
 import {captureSheetViewState, preserveSheetViewState} from "../sheets/sheetViewState.js";
 import {
     allocateMythicDice,
@@ -504,7 +512,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 "systems/Beyond/templates/actor/beyonder/sections/social.hbs",
                 "systems/Beyond/templates/actor/beyonder/sections/inventory.hbs",
                 "systems/Beyond/templates/actor/beyonder/sections/journal.hbs",
-                "systems/Beyond/templates/actor/beyonder/sections/interlude.hbs"
+                "systems/Beyond/templates/actor/beyonder/sections/interlude.hbs",
+                "systems/Beyond/templates/actor/beyonder/sections/character-creation.hbs"
             ]
         }
     };
@@ -703,6 +712,18 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         context.system = this.actor.system;
         context.editable = this.isEditable;
         context.isGM = game.user.isGM;
+        const creationDraftSource = this._characterCreationDraft ?? this.actor.getFlag("Beyond", CHARACTER_CREATION_DRAFT_FLAG);
+        if (creationDraftSource?.active === true && this.isEditable) {
+            this._characterCreationDraft = normalizeCharacterCreationDraft(creationDraftSource);
+            let creationPathwayItem = null;
+            if (this._characterCreationDraft.pathway?.uuid) {
+                try { creationPathwayItem = await fromUuid(this._characterCreationDraft.pathway.uuid); }
+                catch (error) { console.warn("Beyond | Could not load the draft Pathway", error); }
+            }
+            context.characterCreation = buildCharacterCreationContext(this._characterCreationDraft, this.actor, creationPathwayItem);
+            return context;
+        }
+        context.characterCreation = {active:false};
         const combatStatus = getCombatTurnStatus(this.actor);
         const combatPosition = getCombatPosition(this.actor);
         const displayMeters = amount => Number.isInteger(amount) ? String(amount) : Number(amount).toFixed(1).replace(/\.0$/, "");
@@ -6047,6 +6068,41 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
 
     async _onDropItem(event, item) {
+        if (this._characterCreationDraft?.active === true) {
+            event.preventDefault();
+            event.stopPropagation();
+            const dropZone = event.target?.closest?.("[data-creation-drop]");
+            if (!dropZone || !this.isEditable) return null;
+            const kind = dropZone.dataset.creationDrop;
+            const draft = normalizeCharacterCreationDraft(this._characterCreationDraft);
+            if (kind === "advantages") {
+                if (!["Advantage", "Disadvantage"].includes(item.type)) {
+                    ui.notifications.warn("Drop an Advantage or Disadvantage item here.");
+                    return null;
+                }
+                if (draft.advantages.some(entry => entry.uuid === item.uuid)) return item;
+                draft.advantages.push({
+                    uuid:item.uuid,
+                    name:item.name,
+                    type:item.type,
+                    polarity:item.system?.polarity === "disadvantage" ? "disadvantage" : "advantage",
+                    points:Math.abs(Math.trunc(Number(item.system?.points) || 0))
+                });
+            } else if (kind === "pathway") {
+                if (item.type !== "Pathway") {
+                    ui.notifications.warn("Drop a Pathway item here.");
+                    return null;
+                }
+                draft.pathway = {uuid:item.uuid, name:item.name, img:item.img ?? ""};
+                const starts = {Low:9, Mid:7, High:4, TrueGod:0};
+                draft.sequence = starts[draft.tier] ?? null;
+            }
+            this._characterCreationDraft = draft;
+            await this.actor.setFlag("Beyond", CHARACTER_CREATION_DRAFT_FLAG, draft);
+            await this.render();
+            return item;
+        }
+
         if (item.type === "SealedArtifact" && event.target?.closest?.("[data-sealed-artifact-drop]")) {
             event.preventDefault();
             event.stopPropagation();
@@ -7006,6 +7062,141 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
+    async _saveCharacterCreationDraft(draft) {
+        this._characterCreationDraft = normalizeCharacterCreationDraft(draft);
+        await this.actor.setFlag("Beyond", CHARACTER_CREATION_DRAFT_FLAG, this._characterCreationDraft);
+    }
+
+    async _openInterludePage() {
+        if (!this.isEditable) {
+            this._showPage("interlude");
+            return false;
+        }
+        const answered = this.actor.getFlag("Beyond", CHARACTER_CREATION_ANSWERED_FLAG) === true;
+        let draft = this.actor.getFlag("Beyond", CHARACTER_CREATION_DRAFT_FLAG);
+        if (!answered) {
+            const accepted = await foundry.applications.api.DialogV2.confirm({
+                classes:["beyond-character-creation-dialog"],
+                window:{title:"Character Creation"},
+                content:"<p>Do you wish to create a character from scratch?</p>",
+                rejectClose:false,
+                modal:true
+            });
+            await this.actor.setFlag("Beyond", CHARACTER_CREATION_ANSWERED_FLAG, true);
+            if (!accepted) {
+                this._showPage("interlude");
+                return false;
+            }
+            draft = createCharacterCreationDraft();
+        } else if (!draft) {
+            this._showPage("interlude");
+            return false;
+        }
+        draft = normalizeCharacterCreationDraft(draft);
+        draft.active = true;
+        this._characterCreationDraft = draft;
+        await this.actor.setFlag("Beyond", CHARACTER_CREATION_DRAFT_FLAG, draft);
+        await this.render();
+        return true;
+    }
+
+    async _onCharacterCreationChange(event) {
+        const field = event.target;
+        const draft = normalizeCharacterCreationDraft(this._characterCreationDraft);
+        if (field.matches("[data-creation-tier]")) {
+            draft.tier = field.value;
+            const starts = {Mundane:null, Low:9, Mid:7, High:4, TrueGod:0};
+            draft.sequence = starts[draft.tier] ?? null;
+            if (draft.tier === "Mundane") draft.pathway = null;
+            if (draft.tier === "Mundane" && draft.page === 7) draft.page = 6;
+        } else if (field.matches("[data-creation-archetype]")) {
+            draft.archetype = field.value;
+        } else if (field.matches("[data-creation-determination]")) {
+            draft.determination = Math.max(1, Math.min(10, Math.trunc(Number(field.value) || 1)));
+        } else if (field.matches("[data-creation-background]")) {
+            draft.backgrounds[field.dataset.creationBackground] = Math.max(0, Math.min(5, Math.trunc(Number(field.value) || 0)));
+        } else if (field.matches("[data-creation-importance]")) {
+            const key = field.dataset.creationCategory;
+            if (field.dataset.creationImportance === "attributes") draft.attributeImportance[key] = field.value;
+            else draft.abilityImportance[key] = field.value;
+        } else if (field.matches("[data-creation-attribute]")) {
+            const [category, key] = field.dataset.creationAttribute.split(".");
+            const hasSupernaturalGift = draft.advantages.some(entry => entry.polarity !== "disadvantage" && entry.name.trim().toLocaleLowerCase() === "supernatural gift");
+            if (draft.attributeScores[category]) draft.attributeScores[category][key] = Math.max(1, Math.min(hasSupernaturalGift ? 6 : 5, Math.trunc(Number(field.value) || 1)));
+        } else if (field.matches("[data-creation-ability]")) {
+            const [category, key] = field.dataset.creationAbility.split(".");
+            const maximum = Math.max(0, Math.min(5, Math.trunc(Number(field.dataset.creationAbilityMax) || 0)));
+            if (draft.abilityScores[category]) draft.abilityScores[category][key] = Math.max(0, Math.min(maximum, Math.trunc(Number(field.value) || 0)));
+        } else if (field.matches("[data-creation-sequence]")) {
+            draft.sequence = Math.max(0, Math.min(9, Math.trunc(Number(field.value) || 0)));
+        } else if (field.matches("[data-creation-pathway-attribute]")) {
+            const key = field.dataset.creationPathwayAttribute;
+            const maximum = Math.max(0, Math.min(10, Math.trunc(Number(field.max) || 0)));
+            draft.pathwayAttributeScores[key] = Math.max(0, Math.min(maximum, Math.trunc(Number(field.value) || 0)));
+        } else {
+            return;
+        }
+        await this._saveCharacterCreationDraft(draft);
+        await this.render();
+    }
+
+    async _onCharacterCreationClick(event) {
+        const button = event.target?.closest?.("button");
+        if (!button) return;
+        if (button.matches("[data-creation-page]")) {
+            event.preventDefault();
+            const draft = normalizeCharacterCreationDraft(this._characterCreationDraft);
+            draft.page = Math.max(1, Math.min(8, Math.trunc(Number(button.dataset.creationPage) || 1)));
+            if (draft.tier === "Mundane" && draft.page === 7) draft.page = 8;
+            await this._saveCharacterCreationDraft(draft);
+            await this.render();
+            return;
+        }
+        if (button.matches("[data-creation-remove-advantage]")) {
+            event.preventDefault();
+            const draft = normalizeCharacterCreationDraft(this._characterCreationDraft);
+            draft.advantages.splice(Number(button.dataset.creationRemoveAdvantage), 1);
+            await this._saveCharacterCreationDraft(draft);
+            await this.render();
+            return;
+        }
+        if (button.matches("[data-creation-clear-pathway]")) {
+            event.preventDefault();
+            const draft = normalizeCharacterCreationDraft(this._characterCreationDraft);
+            draft.pathway = null;
+            draft.sequence = null;
+            await this._saveCharacterCreationDraft(draft);
+            await this.render();
+            return;
+        }
+        if (button.matches("[data-creation-exit]")) {
+            event.preventDefault();
+            const draft = normalizeCharacterCreationDraft(this._characterCreationDraft);
+            draft.active = false;
+            await this._saveCharacterCreationDraft(draft);
+            this._activePage = "interlude";
+            await this.render();
+            return;
+        }
+        if (button.matches("[data-creation-create]")) {
+            event.preventDefault();
+            if (!this.isEditable || this._characterCreationSubmitting) return;
+            this._characterCreationSubmitting = true;
+            try {
+                const result = await finishCharacterCreation(this.actor, this._characterCreationDraft);
+                this._characterCreationDraft = null;
+                this._activePage = "attributes";
+                ui.notifications.info(`Character created at ${result.tier.label}${result.sequence === null ? "" : `, Sequence ${result.sequence}`}.`);
+                await this.render();
+            } catch (error) {
+                console.error("Beyond | Could not finish character creation", error);
+                ui.notifications.error(error.message || "Could not finish character creation.");
+            } finally {
+                this._characterCreationSubmitting = false;
+            }
+        }
+    }
+
     _onRender(context, options) {
         super._onRender(context, options);
         if (!this._pendingFastActorUpdate) this._sheetContextStale = false;
@@ -7029,6 +7220,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (interludeCatFooter) interludeCatFooter.hidden = activePage !== "interlude";
 
         preserveSheetViewState(this);
+
+        const characterCreation = this.element.querySelector("[data-character-creation]");
+        if (characterCreation) {
+            characterCreation.addEventListener("change", event => {
+                void this._onCharacterCreationChange(event);
+            });
+            characterCreation.addEventListener("click", event => {
+                void this._onCharacterCreationClick(event);
+            });
+            return;
+        }
 
         this.element.querySelectorAll("[data-sheet-action]").forEach(button => {
             button.addEventListener("click", event => void this._onSheetAction(event));
@@ -7170,6 +7372,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             button.addEventListener("click", async event => {
                 event.preventDefault();
                 const page = event.currentTarget.dataset.openPage;
+                if (page === "interlude" && await this._openInterludePage()) return;
                 if (this._sheetContextStale && page !== this._activePage) {
                     this._saveScrollPosition();
                     await this._pendingFastActorUpdate?.catch(() => {});
