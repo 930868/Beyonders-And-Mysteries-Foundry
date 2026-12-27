@@ -49,6 +49,18 @@ export const BEYONDER_POWER_ATTRIBUTE_OPTIONS = [
     {value:"wisdom", fieldKey:"mental_wisdom", category:"mental", label:"Wisdom"}
 ];
 
+export const ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS = Object.freeze([
+    {value:"category_physical", category:"physical", label:"All Physical Attributes"},
+    {value:"category_social", category:"social", label:"All Social Attributes"},
+    {value:"category_mental", category:"mental", label:"All Mental Attributes"}
+]);
+
+export function isValidAttributeModifierTarget(value) {
+    return value === "all" ||
+        ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.some(option => option.value === value) ||
+        BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === value || option.fieldKey === value);
+}
+
 const ABILITY_CHOICES = Object.fromEntries(
     [["none", "None"], ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.value, option.label])]
 );
@@ -143,23 +155,29 @@ export const BEYONDER_MODIFIER_TYPES = Object.freeze({
     damageImmunities:"Damage Immunities",
     ignoreConditions:"Ignore Condition",
     endOfRoundCard:"End of Round Card",
-    newResource:"New Resource"
+    newResource:"New Resource",
+    toggle:"Toggle"
 });
 
 export const NEW_RESOURCE_VALUES_FLAG = "powerNewResources";
+export const POWER_TOGGLE_STATES_FLAG = "powerToggleStates";
 export const NEW_RESOURCE_TIED_TARGET_TYPES = Object.freeze({
     ability:"Ability",
     attribute:"Attribute"
 });
 export const NEW_RESOURCE_TIED_MODIFIER_TYPES = Object.freeze(
-    Object.fromEntries(Object.entries(BEYONDER_MODIFIER_TYPES).filter(([type]) => type !== "newResource"))
+    Object.fromEntries(Object.entries(BEYONDER_MODIFIER_TYPES).filter(([type]) => type !== "newResource" && type !== "toggle"))
 );
 
 const TIED_ABILITY_CHOICES = Object.fromEntries(
     [["all", "All Abilities"], ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.value, option.label])]
 );
 const TIED_ATTRIBUTE_CHOICES = Object.fromEntries(
-    [["all", "All Attributes"], ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => [option.value, option.label])]
+    [
+        ["all", "All Attributes"],
+        ...ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.map(option => [option.value, option.label]),
+        ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => [option.value, option.label])
+    ]
 );
 
 const DAMAGE_TYPE_CHOICES = Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, option.label]));
@@ -235,6 +253,33 @@ export function createDefaultNewResourceTiedModifier() {
         ability:BEYONDER_POWER_ABILITY_OPTIONS[0].value,
         attribute:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value,
     };
+}
+
+export function createDefaultPowerToggle() {
+    return {
+        id:globalThis.foundry?.utils?.randomID?.() ?? `toggle-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name:"",
+        rollIndex:"",
+        tiedModifiers:[]
+    };
+}
+
+export function normalizePowerToggles(source = []) {
+    return Array.from(source ?? []).map((entry, index) => ({
+        id:String(entry?.id ?? "").trim() || `toggle-${index + 1}`,
+        name:String(entry?.name ?? "").slice(0, 80),
+        rollIndex:String(entry?.rollIndex ?? "").trim(),
+        tiedModifiers:Array.from(entry?.tiedModifiers ?? []).map(normalizeNewResourceTiedModifier)
+    }));
+}
+
+export function createPowerToggleSchema() {
+    return new fields.SchemaField({
+        id:new fields.StringField({required:true, blank:true, initial:""}),
+        name:new fields.StringField({required:true, blank:true, initial:""}),
+        rollIndex:new fields.StringField({required:true, blank:true, initial:""}),
+        tiedModifiers:new fields.ArrayField(createNewResourceTiedModifierSchema(), {initial:() => []})
+    });
 }
 
 function createNewResourceTiedModifierSchema() {
@@ -530,9 +575,17 @@ function createAttackRollModifierField() {
 }
 
 export function createAttackModifiersSchema() {
+    const createTrackField = () => new fields.SchemaField({
+        modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        activeByDefault:new fields.BooleanField({required:true, initial:false}),
+        description:new fields.StringField({required:true, blank:true, initial:""}),
+        variations:new fields.ArrayField(createAttackRollModifierField(), {initial:() => []})
+    });
     return new fields.SchemaField({
-        attack:createAttackRollModifierField(),
-        damage:createAttackRollModifierField()
+        attack:createTrackField(),
+        damage:createTrackField()
     });
 }
 
@@ -540,8 +593,12 @@ function createDefaultAttackRollModifier() {
     return {modifier:0, difficultyReduction:0, automaticSuccesses:0, activeByDefault:false, description:""};
 }
 
+function createDefaultAttackTrackModifier() {
+    return {...createDefaultAttackRollModifier(), variations:[]};
+}
+
 export function createDefaultAttackModifiers() {
-    return {attack:createDefaultAttackRollModifier(), damage:createDefaultAttackRollModifier()};
+    return {attack:createDefaultAttackTrackModifier(), damage:createDefaultAttackTrackModifier()};
 }
 
 export function createRollModifierSettingsSchema() {
@@ -635,7 +692,14 @@ export function normalizeAttackModifiers(source = null) {
             difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
             automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
             activeByDefault:setting.activeByDefault === true,
-            description:String(setting.description ?? "").slice(0, 200)
+            description:String(setting.description ?? "").slice(0, 200),
+            variations:Array.from(setting.variations ?? []).map(variation => ({
+                modifier:Math.max(-100, Math.min(100, Math.trunc(Number(variation?.modifier) || 0))),
+                difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(variation?.difficultyReduction) || 0))),
+                automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(variation?.automaticSuccesses) || 0))),
+                activeByDefault:variation?.activeByDefault === true,
+                description:String(variation?.description ?? "").slice(0, 200)
+            }))
         };
     };
     return {attack:normalizeTrack("attack"), damage:normalizeTrack("damage")};
@@ -783,6 +847,19 @@ function getInheritedNewResource(system, selectedUpgrade) {
     return getNewResourceForUpgrade(selectedUpgrade, system?.upgrades ?? [], system?.newResource);
 }
 
+export function getPowerTogglesForUpgrade(upgrade, allUpgrades = [], baseToggles = []) {
+    if (upgrade?.togglesConfigured === true) return normalizePowerToggles(upgrade.toggles);
+    const inheritedUpgrade = allUpgrades
+        .filter(entry => Number(entry.sequence) > Number(upgrade?.sequence) && entry.togglesConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalizePowerToggles(inheritedUpgrade?.toggles ?? baseToggles);
+}
+
+function getInheritedPowerToggles(system, selectedUpgrade) {
+    if (!selectedUpgrade) return normalizePowerToggles(system?.toggles);
+    return getPowerTogglesForUpgrade(selectedUpgrade, system?.upgrades ?? [], system?.toggles);
+}
+
 function createPremadeRollSchema() {
     return new fields.SchemaField({
         name:new fields.StringField({required:true, initial:"", blank:true}),
@@ -794,9 +871,12 @@ function createPremadeRollSchema() {
     });
 }
 
-export function createModifierSchema(options) {
+export function createModifierSchema(options, {includeCategories = false} = {}) {
     return Object.fromEntries([
         ["all", createModifierField()],
+        ...(includeCategories
+            ? [...new Set(options.map(option => option.category))].map(category => [`category_${category}`, createModifierField()])
+            : []),
         ...options.map(option => [option.fieldKey, createModifierField()])
     ]);
 }
@@ -811,6 +891,7 @@ export function createDefaultAbilityModifiers() {
 export function createDefaultAttributeModifiers() {
     return Object.fromEntries(
         [["all", {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""}],
+        ...ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.map(option => [option.value, {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""}]),
         ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => [option.fieldKey, {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""}])]
     );
 }
@@ -861,6 +942,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             ignoreConditions:getInheritedIgnoreConditions(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
             newResource:getInheritedNewResource(system, null),
+            toggles:getInheritedPowerToggles(system, null),
             enhancementDescription:"",
             isUpgrade:false
         };
@@ -893,6 +975,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             ignoreConditions:getInheritedIgnoreConditions(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
             newResource:getInheritedNewResource(system, null),
+            toggles:getInheritedPowerToggles(system, null),
             enhancementDescription:"",
             isUpgrade:false
         };
@@ -930,6 +1013,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             ignoreConditions:getInheritedIgnoreConditions(system, selected),
             endOfRoundCard:getInheritedEndOfRoundCard(system, selected),
             newResource:getInheritedNewResource(system, selected),
+            toggles:getInheritedPowerToggles(system, selected),
             enhancementDescription:String(selected.description ?? "").trim(),
             isUpgrade:true
         };
@@ -958,6 +1042,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
         ignoreConditions:getInheritedIgnoreConditions(system, null),
         endOfRoundCard:getInheritedEndOfRoundCard(system, null),
         newResource:getInheritedNewResource(system, null),
+        toggles:getInheritedPowerToggles(system, null),
         enhancementDescription:"",
         isUpgrade:false
     };
@@ -1010,29 +1095,35 @@ export function getBeyonderPowerAbilityModifiers(system, currentSequence, resolv
 export function getBeyonderPowerAttributeModifiers(system, currentSequence, resolvedVersion = null) {
     const version = resolvedVersion ?? getEffectiveBeyonderPowerVersion(system, currentSequence);
     const all = version.attributeModifiers?.all?.enabled === true ? version.attributeModifiers.all : null;
-    if (!version.attributeConfigured && !all) return [];
+    const categorySettings = new Map(ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.map(option => [
+        option.category,
+        version.attributeModifiers?.[option.value]?.enabled === true ? version.attributeModifiers[option.value] : null
+    ]));
+    if (!version.attributeConfigured && !all && !Array.from(categorySettings.values()).some(Boolean)) return [];
 
     return BEYONDER_POWER_ATTRIBUTE_OPTIONS
-        .filter(option => all || version.attributeModifiers?.[option.fieldKey]?.enabled === true)
+        .filter(option => all || categorySettings.get(option.category) || version.attributeModifiers?.[option.fieldKey]?.enabled === true)
         .map(option => {
+            const category = categorySettings.get(option.category);
             const specific = version.attributeModifiers?.[option.fieldKey]?.enabled === true
                 ? version.attributeModifiers[option.fieldKey]
                 : null;
+            const applicableSettings = [all, category, specific].filter(Boolean);
             return {
                 key:option.value,
                 fieldKey:option.fieldKey,
                 category:option.category,
                 label:option.label,
-                activeByDefault:all?.activeByDefault === true || specific?.activeByDefault === true,
-                modifier:Math.trunc(Number(all?.modifier ?? 0) || 0) + Math.trunc(Number(specific?.modifier) || 0),
+                activeByDefault:applicableSettings.some(setting => setting.activeByDefault === true),
+                modifier:applicableSettings.reduce((total, setting) => total + Math.trunc(Number(setting.modifier) || 0), 0),
                 difficultyReduction:Math.max(0, Math.min(9,
-                    Math.trunc(Number(all?.difficultyReduction) || 0) + Math.trunc(Number(specific?.difficultyReduction) || 0)
+                    applicableSettings.reduce((total, setting) => total + Math.trunc(Number(setting.difficultyReduction) || 0), 0)
                 )),
                 automaticSuccesses:Math.max(0, Math.min(100,
-                    Math.trunc(Number(all?.automaticSuccesses) || 0) + Math.trunc(Number(specific?.automaticSuccesses) || 0)
+                    applicableSettings.reduce((total, setting) => total + Math.trunc(Number(setting.automaticSuccesses) || 0), 0)
                 )),
-                doubleDice:all?.doubleDice === true || specific?.doubleDice === true,
-                description:[all?.description, specific?.description].filter(Boolean).join("; ")
+                doubleDice:applicableSettings.some(setting => setting.doubleDice === true),
+                description:applicableSettings.map(setting => setting.description).filter(Boolean).join("; ")
             };
         });
 }
@@ -1042,7 +1133,7 @@ function createPowerModifierFields({upgrade = false} = {}) {
     return {
         abilityModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ABILITY_OPTIONS)),
         abilityModifiersConfigured:new fields.BooleanField({required:true, initial:upgrade}),
-        attributeModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ATTRIBUTE_OPTIONS)),
+        attributeModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ATTRIBUTE_OPTIONS, {includeCategories:true})),
         attributeModifiersConfigured:new fields.BooleanField({required:true, initial:upgrade}),
         attackModifiers:createAttackModifiersSchema(),
         attackModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
@@ -1073,7 +1164,11 @@ function createPowerModifierFields({upgrade = false} = {}) {
         digestionTargetReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, initial:0}),
         digestionTargetReductionConfigured:new fields.BooleanField({required:true, initial:false}),
         newResource:createNewResourceSchema(),
-        newResourceConfigured:new fields.BooleanField({required:true, initial:false})
+        newResourceConfigured:new fields.BooleanField({required:true, initial:false}),
+        ...(!upgrade ? {
+            toggles:new fields.ArrayField(createPowerToggleSchema(), {initial:() => []}),
+            togglesConfigured:new fields.BooleanField({required:true, initial:false})
+        } : {})
     };
 }
 

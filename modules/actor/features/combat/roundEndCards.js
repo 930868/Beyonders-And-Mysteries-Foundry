@@ -6,7 +6,7 @@ import {
     getMythicalFormLockedSpirituality
 } from "../mysticism/mythicalCreatureForm.js";
 import {getSpiritualityRegenerationPerRound} from "../progression/spiritualityRecovery.js";
-import {getActiveNewResourceTiedModifiers} from "../rolls/resourceModifiers.js";
+import {getActiveTiedModifiers} from "../rolls/resourceModifiers.js";
 import {EFFECT_MAKER_ACTIVE_FLAG} from "../powers/effectMaker.js";
 import {escapeHTML as escape, safeCount as safeRound} from "../../../utils.js";
 
@@ -33,7 +33,7 @@ function getActorRoundReminders(actor) {
         if (content) reminders.push({itemName:source.name, content});
     }
 
-    for (const entry of getActiveNewResourceTiedModifiers(actor)) {
+    for (const entry of getActiveTiedModifiers(actor)) {
         const {item, resource, tied, index} = entry;
         if (tied.modifierType !== "endOfRoundCard") continue;
         const content = String(tied.endOfRoundCard ?? "").trim();

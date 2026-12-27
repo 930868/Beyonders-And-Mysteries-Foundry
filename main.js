@@ -20,6 +20,7 @@ import {initializeLastingEffectCombatHook} from "./modules/actor/features/integr
 import {initializeRoundEndCardHook} from "./modules/actor/features/combat/roundEndCards.js";
 import {initializeIntegrityConsequences} from "./modules/actor/features/integrity/integrityConsequences.js";
 import {initializeExtendedRollChatActions} from "./modules/rolls/extendedRolls.js";
+import {initializeDivinationChatActions} from "./modules/actor/features/mysticism/divination.js";
 import {applyCombatTokenSize, COMBAT_SIZE_OPTIONS, getCombatPosition} from "./modules/actor/features/combat/combatPosition.js";
 
 console.log("Beyond | main.js loaded");
@@ -104,6 +105,7 @@ Hooks.once("init", () => {
         initializeRoundEndCardHook();
         initializeIntegrityConsequences();
         initializeExtendedRollChatActions();
+        initializeDivinationChatActions();
         if (!game.user.isGM) return;
 
         const actorItems = Array.from(game.actors ?? [])

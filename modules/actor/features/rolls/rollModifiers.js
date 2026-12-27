@@ -6,7 +6,7 @@ import {
     normalizeRollModifierSettings,
     normalizeOnTheBrinkModifier
 } from "../../../models/beyonderPower.js";
-import {getActiveNewResourceTiedModifiers} from "./resourceModifiers.js";
+import {getActiveTiedModifiers} from "./resourceModifiers.js";
 import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../../../models/advantage.js";
 
 /** Collect the optional Power, Advantage and Disadvantage modifiers for a roll. */
@@ -14,7 +14,7 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
     const sequence = actor?.system?.pathway?.sequence?.number;
     const powers = Array.from(actor?.items ?? [])
         .filter(item => item.type === "BeyonderPower")
-        .map(item => {
+        .flatMap(item => {
             const version = getEffectiveBeyonderPowerVersion(item.system, sequence);
             const ability = getBeyonderPowerAbilityModifiers(item.system, sequence, version)
                 .find(modifier => modifier.key === abilityKey);
@@ -24,7 +24,7 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
             const targetedRoll = rollCategory
                 ? normalizeRollModifierSettings(version[`${rollCategory}RollModifier`])
                 : null;
-            return {
+            const primary = {
                 id:item.id,
                 name:item.name,
                 sourceCategory:"power",
@@ -46,6 +46,30 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 damagePenaltyReductionDescription:version.damagePenaltyReduction?.description ?? "",
                 integrityRecovery:version.integrityRecovery
             };
+            const variations = (attackSetting?.variations ?? []).map((setting, index) => ({
+                id:`${item.id}:attack-${rollType}-variation-${index}`,
+                name:`${item.name} · ${rollType === "attack" ? "Attack" : "Damage"} variation ${index + 1}`,
+                sourceCategory:"power",
+                abilityModifier:0,
+                abilityDifficultyReduction:0,
+                abilityAutomaticSuccesses:0,
+                abilityActiveByDefault:false,
+                abilityDescription:"",
+                attributeModifiers:[],
+                attackModifier:setting.modifier,
+                attackDifficultyReduction:setting.difficultyReduction,
+                attackAutomaticSuccesses:setting.automaticSuccesses,
+                attackActiveByDefault:setting.activeByDefault === true,
+                attackDescription:setting.description,
+                unspecifiedRoll:null,
+                targetedRoll:null,
+                damagePenaltyReduction:0,
+                damagePenaltyReductionActiveByDefault:false,
+                damagePenaltyReductionDescription:"",
+                integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                allowStandaloneIntegrityRecovery:false
+            }));
+            return [primary, ...variations];
         })
         .filter(item => item.abilityModifier || item.abilityDifficultyReduction || item.abilityAutomaticSuccesses ||
             item.attributeModifiers.some(modifier => modifier.modifier || modifier.difficultyReduction || modifier.automaticSuccesses || modifier.doubleDice) ||
@@ -66,12 +90,15 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
         : rollContext === "weaponDamage" ? "damage" : null;
     const modifiers = [];
 
-    for (const entry of getActiveNewResourceTiedModifiers(actor)) {
+    for (const entry of getActiveTiedModifiers(actor)) {
         const {item, resource, tied, index} = entry;
-        const id = String(entry.resourceId ?? item.id) + ":new-resource-tied:" + index;
+        const id = String(entry.resourceId ?? item.id) + (entry.isToggle ? ":toggle-tied:" : ":new-resource-tied:") + index;
         const name = String(entry.sourceName ?? item.name) + " · " + resource.name + " · Tied " + (index + 1);
-        const appliesWhen = tied.description || (resource.name + " is above " + tied.threshold + ".");
+        const appliesWhen = tied.description || (entry.isToggle ? `Active while ${resource.name} is on.` : resource.name + " is above " + tied.threshold + ".");
         const normalizedAttributeKey = String(attributeKey ?? "").split(".").at(-1);
+        const selectedAttribute = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option =>
+            option.value === normalizedAttributeKey || option.fieldKey === normalizedAttributeKey
+        );
         const modifier = {
             id,
             name,
@@ -109,8 +136,12 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.abilityAutomaticSuccesses = tied.automaticSuccesses;
             modifier.abilityActiveByDefault = true;
             modifier.abilityDescription = appliesWhen;
-        } else if (tied.modifierType === "attributes" && attributeKey && (tied.attributeKey === "all" || attributeKey === tied.attributeKey)) {
-            const appliedAttributeKey = tied.attributeKey === "all" ? attributeKey : tied.attributeKey;
+        } else if (tied.modifierType === "attributes" && selectedAttribute && (
+            tied.attributeKey === "all" ||
+            tied.attributeKey === selectedAttribute.value ||
+            tied.attributeKey === `category_${selectedAttribute.category}`
+        )) {
+            const appliedAttributeKey = selectedAttribute.value;
             const attribute = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === appliedAttributeKey);
             modifier.attributeModifiers.push({
                 key:appliedAttributeKey,
@@ -212,10 +243,10 @@ export function getSanityPenaltyModifierSources(actor) {
         });
     }
 
-    for (const entry of getActiveNewResourceTiedModifiers(actor)) {
+    for (const entry of getActiveTiedModifiers(actor)) {
         const {item, resource, tied, index} = entry;
         if (tied.modifierType !== "reduceSanityPenalty") continue;
-        const id = String(entry.resourceId ?? item.id) + ":new-resource-tied:" + index;
+        const id = String(entry.resourceId ?? item.id) + (entry.isToggle ? ":toggle-tied:" : ":new-resource-tied:") + index;
         sources.push({
             id,
             item,
@@ -264,7 +295,7 @@ export function getDigestionTarget(actor) {
         if (!source.system?.modifierTypes?.includes("reduceDigestionTarget") && source.system?.digestionTargetReductionConfigured !== true) continue;
         reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(source.system?.digestionTargetReduction) || 0)));
     }
-    for (const {tied} of getActiveNewResourceTiedModifiers(actor)) {
+    for (const {tied} of getActiveTiedModifiers(actor)) {
         if (tied.modifierType === "reduceDigestionTarget") {
             reduction += Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, Math.trunc(Number(tied.digestionTargetReduction) || 0)));
         }

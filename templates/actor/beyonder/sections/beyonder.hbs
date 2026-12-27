@@ -144,6 +144,23 @@
                 </div>
             </details>
 
+            {{#if powerToggles.length}}
+            <section class="power-toggle-list" data-view-state-key="power-toggles">
+                <h2>Toggle Effects</h2>
+                <div class="power-toggle-grid">
+                    {{#each powerToggles as |toggle|}}
+                    <label class="power-toggle-entry {{#if toggle.isActive}}active{{/if}}">
+                        <input type="checkbox" data-power-toggle-state="{{toggle.key}}" {{#if toggle.isActive}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                        <span class="power-toggle-copy">
+                            <strong>{{toggle.name}}</strong>
+                            <small>{{toggle.sourceName}}{{#if toggle.hasRollTrigger}} · Turns on after a successful {{toggle.rollTriggerName}} roll{{else}} · Manual toggle{{/if}}</small>
+                        </span>
+                    </label>
+                    {{/each}}
+                </div>
+            </section>
+            {{/if}}
+
             <section class="beyonder-power-list">
                 <h2>Beyonder Powers</h2>
 

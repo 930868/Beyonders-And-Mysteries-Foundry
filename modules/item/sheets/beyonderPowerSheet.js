@@ -1,6 +1,8 @@
 import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+    ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS,
+    isValidAttributeModifierTarget,
     BEYONDER_POWER_BASE_POOL_TYPES,
     BEYONDER_MODIFIER_TYPES,
     NEW_RESOURCE_TIED_MODIFIER_TYPES,
@@ -25,11 +27,14 @@ import {
     createDefaultAttributeModifiers,
     createDefaultDamageImmunities,
     createDefaultNewResourceTiedModifier,
+    createDefaultPowerToggle,
+    normalizePowerToggles,
     normalizeDamageImmunities,
     normalizeIgnoreConditions,
     createDefaultNewResource,
     normalizeNewResource,
-    getNewResourceForUpgrade
+    getNewResourceForUpgrade,
+    getPowerTogglesForUpgrade
 } from "../../models/beyonderPower.js";
 import {captureSheetViewState, preserveSheetViewState} from "../../sheets/sheetViewState.js";
 import {
@@ -44,6 +49,7 @@ import {
     setIgnoreConditionLevel,
     buildIgnoreConditionOptions as buildIgnoreConditionContext,
     makeNewResourceContext,
+    makePowerToggleContext,
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
 
@@ -108,6 +114,19 @@ function migrateBaseAttributeSettings(system) {
         description:String(all.description ?? "")
     };
 
+    for (const option of ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS) {
+        const existing = system.attributeModifiers?.[option.value];
+        settings[option.value] = {
+            enabled:existing?.enabled === true,
+            activeByDefault:existing?.activeByDefault === true,
+            modifier:Number(existing?.modifier) || 0,
+            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(existing?.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(existing?.automaticSuccesses) || 0))),
+            doubleDice:existing?.doubleDice === true,
+            description:String(existing?.description ?? "")
+        };
+    }
+
     for (const option of BEYONDER_POWER_ATTRIBUTE_OPTIONS) {
         const existing = system.attributeModifiers?.[option.fieldKey];
         settings[option.fieldKey] = {
@@ -151,6 +170,7 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
         if (normalizeIgnoreConditions(source?.ignoreConditions).length) types.add("ignoreConditions");
         const brinkModifier = normalizeOnTheBrinkModifier(source?.onTheBrinkModifier);
         if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
+        if (normalizePowerToggles(effectiveVersion.toggles).length) types.add("toggle");
         return types;
     }
 
@@ -162,7 +182,8 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
     if (Object.values(attributeSettings ?? {}).some(setting => setting?.enabled === true)) types.add("attributes");
     const attackModifiers = normalizeAttackModifiers(source?.attackModifiers ?? system?.attackModifiers);
     if (source?.attackModifiersConfigured === true || Object.values(attackModifiers).some(setting =>
-        setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description
+        setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description ||
+        setting.variations.some(variation => variation.modifier || variation.difficultyReduction || variation.automaticSuccesses || variation.description)
     )) types.add("attackModifiers");
     const unspecifiedRoll = normalizeUnspecifiedRollModifier(source?.unspecifiedRoll);
     if (source?.unspecifiedRollConfigured === true || unspecifiedRoll.modifier || unspecifiedRoll.difficultyReduction || unspecifiedRoll.automaticSuccesses || unspecifiedRoll.description ||
@@ -181,6 +202,7 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
     if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
     if (String(source?.endOfRoundCard ?? "").trim()) types.add("endOfRoundCard");
     if (String(source?.newResource?.name ?? "").trim()) types.add("newResource");
+    if (normalizePowerToggles(upgrade ? effectiveVersion.toggles : source?.toggles).length) types.add("toggle");
     return types;
 }
 
@@ -256,7 +278,10 @@ function makeModifierSnapshot(system, upgrade = null) {
             : source?.endOfRoundCard ?? ""),
         newResource:normalizeNewResource(upgrade
             ? getNewResourceForUpgrade(upgrade, system.upgrades ?? [], system.newResource)
-            : source?.newResource)
+            : source?.newResource),
+        toggles:normalizePowerToggles(upgrade
+            ? getPowerTogglesForUpgrade(upgrade, system.upgrades ?? [], system.toggles)
+            : source?.toggles)
     };
 }
 
@@ -421,6 +446,29 @@ function getPremadeRollsForUpgrade(system, upgrade, allUpgrades = system?.upgrad
     return cloneData(inheritedUpgrade?.preMadeRolls ?? system?.preMadeRolls ?? []);
 }
 
+function getPowerTogglePremadeRollOptions(system) {
+    const versions = [
+        {sequence:Number(system?.sequence), rolls:Array.from(system?.preMadeRolls ?? [])},
+        ...Array.from(system?.upgrades ?? [])
+            .sort((left, right) => Number(right.sequence) - Number(left.sequence))
+            .map(upgrade => ({
+                sequence:Number(upgrade.sequence),
+                rolls:getPremadeRollsForUpgrade(system, upgrade, system?.upgrades ?? [])
+            }))
+    ];
+    const byIndex = [];
+    for (const version of versions) {
+        version.rolls.forEach((roll, index) => {
+            if (byIndex[index]) return;
+            byIndex[index] = {
+                ...roll,
+                versionSequence:version.sequence
+            };
+        });
+    }
+    return byIndex.filter(Boolean);
+}
+
 function getIntegrityRecoveryForUpgrade(upgrade, allUpgrades = [], baseIntegrityRecovery = null) {
     if (upgrade?.integrityRecoveryConfigured === true) {
         return normalizeIntegrityRecovery(upgrade.integrityRecovery);
@@ -490,6 +538,7 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
         modifierTypes.push("endOfRoundCard");
     }
     const modifierSections = makeModifierSectionContext(modifierTypes);
+    modifierSections.toggle = false;
     const ignoreConditionContext = buildIgnoreConditionContext(ignoreConditions);
     const abilitySettings = upgrade.abilityModifiers ?? {};
     const attributeSettings = upgrade.attributeModifiers ?? {};
@@ -500,10 +549,10 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
         description:String(upgrade.description ?? ""),
         modifierSections,
         availableModifierTypes:Object.entries(BEYONDER_MODIFIER_TYPES)
-            .filter(([type]) => !modifierSections[type])
+            .filter(([type]) => type !== "toggle" && !modifierSections[type])
             .map(([value, label]) => ({value, label})),
         availableAbilities:makeAvailableModifierOptions(BEYONDER_POWER_ABILITY_OPTIONS, abilitySettings, "All Abilities"),
-        availableAttributes:makeAvailableModifierOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, attributeSettings, "All Attributes"),
+        availableAttributes:makeAvailableModifierOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, attributeSettings, "All Attributes", ATTRIBUTE_GROUPS),
         attackModifiers:normalizeAttackModifiers(attackModifiers),
         stabilityRollModifier:normalizeRollModifierSettings(stabilityRollModifier),
         determinationRollModifier:normalizeRollModifierSettings(determinationRollModifier),
@@ -518,6 +567,7 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
         ignoreConditions:ignoreConditionContext.selected,
         availableIgnoreConditions:ignoreConditionContext.available,
         newResource:makeNewResourceContext(newResource),
+        toggles:makePowerToggleContext(effectiveVersion.toggles, effectiveVersion.preMadeRolls),
         endOfRoundCard:String(endOfRoundCard ?? ""),
         spiritualityCostModifier:Math.trunc(Number(upgrade.spiritualityCostModifier) || 0),
         preMadeRolls:makePremadeRollContext(
@@ -602,6 +652,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         context.baseDigestionTargetReduction = Math.max(0, Math.trunc(Number(system.digestionTargetReduction) || 0));
         context.baseOnTheBrinkModifier = normalizeOnTheBrinkModifier(system.onTheBrinkModifier);
         context.baseNewResource = makeNewResourceContext(system.newResource);
+        context.baseToggles = makePowerToggleContext(system.toggles, getPowerTogglePremadeRollOptions(system));
         context.baseModifierSections = makeModifierSectionContext(getPowerModifierTypes(system));
         context.baseAvailableModifierTypes = Object.entries(BEYONDER_MODIFIER_TYPES)
             .filter(([type]) => !context.baseModifierSections[type])
@@ -609,7 +660,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const baseAbilitySettings = migrateBaseSettings(system);
         const baseAttributeSettings = migrateBaseAttributeSettings(system);
         context.baseAvailableAbilities = makeAvailableModifierOptions(BEYONDER_POWER_ABILITY_OPTIONS, baseAbilitySettings, "All Abilities");
-        context.baseAvailableAttributes = makeAvailableModifierOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, baseAttributeSettings, "All Attributes");
+        context.baseAvailableAttributes = makeAvailableModifierOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, baseAttributeSettings, "All Attributes", ATTRIBUTE_GROUPS);
         context.sequenceOptions = Array.from({length:10}, (_, index) => ({
             value:9 - index,
             selected:Number(system.sequence) === 9 - index
@@ -695,6 +746,13 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         this.element.querySelectorAll("[data-power-field]").forEach(field => {
             field.addEventListener("change", event => this._onFieldChange(event));
         });
+        this.element.querySelectorAll("[data-power-attack-variation-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onAttackVariationAction(event);
+            });
+        });
         this.element.querySelectorAll("[data-power-add-modifier-target]").forEach(field => {
             field.addEventListener("change", event => void this._onModifierTargetChange(event));
         });
@@ -724,6 +782,16 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 event.stopPropagation();
                 void this._onNewResourceTiedAction(event);
             });
+        });
+        this.element.querySelectorAll("[data-power-toggle-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onToggleAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-power-toggle-field], [data-power-toggle-tied-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onToggleFieldChange(event));
         });
         this.element.querySelectorAll("[data-power-damage-immunity-action]").forEach(button => {
             button.addEventListener("click", event => {
@@ -811,6 +879,149 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         await this._updateNewResource(version, {tiedModifiers});
     }
 
+    _getTogglesForVersion(version = "base") {
+        if (version === "base") return normalizePowerToggles(this.item.system.toggles);
+        const upgrade = this.item.system.upgrades?.[Number(version)];
+        return getPowerTogglesForUpgrade(upgrade, this.item.system.upgrades ?? [], this.item.system.toggles);
+    }
+
+    async _saveTogglesForVersion(version, toggles) {
+        const originalSystem = this.item.system;
+        const normalized = normalizePowerToggles(toggles);
+        const currentTypes = version === "base"
+            ? [...getPowerModifierTypes(originalSystem)]
+            : [...getPowerModifierTypes(originalSystem, originalSystem.upgrades?.[Number(version)])];
+        const modifierTypes = [...new Set([...currentTypes, "toggle"] )];
+        const upgrades = cloneData(originalSystem.upgrades);
+
+        if (version === "base") {
+            const systemAfter = cloneData(originalSystem);
+            systemAfter.toggles = normalized;
+            systemAfter.togglesConfigured = true;
+            systemAfter.modifierTypes = modifierTypes;
+            systemAfter.modifierTypesConfigured = true;
+            systemAfter.upgrades = upgrades;
+            await this.item.update({
+                "system.toggles":normalized,
+                "system.togglesConfigured":true,
+                "system.modifierTypes":modifierTypes,
+                "system.modifierTypesConfigured":true,
+                "system.upgrades":propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(originalSystem.sequence))
+            });
+            return;
+        }
+
+        const index = Number(version);
+        const upgrade = upgrades[index];
+        if (!upgrade) return;
+        upgrade.toggles = normalized;
+        upgrade.togglesConfigured = true;
+        upgrade.modifierTypes = modifierTypes;
+        upgrade.modifierTypesConfigured = true;
+        const systemAfter = cloneData(originalSystem);
+        systemAfter.upgrades = upgrades;
+        await this.item.update({
+            "system.upgrades":propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(upgrade.sequence))
+        });
+    }
+
+    async _onToggleAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const action = button.dataset.powerToggleAction;
+        const version = button.dataset.powerVersion ?? "base";
+        const toggles = this._getTogglesForVersion(version);
+        const toggleIndex = Number(button.dataset.powerToggleIndex);
+
+        if (action === "add-toggle") toggles.push(createDefaultPowerToggle());
+        else if (action === "remove-toggle") {
+            if (!Number.isInteger(toggleIndex) || !toggles[toggleIndex]) return;
+            toggles.splice(toggleIndex, 1);
+        } else {
+            const toggle = Number.isInteger(toggleIndex) ? toggles[toggleIndex] : null;
+            const tiedIndex = Number(button.dataset.powerToggleTiedIndex);
+            if (!toggle) return;
+            if (action === "add-modifier") toggle.tiedModifiers.push(createDefaultNewResourceTiedModifier());
+            else if (action === "remove-modifier") {
+                if (!Number.isInteger(tiedIndex) || !toggle.tiedModifiers[tiedIndex]) return;
+                toggle.tiedModifiers.splice(tiedIndex, 1);
+            } else if (action === "add-immunity-rule" || action === "remove-immunity-rule") {
+                const modifier = toggle.tiedModifiers[tiedIndex];
+                if (!modifier) return;
+                const damageType = button.dataset.powerToggleDamageType;
+                modifier.damageImmunities = changeDamageImmunityRules(modifier.damageImmunities, {
+                    damageType,
+                    action:action === "add-immunity-rule" ? "add" : "remove",
+                    ruleIndex:Number(button.dataset.powerToggleRuleIndex)
+                });
+                if (!modifier.damageImmunities) return;
+            } else if (action === "add-ignore-condition" || action === "remove-ignore-condition") {
+                const modifier = toggle.tiedModifiers[tiedIndex];
+                if (!modifier) return;
+                modifier.ignoreConditions = changeIgnoreConditionEntries(modifier.ignoreConditions, {
+                    action:action === "add-ignore-condition" ? "add" : "remove",
+                    condition:button.dataset.powerToggleCondition,
+                    index:Number(button.dataset.powerToggleConditionIndex)
+                });
+                if (!modifier.ignoreConditions) return;
+            } else return;
+        }
+        this._saveScrollPosition();
+        try {
+            await this._saveTogglesForVersion(version, toggles);
+        } catch (error) {
+            console.error("Beyond | Could not update Power Toggle", error);
+            ui.notifications.error("Could not save this Toggle.");
+        }
+    }
+
+    async _onToggleFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const version = field.dataset.powerVersion ?? "base";
+        const toggles = this._getTogglesForVersion(version);
+        const toggleIndex = Number(field.dataset.powerToggleIndex);
+        const toggle = Number.isInteger(toggleIndex) ? toggles[toggleIndex] : null;
+        if (!toggle) return;
+
+        if (field.dataset.powerToggleField) {
+            const property = field.dataset.powerToggleField;
+            if (!Object.hasOwn({name:1, rollIndex:1}, property)) return;
+            toggle[property] = property === "name"
+                ? String(field.value ?? "").slice(0, 80)
+                : String(field.value ?? "");
+        } else {
+            const tiedIndex = Number(field.dataset.powerToggleTiedIndex);
+            const tied = toggle.tiedModifiers[tiedIndex];
+            const path = String(field.dataset.powerToggleTiedField ?? "");
+            if (!tied || !path || path.split(".").some(part => !/^(?:[a-zA-Z][a-zA-Z0-9]*|\d+)$/.test(part))) return;
+            const previous = foundry.utils.getProperty(tied, path);
+            let value;
+            if (field.type === "checkbox") value = field.checked;
+            else if (field.type === "number") {
+                const raw = String(field.value ?? "").trim();
+                value = raw === "" && field.dataset.nullable === "true" ? null : Number(raw);
+                const minimum = field.min === "" ? Number.NEGATIVE_INFINITY : Number(field.min);
+                const maximum = field.max === "" ? Number.POSITIVE_INFINITY : Number(field.max);
+                if (value !== null && (!Number.isInteger(value) || value < minimum || value > maximum)) {
+                    field.value = previous === null || previous === undefined ? "" : String(previous);
+                    return;
+                }
+            } else value = String(field.value ?? "");
+            if (path === "modifierType" && !Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, value)) return;
+            if (path === "attributeKey" && !isValidAttributeModifierTarget(value)) return;
+            foundry.utils.setProperty(tied, path, value);
+        }
+
+        this._saveScrollPosition();
+        try {
+            await this._saveTogglesForVersion(version, toggles);
+        } catch (error) {
+            console.error("Beyond | Could not save Power Toggle fields", error);
+            ui.notifications.error("Could not save this Toggle setting.");
+        }
+    }
+
     async _onModifierSectionAction(event) {
         if (!this.isEditable) return;
         const button = event.currentTarget;
@@ -829,6 +1040,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const upgradeIndex = version === "base" ? -1 : Number(version);
         const upgrade = upgradeIndex >= 0 ? upgrades[upgradeIndex] : null;
         if (upgradeIndex >= 0 && !upgrade) return;
+        if (type === "toggle" && upgrade) return;
         const effectiveVersion = upgrade
             ? getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence))
             : null;
@@ -954,6 +1166,12 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 : normalizeNewResource(originalSystem.newResource);
             setVersionValue("newResource", action === "add" ? inheritedResource : createDefaultNewResource());
             setVersionValue("newResourceConfigured", true);
+        } else if (type === "toggle") {
+            const inheritedToggles = upgrade
+                ? getPowerTogglesForUpgrade(upgrade, upgrades, originalSystem.toggles)
+                : normalizePowerToggles(originalSystem.toggles);
+            setVersionValue("toggles", action === "add" ? inheritedToggles : []);
+            setVersionValue("togglesConfigured", true);
         }
 
         try {
@@ -1283,7 +1501,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 if (key === "endOfRoundCard") value = value.slice(0, 2000);
                 if (key === "modifierType" && !Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, value)) return;
                 if (key === "abilityKey" && value !== "all" && !BEYONDER_POWER_ABILITY_OPTIONS.some(option => option.value === value)) return;
-                if (key === "attributeKey" && value !== "all" && !BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === value)) return;
+                if (key === "attributeKey" && !isValidAttributeModifierTarget(value)) return;
 
                 const changes = isTiedProperty
                     ? {tiedModifiers:current.tiedModifiers.map((modifier, index) => {
@@ -1342,7 +1560,11 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             }[property];
             if (attackModifierProperty) {
                 const track = field.dataset.powerAttackTrack;
+                const variationIndex = field.dataset.powerAttackVariationIndex === undefined
+                    ? null
+                    : Number(field.dataset.powerAttackVariationIndex);
                 if (!Object.hasOwn({attack:1, damage:1}, track)) return;
+                if (variationIndex !== null && (!Number.isInteger(variationIndex) || variationIndex < 0)) return;
                 let value;
                 if (attackModifierProperty === "activeByDefault") value = field.checked;
                 else if (attackModifierProperty === "description") value = String(field.value ?? "").slice(0, 200);
@@ -1357,11 +1579,12 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                         const settings = version === "base"
                             ? normalizeAttackModifiers(this.item.system.attackModifiers)
                             : resolvedVersion.attackModifiers;
-                        field.value = String(settings[track][attackModifierProperty] ?? 0);
+                        const current = variationIndex === null ? settings[track] : settings[track].variations[variationIndex];
+                        field.value = String(current?.[attackModifierProperty] ?? 0);
                         return;
                     }
                 }
-                await this._updateAttackModifier(version, track, attackModifierProperty, value);
+                await this._updateAttackModifier(version, track, attackModifierProperty, value, variationIndex);
                 return;
             }
 
@@ -1655,7 +1878,9 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
     async _updatePowerSetting({version, settingKey, property, value}) {
         const isAttribute = property.startsWith("attribute");
         const options = isAttribute ? BEYONDER_POWER_ATTRIBUTE_OPTIONS : BEYONDER_POWER_ABILITY_OPTIONS;
-        if (!settingKey || (settingKey !== "all" && !options.some(option => option.fieldKey === settingKey))) return;
+        if (!settingKey || (isAttribute
+            ? !isValidAttributeModifierTarget(settingKey)
+            : settingKey !== "all" && !options.some(option => option.fieldKey === settingKey))) return;
 
         if (property.endsWith("Modifier") && (!Number.isInteger(value) || value < -100 || value > 100)) {
             ui.notifications.warn("Power modifiers must be whole numbers between -100 and 100.");
@@ -1782,13 +2007,15 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         });
     }
 
-    async _updateAttackModifier(version, track, property, value) {
+    async _updateAttackModifier(version, track, property, value, variationIndex = null) {
         if (!Object.hasOwn({attack:1, damage:1}, track) ||
             !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
         if (version === "base") {
             const originalSystem = this.item.system;
             const settings = normalizeAttackModifiers(originalSystem.attackModifiers);
-            settings[track][property] = value;
+            const target = variationIndex === null ? settings[track] : settings[track].variations[variationIndex];
+            if (!target) return;
+            target[property] = value;
             const systemAfter = cloneData(originalSystem);
             systemAfter.attackModifiers = settings;
             systemAfter.attackModifiersConfigured = true;
@@ -1811,7 +2038,9 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const upgrade = upgrades[index];
         if (!upgrade) return;
         const settings = getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence)).attackModifiers;
-        settings[track][property] = value;
+        const target = variationIndex === null ? settings[track] : settings[track].variations[variationIndex];
+        if (!target) return;
+        target[property] = value;
         upgrade.attackModifiers = settings;
         upgrade.attackModifiersConfigured = true;
         const systemAfter = cloneData(originalSystem);
@@ -1822,6 +2051,51 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 systemAfter,
                 Number(upgrade.sequence)
             )
+        });
+    }
+
+    async _onAttackVariationAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const action = button.dataset.powerAttackVariationAction;
+        const track = button.dataset.powerAttackTrack;
+        const version = button.dataset.powerVersion ?? "base";
+        const index = Number(button.dataset.powerAttackVariationIndex);
+        if (!Object.hasOwn({attack:1, damage:1}, track)) return;
+        const originalSystem = this.item.system;
+        const upgradeIndex = version === "base" ? -1 : Number(version);
+        const sourceUpgrade = upgradeIndex >= 0 ? originalSystem.upgrades?.[upgradeIndex] : null;
+        if (upgradeIndex >= 0 && !sourceUpgrade) return;
+        const settings = upgradeIndex < 0
+            ? normalizeAttackModifiers(originalSystem.attackModifiers)
+            : getEffectiveBeyonderPowerVersion(originalSystem, Number(sourceUpgrade.sequence)).attackModifiers;
+        if (action === "add") settings[track].variations.push(createDefaultRollModifierSettings());
+        else if (action === "remove" && Number.isInteger(index) && settings[track].variations[index]) settings[track].variations.splice(index, 1);
+        else return;
+
+        this._saveScrollPosition();
+        if (upgradeIndex < 0) {
+            const systemAfter = cloneData(originalSystem);
+            systemAfter.attackModifiers = settings;
+            systemAfter.attackModifiersConfigured = true;
+            const propagated = propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(originalSystem.sequence));
+            await this.item.update({
+                "system.attackModifiers":settings,
+                "system.attackModifiersConfigured":true,
+                "system.upgrades":propagated
+            });
+            return;
+        }
+
+        const upgrades = cloneData(originalSystem.upgrades);
+        const upgrade = upgrades[upgradeIndex];
+        if (!upgrade) return;
+        upgrade.attackModifiers = settings;
+        upgrade.attackModifiersConfigured = true;
+        const systemAfter = cloneData(originalSystem);
+        systemAfter.upgrades = upgrades;
+        await this.item.update({
+            "system.upgrades":propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(upgrade.sequence))
         });
     }
 

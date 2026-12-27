@@ -5,6 +5,7 @@ import {
 import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+    isValidAttributeModifierTarget,
     BEYONDER_MODIFIER_TYPES,
     NEW_RESOURCE_TIED_MODIFIER_TYPES,
     DAMAGE_TYPE_OPTIONS,
@@ -21,6 +22,8 @@ import {
     createDefaultOnTheBrinkModifier,
     createDefaultNewResource,
     createDefaultNewResourceTiedModifier,
+    createDefaultPowerToggle,
+    normalizePowerToggles,
     normalizeAttackModifiers,
     normalizeUnspecifiedRollModifier,
     normalizeRollModifierSettings,
@@ -45,6 +48,7 @@ import {
     changeIgnoreConditionEntries,
     setIgnoreConditionLevel,
     makeNewResourceContext,
+    makePowerToggleContext,
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
 
@@ -72,6 +76,7 @@ export function getModifierTypes(system) {
         const brinkModifier = normalizeOnTheBrinkModifier(system?.onTheBrinkModifier);
         if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
         if (String(system?.newResource?.name ?? "").trim()) types.add("newResource");
+        if (normalizePowerToggles(system?.toggles).length) types.add("toggle");
         return types;
     }
     if (Object.values(system?.abilityModifiers ?? {}).some(setting => setting?.enabled === true)) types.add("abilities");
@@ -81,7 +86,8 @@ export function getModifierTypes(system) {
         unspecifiedRoll.additionalRules.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses || rule.description)) types.add("unspecifiedRoll");
     const attackModifiers = normalizeAttackModifiers(system?.attackModifiers);
     if (system?.attackModifiersConfigured === true || Object.values(attackModifiers).some(setting =>
-        setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description
+        setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description ||
+        setting.variations.some(variation => variation.modifier || variation.difficultyReduction || variation.automaticSuccesses || variation.description)
     )) types.add("attackModifiers");
     if (system?.integrityRecovery?.enabled === true) types.add("integrityRecovery");
     const damagePenaltyReduction = normalizeDamagePenaltyReduction(system?.damagePenaltyReduction);
@@ -93,6 +99,7 @@ export function getModifierTypes(system) {
     const brinkModifier = normalizeOnTheBrinkModifier(system?.onTheBrinkModifier);
     if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
     if (String(system?.newResource?.name ?? "").trim()) types.add("newResource");
+    if (normalizePowerToggles(system?.toggles).length) types.add("toggle");
     return types;
 }
 
@@ -144,6 +151,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         context.sanityPenaltyReduction = normalizeSanityPenaltyReduction(system.sanityPenaltyReduction);
         context.onTheBrinkModifier = normalizeOnTheBrinkModifier(system.onTheBrinkModifier);
         context.newResource = makeNewResourceContext(system.newResource);
+        context.toggles = makePowerToggleContext(system.toggles, []);
         context.editable = this.isEditable;
         context.polarityOptions = Object.entries(ADVANTAGE_POLARITIES).map(([value, label]) => ({
             value,
@@ -167,7 +175,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             .filter(([type]) => !context.modifierSections[type])
             .map(([value, label]) => ({value, label}));
         context.availableAbilities = makeAvailableOptions(BEYONDER_POWER_ABILITY_OPTIONS, system.abilityModifiers, "All Abilities");
-        context.availableAttributes = makeAvailableOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, system.attributeModifiers, "All Attributes");
+        context.availableAttributes = makeAvailableOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, system.attributeModifiers, "All Attributes", ATTRIBUTE_GROUPS);
         context.damageImmunities = buildDamageImmunityOptions(system.damageImmunities);
         const ignoreConditionContext = buildIgnoreConditionOptions(system.ignoreConditions);
         context.ignoreConditions = ignoreConditionContext.selected;
@@ -188,6 +196,13 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         });
         this.element.querySelectorAll("[data-advantage-attack-modifier]").forEach(field => {
             field.addEventListener("change", event => void this._onAttackModifierChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-attack-variation-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onAttackVariationAction(event);
+            });
         });
         this.element.querySelectorAll("[data-advantage-unspecified-roll]").forEach(field => {
             field.addEventListener("change", event => void this._onUnspecifiedRollModifierChange(event));
@@ -226,6 +241,16 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
                 event.stopPropagation();
                 void this._onNewResourceTiedAction(event);
             });
+        });
+        this.element.querySelectorAll("[data-advantage-toggle-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onToggleAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-advantage-toggle-field], [data-advantage-toggle-tied-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onToggleFieldChange(event));
         });
         this.element.querySelectorAll("[data-advantage-add-modifier-target]").forEach(field => {
             field.addEventListener("change", event => void this._onModifierTargetChange(event));
@@ -351,7 +376,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const settingKey = field.dataset.advantageKey;
         const isAttribute = property.startsWith("attribute");
         const options = isAttribute ? BEYONDER_POWER_ATTRIBUTE_OPTIONS : BEYONDER_POWER_ABILITY_OPTIONS;
-        if (settingKey !== "all" && !options.some(option => option.fieldKey === settingKey)) return;
+        if (isAttribute ? !isValidAttributeModifierTarget(settingKey) : settingKey !== "all" && !options.some(option => option.fieldKey === settingKey)) return;
 
         const settingsKey = isAttribute ? "attributeModifiers" : "abilityModifiers";
         const configuredKey = isAttribute ? "attributeModifiersConfigured" : "abilityModifiersConfigured";
@@ -423,7 +448,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         field.value = "";
         const isAttribute = type === "attribute";
         const options = isAttribute ? BEYONDER_POWER_ATTRIBUTE_OPTIONS : BEYONDER_POWER_ABILITY_OPTIONS;
-        if (settingKey !== "all" && !options.some(option => option.fieldKey === settingKey)) return;
+        if (isAttribute ? !isValidAttributeModifierTarget(settingKey) : settingKey !== "all" && !options.some(option => option.fieldKey === settingKey)) return;
         const settingsKey = isAttribute ? "attributeModifiers" : "abilityModifiers";
         const configuredKey = isAttribute ? "attributeModifiersConfigured" : "abilityModifiersConfigured";
         const defaults = isAttribute ? createDefaultAttributeModifiers : createDefaultAbilityModifiers;
@@ -526,6 +551,9 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
                 ? createDefaultNewResource()
                 : normalizeNewResource(this.item.system.newResource);
             update["system.newResourceConfigured"] = true;
+        } else if (type === "toggle") {
+            update["system.toggles"] = action === "remove" ? [] : normalizePowerToggles(this.item.system.toggles);
+            update["system.togglesConfigured"] = true;
         } else if (type === "endOfRoundCard" && action === "remove") {
             update["system.endOfRoundCard"] = "";
         }
@@ -543,8 +571,12 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const field = event.currentTarget;
         const track = field.dataset.advantageAttackTrack;
         const property = field.dataset.advantageAttackModifier;
+        const variationIndex = field.dataset.advantageAttackVariationIndex === undefined
+            ? null
+            : Number(field.dataset.advantageAttackVariationIndex);
         if (!Object.hasOwn({attack:1, damage:1}, track) ||
-            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property) ||
+            (variationIndex !== null && (!Number.isInteger(variationIndex) || variationIndex < 0))) return;
         let value;
         if (property === "activeByDefault") value = field.checked;
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
@@ -553,12 +585,15 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
                 ui.notifications.warn(`Attack modifier must be a whole number from ${minimum} to ${maximum}.`);
-                field.value = String(normalizeAttackModifiers(this.item.system.attackModifiers)[track][property] ?? 0);
+                const current = normalizeAttackModifiers(this.item.system.attackModifiers)[track];
+                field.value = String((variationIndex === null ? current : current.variations[variationIndex])?.[property] ?? 0);
                 return;
             }
         }
         const settings = normalizeAttackModifiers(this.item.system.attackModifiers);
-        settings[track][property] = value;
+        const target = variationIndex === null ? settings[track] : settings[track].variations[variationIndex];
+        if (!target) return;
+        target[property] = value;
         this._saveScrollPosition();
         try {
             await this.item.update({
@@ -571,6 +606,26 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             console.error("Beyond | Could not update Advantage / Disadvantage Attack Modifier", error);
             ui.notifications.error("Could not save this Attack Modifier.");
         }
+    }
+
+    async _onAttackVariationAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const track = button.dataset.advantageAttackTrack;
+        const action = button.dataset.advantageAttackVariationAction;
+        const index = Number(button.dataset.advantageAttackVariationIndex);
+        if (!Object.hasOwn({attack:1, damage:1}, track)) return;
+        const settings = normalizeAttackModifiers(this.item.system.attackModifiers);
+        if (action === "add") settings[track].variations.push(createDefaultRollModifierSettings());
+        else if (action === "remove" && Number.isInteger(index) && settings[track].variations[index]) settings[track].variations.splice(index, 1);
+        else return;
+        this._saveScrollPosition();
+        await this.item.update({
+            "system.attackModifiers":settings,
+            "system.attackModifiersConfigured":true,
+            "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "attackModifiers"])],
+            "system.modifierTypesConfigured":true
+        });
     }
 
     async _onUnspecifiedRollModifierChange(event) {
@@ -957,7 +1012,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         if (key === "endOfRoundCard") value = value.slice(0, 2000);
         if (key === "modifierType" && !Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, value)) return;
         if (key === "abilityKey" && value !== "all" && !BEYONDER_POWER_ABILITY_OPTIONS.some(option => option.value === value)) return;
-        if (key === "attributeKey" && value !== "all" && !BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === value)) return;
+        if (key === "attributeKey" && !isValidAttributeModifierTarget(value)) return;
 
         if (tiedIndex === null) resource[key] = value;
         else if (key.startsWith("integrityRecovery.")) {
@@ -1011,6 +1066,105 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         }
         this._saveScrollPosition();
         await this._updateNewResource(resource);
+    }
+
+    async _onToggleAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const action = button.dataset.advantageToggleAction;
+        const toggles = normalizePowerToggles(this.item.system.toggles);
+        const toggleIndex = Number(button.dataset.advantageToggleIndex);
+        if (action === "add-toggle") toggles.push(createDefaultPowerToggle());
+        else if (action === "remove-toggle") {
+            if (!Number.isInteger(toggleIndex) || !toggles[toggleIndex]) return;
+            toggles.splice(toggleIndex, 1);
+        } else {
+            const toggle = Number.isInteger(toggleIndex) ? toggles[toggleIndex] : null;
+            const tiedIndex = Number(button.dataset.advantageToggleTiedIndex);
+            if (!toggle) return;
+            if (action === "add-modifier") toggle.tiedModifiers.push(createDefaultNewResourceTiedModifier());
+            else if (action === "remove-modifier") {
+                if (!Number.isInteger(tiedIndex) || !toggle.tiedModifiers[tiedIndex]) return;
+                toggle.tiedModifiers.splice(tiedIndex, 1);
+            } else if (action === "add-immunity-rule" || action === "remove-immunity-rule") {
+                const modifier = toggle.tiedModifiers[tiedIndex];
+                if (!modifier) return;
+                modifier.damageImmunities = changeDamageImmunityRules(modifier.damageImmunities, {
+                    damageType:button.dataset.advantageToggleDamageType,
+                    action:action === "add-immunity-rule" ? "add" : "remove",
+                    ruleIndex:Number(button.dataset.advantageToggleRuleIndex)
+                });
+                if (!modifier.damageImmunities) return;
+            } else if (action === "add-ignore-condition" || action === "remove-ignore-condition") {
+                const modifier = toggle.tiedModifiers[tiedIndex];
+                if (!modifier) return;
+                modifier.ignoreConditions = changeIgnoreConditionEntries(modifier.ignoreConditions, {
+                    action:action === "add-ignore-condition" ? "add" : "remove",
+                    condition:button.dataset.advantageToggleCondition,
+                    index:Number(button.dataset.advantageToggleConditionIndex)
+                });
+                if (!modifier.ignoreConditions) return;
+            } else return;
+        }
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.toggles":normalizePowerToggles(toggles),
+                "system.togglesConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "toggle"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Advantage Toggle", error);
+            ui.notifications.error("Could not save this Toggle.");
+        }
+    }
+
+    async _onToggleFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const toggles = normalizePowerToggles(this.item.system.toggles);
+        const toggleIndex = Number(field.dataset.advantageToggleIndex);
+        const toggle = Number.isInteger(toggleIndex) ? toggles[toggleIndex] : null;
+        if (!toggle) return;
+        if (field.dataset.advantageToggleField) {
+            const property = field.dataset.advantageToggleField;
+            if (!Object.hasOwn({name:1, rollIndex:1}, property)) return;
+            toggle[property] = property === "name" ? String(field.value ?? "").slice(0, 80) : String(field.value ?? "");
+        } else {
+            const tiedIndex = Number(field.dataset.advantageToggleTiedIndex);
+            const tied = toggle.tiedModifiers[tiedIndex];
+            const path = String(field.dataset.advantageToggleTiedField ?? "");
+            if (!tied || !path || path.split(".").some(part => !/^(?:[a-zA-Z][a-zA-Z0-9]*|\d+)$/.test(part))) return;
+            const previous = foundry.utils.getProperty(tied, path);
+            let value;
+            if (field.type === "checkbox") value = field.checked;
+            else if (field.type === "number") {
+                const raw = String(field.value ?? "").trim();
+                value = raw === "" && field.dataset.nullable === "true" ? null : Number(raw);
+                const minimum = field.min === "" ? Number.NEGATIVE_INFINITY : Number(field.min);
+                const maximum = field.max === "" ? Number.POSITIVE_INFINITY : Number(field.max);
+                if (value !== null && (!Number.isInteger(value) || value < minimum || value > maximum)) {
+                    field.value = previous === null || previous === undefined ? "" : String(previous);
+                    return;
+                }
+            } else value = String(field.value ?? "");
+            if (path === "modifierType" && !Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, value)) return;
+            if (path === "attributeKey" && !isValidAttributeModifierTarget(value)) return;
+            foundry.utils.setProperty(tied, path, value);
+        }
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.toggles":normalizePowerToggles(toggles),
+                "system.togglesConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "toggle"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not save Advantage Toggle fields", error);
+            ui.notifications.error("Could not save this Toggle setting.");
+        }
     }
 
     async _updateNewResource(resource) {

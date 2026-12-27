@@ -402,7 +402,8 @@ export async function rollD10Pool({
             const hasUnspecifiedRoll = source.unspecifiedRoll?.modifier || source.unspecifiedRoll?.difficultyReduction || source.unspecifiedRoll?.automaticSuccesses ||
                 source.unspecifiedRoll?.additionalRules?.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses);
             const hasTargetedRoll = source.targetedRoll?.modifier || source.targetedRoll?.difficultyReduction || source.targetedRoll?.automaticSuccesses;
-            if ((!source.damagePenaltyReduction && !hasUnspecifiedRoll && !hasTargetedRoll) || existingSourceIds.has(String(source.id ?? ""))) continue;
+            const hasAttackModifier = source.attackModifier || source.attackDifficultyReduction || source.attackAutomaticSuccesses;
+            if ((!source.damagePenaltyReduction && !hasUnspecifiedRoll && !hasTargetedRoll && !hasAttackModifier) || existingSourceIds.has(String(source.id ?? ""))) continue;
             rollModifierSources.push({
                 id:source.id,
                 name:source.name,
@@ -413,11 +414,11 @@ export async function rollD10Pool({
                 abilityActiveByDefault:false,
                 abilityDescription:"",
                 attributeModifiers:[],
-                attackModifier:0,
-                attackDifficultyReduction:0,
-                attackAutomaticSuccesses:0,
-                attackActiveByDefault:false,
-                attackDescription:"",
+                attackModifier:source.attackModifier ?? 0,
+                attackDifficultyReduction:source.attackDifficultyReduction ?? 0,
+                attackAutomaticSuccesses:source.attackAutomaticSuccesses ?? 0,
+                attackActiveByDefault:source.attackActiveByDefault === true,
+                attackDescription:source.attackDescription ?? "",
                 unspecifiedRoll:source.unspecifiedRoll,
                 targetedRoll:source.targetedRoll,
                 damagePenaltyReduction:source.damagePenaltyReduction,

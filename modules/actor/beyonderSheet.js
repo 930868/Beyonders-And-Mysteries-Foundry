@@ -52,6 +52,12 @@ import {
     RITUAL_STEPS,
     RITUAL_TARGET_OPTIONS
 } from "./features/mysticism/ritualMagic.js";
+import {
+    createDivinationGMRequest,
+    DIVINATION_METHODS,
+    DIVINATION_QUESTIONS,
+    getDivinationPageContext
+} from "./features/mysticism/divination.js";
 import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../models/advantage.js";
 import {
     getSealedArtifactFlawLabel,
@@ -113,7 +119,9 @@ import {
     getBeyonderPowerAttributeModifiers,
     getEffectiveBeyonderPowerVersion,
     normalizeNewResource,
-    NEW_RESOURCE_VALUES_FLAG
+    normalizePowerToggles,
+    NEW_RESOURCE_VALUES_FLAG,
+    POWER_TOGGLE_STATES_FLAG
 } from "../models/beyonderPower.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
@@ -1073,6 +1081,28 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const favoritePowerIds = new Set(
             this.actor.getFlag("Beyond", "favoriteBeyonderPowers") ?? []
         );
+        const toggleStates = this.actor.getFlag("Beyond", POWER_TOGGLE_STATES_FLAG) ?? {};
+        const toggleSources = Array.from(this.actor.items ?? []).flatMap(item => {
+            const activeVersion = item.type === "BeyonderPower"
+                ? getEffectiveBeyonderPowerVersion(item.system, currentSequence)
+                : null;
+            const toggles = activeVersion?.toggles ?? normalizePowerToggles(item.system?.toggles);
+            const premadeRolls = activeVersion?.preMadeRolls ?? [];
+            return toggles.map((toggle, index) => {
+                const rollIndex = Number(toggle.rollIndex);
+                const linkedRoll = toggle.rollIndex !== "" && Number.isInteger(rollIndex) ? premadeRolls[rollIndex] : null;
+                return {
+                    key:`${item.id}:${toggle.id}`,
+                    name:String(toggle.name ?? "").trim() || `Toggle ${index + 1}`,
+                    sourceName:item.name,
+                    sourceType:item.type === "BeyonderPower" ? "Power" : item.type,
+                    isActive:toggleStates[`${item.id}:${toggle.id}`] === true,
+                    hasRollTrigger:Boolean(linkedRoll),
+                    rollTriggerName:linkedRoll ? String(linkedRoll.name ?? "").trim() || `Premade Roll ${rollIndex + 1}` : ""
+                };
+            });
+        });
+        context.powerToggles = toggleSources;
         context.beyonderPowers = this.actor.items
             .filter(item => item.type === "BeyonderPower")
             .map(item => {
@@ -1775,6 +1805,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         context.sealedArtifactsStored = context.sealedArtifacts.filter(artifact => !artifact.carried);
         context.convergence = getConvergenceState(this.actor);
         context.ritualMagic = getRitualMagicPageContext(this.actor, this.isEditable);
+        context.divination = getDivinationPageContext(this.actor, this.isEditable);
 
         const savedCraftingSetup = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_SETUP_FLAG) ?? {};
         const savedCraftingTask = this.actor.getFlag("Beyond", INVENTORY_CRAFTING_TASK_FLAG);
@@ -3200,6 +3231,187 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
+    async _onDivinationSettingChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const key = String(field.dataset.divinationSetting ?? "");
+        let value;
+        if (key === "method") {
+            value = DIVINATION_METHODS.some(option => option.value === field.value) ? field.value : "medium";
+        } else if (key === "question") {
+            value = DIVINATION_QUESTIONS.some(option => option.value === field.value) ? field.value : "touched";
+        } else if (key === "lawOfSimilarity") {
+            value = field.checked;
+        } else {
+            return;
+        }
+
+        this._saveScrollPosition();
+        try {
+            await this._updateActorWithoutSheetRender({[`system.mysticism.divination.${key}`]:value});
+            const context = getDivinationPageContext(this.actor, this.isEditable);
+            const methodDetails = this.element.querySelector("[data-divination-method-details]");
+            const questionDetails = this.element.querySelector("[data-divination-question-details]");
+            if (methodDetails) methodDetails.textContent = context.methodDetails;
+            if (questionDetails) questionDetails.textContent = context.questionDetails;
+        } catch (error) {
+            if (key === "lawOfSimilarity") field.checked = this.actor.system.mysticism?.divination?.lawOfSimilarity === true;
+            else field.value = String(this.actor.system.mysticism?.divination?.[key] ?? "");
+            console.error("Beyond | Could not save Divination settings", error);
+            ui.notifications.error("Could not save the Divination settings.");
+        }
+    }
+
+    async _onDivinationRoll(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable) return;
+
+        const settings = this.actor.system.mysticism?.divination ?? {};
+        const method = DIVINATION_METHODS.find(option => option.value === settings.method) ?? DIVINATION_METHODS[0];
+        const question = DIVINATION_QUESTIONS.find(option => option.value === settings.question) ?? DIVINATION_QUESTIONS[0];
+        const abilityKey = method.value === "dream" ? "knowledges.Mysticism" : "knowledges.Occult";
+        const abilityDefinition = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === abilityKey);
+        const wisdom = this.actor.system.attributes?.mental?.wisdom;
+        const ability = foundry.utils.getProperty(this.actor.system, `abilities.${abilityKey}`);
+        if (!wisdom || !ability || !abilityDefinition) {
+            ui.notifications.warn(`${method.poolLabel} is not available on this character sheet.`);
+            return;
+        }
+
+        const wisdomValue = Math.max(0, Math.trunc(Number(wisdom.value) || 0));
+        const abilityValue = Math.max(0, Math.trunc(Number(ability.value) || 0));
+        const sheetBonus = (Number(wisdom.bonus) || 0) + (Number(ability.bonus) || 0);
+        const baseDifficulty = Math.max(3, question.difficulty - (settings.lawOfSimilarity === true ? 1 : 0));
+        this._saveScrollPosition();
+
+        try {
+            const result = await rollD10Pool({
+                basePool:abilityValue,
+                abilityValue,
+                difficulty:baseDifficulty,
+                label:"Divination",
+                baseLabel:abilityDefinition.label,
+                bonusLabel:"Ability Bonus",
+                actor:this.actor,
+                maxPool:100,
+                minDifficulty:3,
+                maxDifficulty:10,
+                allowDifficultyEdit:false,
+                allowWhenActionBlocked:true,
+                abilityKey,
+                relevantPowers:getActorRollModifiers(this.actor, abilityKey, "wisdom", "general"),
+                abilitySelector:{
+                    selected:abilityKey,
+                    options:[{
+                        value:abilityKey,
+                        label:abilityDefinition.label,
+                        abilityValue,
+                        attributeOptions:[{
+                            value:"wisdom",
+                            label:"Wisdom",
+                            attributeValue:wisdomValue,
+                            sheetBonus
+                        }]
+                    }]
+                },
+                attributeSelector:{
+                    selected:"wisdom",
+                    options:[{value:"wisdom", label:"Wisdom", attributeValue:wisdomValue, sheetBonus}]
+                },
+                silentRoll:true
+            });
+            if (!result) return;
+            await createDivinationGMRequest(this.actor, {
+                method:method.value,
+                question:question.value,
+                baseDifficulty:result.difficulty,
+                rollResult:result
+            });
+            ui.notifications.info("Divination rolled. Its private anti-divination adjustment is waiting for the Narrator.");
+        } catch (error) {
+            console.error("Beyond | Could not make Divination roll", error);
+            ui.notifications.error(error.message || "Could not make the Divination roll.");
+        }
+    }
+
+    _renderDivinationHistoryContent(history) {
+        const entries = Array.from(history ?? []).map((entry, index) => ({entry, index})).reverse().map(({entry, index}) => {
+            const timestamp = Math.max(0, Math.trunc(Number(entry.timestamp) || 0));
+            const successes = Math.trunc(Number(entry.successes) || 0);
+            const historyId = String(entry.id || `legacy-${timestamp}-${index}`);
+            return `
+                <li class="divination-history-entry">
+                    <header>
+                        <strong>${foundry.utils.escapeHTML(String(entry.method ?? "Divination"))}</strong>
+                        <time>${foundry.utils.escapeHTML(timestamp ? new Date(timestamp).toLocaleString() : "")}</time>
+                        ${this.isEditable ? `<button type="button" class="divination-history-remove" data-remove-divination-history="${foundry.utils.escapeHTML(historyId)}">Remove</button>` : ""}
+                    </header>
+                    <p class="divination-history-question">Asked: ${foundry.utils.escapeHTML(String(entry.question ?? ""))}</p>
+                    <p><strong>${successes} success${successes === 1 ? "" : "es"}</strong> · ${foundry.utils.escapeHTML(String(entry.description ?? ""))}</p>
+                </li>
+            `;
+        }).join("");
+        return `<div class="divination-history-popup"><ol class="divination-history-list">${entries || `<li class="empty">No Divination results recorded yet.</li>`}</ol></div>`;
+    }
+
+    async _openDivinationHistory() {
+        const history = Array.from(this.actor.system.mysticism?.divination?.history ?? []);
+        await foundry.applications.api.DialogV2.input({
+            classes:["beyond-progression-dialog", "divination-history-dialog"],
+            window:{title:"Divination History"},
+            position:{width:720},
+            rejectClose:false,
+            content:this._renderDivinationHistoryContent(history),
+            ok:{label:"Close"},
+            render:(event, dialog) => {
+                const bindRemoveButtons = () => {
+                    dialog.element.querySelectorAll("[data-remove-divination-history]").forEach(button => {
+                        button.addEventListener("click", async clickEvent => {
+                            clickEvent.preventDefault();
+                            clickEvent.stopPropagation();
+                            if (!this.isEditable || this._divinationHistoryRemovePending) return;
+                            const historyId = String(button.dataset.removeDivinationHistory ?? "");
+                            if (!historyId) return;
+                            const currentHistory = Array.from(this.actor.system.mysticism?.divination?.history ?? []);
+                            const nextHistory = currentHistory.filter((entry, index) => {
+                                const timestamp = Math.max(0, Math.trunc(Number(entry.timestamp) || 0));
+                                const entryId = String(entry.id || `legacy-${timestamp}-${index}`);
+                                return entryId !== historyId;
+                            });
+                            if (nextHistory.length === currentHistory.length) return;
+                            this._divinationHistoryRemovePending = true;
+                            try {
+                                this._saveScrollPosition();
+                                await this.actor.update({"system.mysticism.divination.history":nextHistory});
+                                const content = dialog.element.querySelector(".divination-history-popup");
+                                if (content) content.outerHTML = this._renderDivinationHistoryContent(nextHistory);
+                                bindRemoveButtons();
+                            } catch (error) {
+                                console.error("Beyond | Could not remove Divination history entry", error);
+                                ui.notifications.error("Could not remove this Divination history entry.");
+                            } finally {
+                                this._divinationHistoryRemovePending = false;
+                            }
+                        });
+                    });
+                };
+                bindRemoveButtons();
+            }
+        });
+    }
+
+    async _onCloseDivinationResult(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable || this.actor.system.mysticism?.divination?.resultAvailable !== true) return;
+        this._saveScrollPosition();
+        try {
+            await this.actor.update({"system.mysticism.divination.resultAvailable":false});
+        } catch (error) {
+            console.error("Beyond | Could not close Divination result", error);
+            ui.notifications.error("Could not close the Divination result.");
+        }
+    }
+
     _getRitualMagicState() {
         const stored = this.actor.getFlag("Beyond", RITUAL_MAGIC_FLAG) ?? {};
         return {
@@ -4111,7 +4323,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
 
         this._saveScrollPosition();
-        await rollD10Pool({
+        const rollResult = await rollD10Pool({
             basePool:pool,
             sheetBonus:0,
             situational:0,
@@ -5102,7 +5314,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
 
         this._saveScrollPosition();
-        await rollD10Pool({
+        const rollResult = await rollD10Pool({
             basePool,
             abilityValue,
             sheetBonus,
@@ -5132,6 +5344,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 integrityRecovery:activeVersion.integrityRecovery
             }
         });
+        if (Number(rollResult?.successes) > 0) {
+            await this._activatePowerTogglesForRoll(power, activeVersion, rollIndex);
+        }
     }
 
     async _onApplyRupture(event) {
@@ -5679,6 +5894,38 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             });
             if (plus) plus.classList.toggle("active", restored > 10);
             ui.notifications.error("Could not save this resource amount.");
+        }
+    }
+
+    async _onPowerToggleStateChange(event) {
+        if (!this.isEditable) return;
+        const key = String(event.currentTarget.dataset.powerToggleState ?? "");
+        if (!key || !key.includes(":")) return;
+        this._saveScrollPosition();
+        const states = {...(this.actor.getFlag("Beyond", POWER_TOGGLE_STATES_FLAG) ?? {})};
+        if (event.currentTarget.checked) states[key] = true;
+        else delete states[key];
+        try {
+            await this.actor.setFlag("Beyond", POWER_TOGGLE_STATES_FLAG, states);
+        } catch (error) {
+            event.currentTarget.checked = !event.currentTarget.checked;
+            console.error("Beyond | Could not change Power Toggle state", error);
+            ui.notifications.error("Could not update this Toggle.");
+        }
+    }
+
+    async _activatePowerTogglesForRoll(power, version, rollIndex) {
+        if (!this.isEditable || !power || !Number.isInteger(rollIndex)) return;
+        const activated = normalizePowerToggles(version?.toggles)
+            .filter(toggle => toggle.rollIndex !== "" && Number(toggle.rollIndex) === rollIndex);
+        if (!activated.length) return;
+        const states = {...(this.actor.getFlag("Beyond", POWER_TOGGLE_STATES_FLAG) ?? {})};
+        for (const toggle of activated) states[`${power.id}:${toggle.id}`] = true;
+        try {
+            await this.actor.setFlag("Beyond", POWER_TOGGLE_STATES_FLAG, states);
+        } catch (error) {
+            console.error("Beyond | Could not activate a Power Toggle after a successful roll", error);
+            ui.notifications.warn("The roll succeeded, but its Toggle could not be activated.");
         }
     }
 
@@ -6848,6 +7095,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelectorAll("[data-new-resource-current]").forEach(input => {
             input.addEventListener("change", event => void this._onNewResourceCurrentChange(event));
         });
+        this.element.querySelectorAll("[data-power-toggle-state]").forEach(input => {
+            input.addEventListener("change", event => void this._onPowerToggleStateChange(event));
+        });
 
         this.element.querySelectorAll("[data-spirituality-background-draw]").forEach(spiritualityDrawButton => {
             spiritualityDrawButton.addEventListener("click", event => {
@@ -7007,6 +7257,19 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
         this.element.querySelectorAll("[data-convergence-toggle]").forEach(input => {
             input.addEventListener("change", event => void this._onConvergenceToggleChange(event));
+        });
+        this.element.querySelectorAll("[data-divination-setting]").forEach(field => {
+            field.addEventListener("change", event => void this._onDivinationSettingChange(event));
+        });
+        this.element.querySelector("[data-divination-roll]")?.addEventListener("click", event => {
+            void this._onDivinationRoll(event);
+        });
+        this.element.querySelector("[data-open-divination-history]")?.addEventListener("click", event => {
+            event.preventDefault();
+            void this._openDivinationHistory();
+        });
+        this.element.querySelector("[data-divination-close-result]")?.addEventListener("click", event => {
+            void this._onCloseDivinationResult(event);
         });
         this.element.querySelectorAll("[data-ritual-setting]").forEach(field => {
             field.addEventListener("change", event => void this._onRitualSettingChange(event));

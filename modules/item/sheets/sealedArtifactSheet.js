@@ -61,7 +61,7 @@ function makeModifierContext(system, editable) {
             .filter(([type]) => !modifierSections[type])
             .map(([value, label]) => ({value, label})),
         availableAbilities:makeAvailableModifierOptions(BEYONDER_POWER_ABILITY_OPTIONS, system.abilityModifiers, "All Abilities"),
-        availableAttributes:makeAvailableModifierOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, system.attributeModifiers, "All Attributes"),
+        availableAttributes:makeAvailableModifierOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, system.attributeModifiers, "All Attributes", ATTRIBUTE_GROUPS),
         damageImmunities:buildDamageImmunityOptions(system.damageImmunities),
         ignoreConditions:ignoreConditionContext.selected,
         availableIgnoreConditions:ignoreConditionContext.available

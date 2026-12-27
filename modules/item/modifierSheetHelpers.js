@@ -1,13 +1,15 @@
 import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+    ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS,
     NEW_RESOURCE_TIED_MODIFIER_TYPES,
     DAMAGE_TYPE_OPTIONS,
     DAMAGE_IMMUNITY_EFFECTS,
     IGNORE_CONDITION_OPTIONS,
     normalizeDamageImmunities,
     normalizeIgnoreConditions,
-    normalizeNewResource
+    normalizeNewResource,
+    normalizePowerToggles
 } from "../models/beyonderPower.js";
 
 export const ABILITY_GROUPS = Object.freeze([
@@ -51,10 +53,23 @@ export function buildModifierGroups(groups, options, settings, {
         }]
     }] : [];
 
-    const selectedGroups = groups.map(group => ({
-        key:group.key,
-        label:group.label,
-        options:options
+    const selectedGroups = groups.map(group => {
+        const categorySetting = settings?.[`category_${group.key}`];
+        const categoryOption = categorySetting?.enabled === true ? [{
+            fieldKey:`category_${group.key}`,
+            label:`All ${group.label} Attributes`,
+            selected:true,
+            activeByDefault:categorySetting.activeByDefault === true,
+            modifier:Number(categorySetting.modifier) || 0,
+            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(categorySetting.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(categorySetting.automaticSuccesses) || 0))),
+            doubleDice:categorySetting.doubleDice === true,
+            description:String(categorySetting.description ?? "")
+        }] : [];
+        return {
+            key:group.key,
+            label:group.label,
+            options:[...categoryOption, ...options
             .filter(option => group.key === option.category || option.value.startsWith(`${group.key}.`))
             .map(option => {
                 const setting = settings?.[option.fieldKey] ?? {};
@@ -72,8 +87,9 @@ export function buildModifierGroups(groups, options, settings, {
                     description:String(setting.description ?? "")
                 };
             })
-            .filter(option => option.selected)
-    }));
+            .filter(option => option.selected)]
+        };
+    });
 
     return [...allGroup, ...selectedGroups].filter(group => group.options.length > 0);
 }
@@ -84,13 +100,16 @@ export function makeModifierSectionContext(types) {
         "abilities", "attributes", "attackModifiers", "unspecifiedRoll", "stabilityRoll",
         "determinationRoll", "sequenceRoll", "reduceSanityPenalty", "reduceDamagePenalty",
         "reduceDigestionTarget", "integrityRecovery", "damageImmunities", "ignoreConditions",
-        "onTheBrink", "endOfRoundCard", "newResource"
+        "onTheBrink", "endOfRoundCard", "newResource", "toggle"
     ].map(type => [type, selected.has(type)]));
 }
 
-export function makeAvailableModifierOptions(options, settings, allLabel) {
+export function makeAvailableModifierOptions(options, settings, allLabel, categoryGroups = []) {
     return [
         ...(settings?.all?.enabled === true ? [] : [{value:"all", label:allLabel}]),
+        ...categoryGroups
+            .filter(group => settings?.[`category_${group.key}`]?.enabled !== true)
+            .map(group => ({value:`category_${group.key}`, label:`All ${group.label} Attributes`})),
         ...options
             .filter(option => settings?.[option.fieldKey]?.enabled !== true)
             .map(option => ({value:option.fieldKey, label:option.label}))
@@ -213,6 +232,7 @@ export function makeNewResourceContext(value) {
                 ],
                 attributeOptions:[
                     {value:"all", label:"All Attributes", selected:modifier.attributeKey === "all"},
+                    ...ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.map(option => ({...option, selected:modifier.attributeKey === option.value})),
                     ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => ({...option, selected:modifier.attributeKey === option.value}))
                 ],
                 attackTracks:["attack", "damage"].map(track => ({track, ...modifier.attackModifiers[track]})),
@@ -222,4 +242,34 @@ export function makeNewResourceContext(value) {
             };
         })
     };
+}
+
+export function makePowerToggleContext(toggles, premadeRolls = []) {
+    return normalizePowerToggles(toggles).map((toggle, index) => {
+        const resourceContext = makeNewResourceContext({
+            name:toggle.name,
+            minimum:0,
+            maximum:1,
+            tiedModifiers:toggle.tiedModifiers
+        });
+        return {
+            ...toggle,
+            index,
+            displayNumber:index + 1,
+            rollOptions:[
+                {value:"", label:"Manual activation", selected:toggle.rollIndex === ""},
+                ...Array.from(premadeRolls ?? []).map((roll, rollIndex) => ({
+                    value:String(rollIndex),
+                    label:String(roll.name || roll.poolSummary || ("Roll " + (rollIndex + 1))) +
+                        (roll.versionSequence === undefined ? "" : " · S." + Number(roll.versionSequence)) +
+                        " · Difficulty " + (Number(roll.difficulty) || 6),
+                    selected:toggle.rollIndex === String(rollIndex)
+                }))
+            ],
+            modifiers:resourceContext.tiedModifiers.map(modifier => ({
+                ...modifier,
+                displayNumber:modifier.index + 1
+            }))
+        };
+    });
 }

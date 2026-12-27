@@ -1,4 +1,5 @@
 <div class="sheet-page mysticism-page" data-page="mysticism" hidden>
+            <div class="mysticism-top-row">
             <section class="beyonder-power-list mysticism-convergence" data-view-state-key="mysticism-convergence">
                 <h2>Convergence</h2>
                 <div class="convergence-current-level">
@@ -124,6 +125,46 @@
                         <button type="button" class="ritual-suspend-button" data-ritual-resume {{#unless editable}}disabled{{/unless}}>{{#if ritualMagic.suspensionExpired}}End Expired Ritual{{else}}Resume Ritual{{/if}}</button>
                     {{/if}}
                 </div>
+                </div>
+            </section>
+            </div>
+            <section class="beyonder-power-list mysticism-divination" data-view-state-key="mysticism-divination">
+                <h2>Divination</h2>
+                <div class="divination-history-actions">
+                    <button type="button" class="ritual-history-button" data-open-divination-history>History ({{divination.historyCount}})</button>
+                </div>
+                <div class="divination-settings">
+                    <label>Method
+                        <select data-divination-setting="method" {{#unless editable}}disabled{{/unless}}>
+                            {{#each divination.methodOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                        </select>
+                        <small data-divination-method-details>{{divination.methodDetails}}</small>
+                    </label>
+                    <label>What you ask
+                        <select data-divination-setting="question" {{#unless editable}}disabled{{/unless}}>
+                            {{#each divination.questionOptions as |option|}}<option value="{{option.value}}" title="{{option.label}} · Difficulty {{option.difficulty}} · {{option.medium}}" {{#if option.selected}}selected{{/if}}>{{option.shortLabel}}</option>{{/each}}
+                        </select>
+                        <small data-divination-question-details>{{divination.questionDetails}}</small>
+                    </label>
+                    <label class="divination-similarity">
+                        <input type="checkbox" data-divination-setting="lawOfSimilarity" {{#if divination.lawOfSimilarity}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                        <span><strong>Law of Similarity</strong><small>−1 difficulty when you assemble a faithful imitation of the target.</small></span>
+                    </label>
+                    <button type="button" class="divination-roll-button" data-divination-roll {{#unless editable}}disabled{{/unless}}>Roll Divination</button>
+                </div>
+                <div class="divination-result" aria-live="polite">
+                    {{#if divination.resultAvailable}}
+                        <header>
+                            <span>Result · {{divination.resultMethod}}</span>
+                            <strong>{{divination.resultSuccesses}} success{{#unless (eq divination.resultSuccesses 1)}}es{{/unless}}</strong>
+                            {{#if editable}}<button type="button" class="divination-result-close" data-divination-close-result>Close</button>{{/if}}
+                        </header>
+                        <p class="divination-result-question">Asked: {{divination.resultQuestion}}</p>
+                        <p>{{divination.resultDescription}}</p>
+                        {{#if divination.resultTimestamp}}<small>{{divination.resultTimestamp}}</small>{{/if}}
+                    {{else}}
+                        <p class="divination-result-empty">No current result. Use History to review past divinations.</p>
+                    {{/if}}
                 </div>
             </section>
         </div>

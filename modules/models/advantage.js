@@ -12,6 +12,7 @@ import {
     createSanityPenaltyReductionSchema,
     createOnTheBrinkModifierSchema,
     createNewResourceSchema,
+    createPowerToggleSchema,
     normalizeAttackModifiers,
     normalizeRollModifierSettings,
     normalizeUnspecifiedRollModifier,
@@ -108,7 +109,7 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
         .filter(item => ["Advantage", "Transgression", "Derangement"].includes(item.type) && item.system?.applicableDuringRoll === true)
         .concat(getSealedArtifactModifierSources(itemList).map(effect => ({...effect, type:"SealedArtifactEffect"})));
 
-    return applicableItems.map(item => {
+    return applicableItems.flatMap(item => {
             const isArtifactEffect = item.type === "SealedArtifactEffect";
             const version = isArtifactEffect
                 ? {
@@ -131,7 +132,7 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 : null;
             const damagePenaltyReduction = normalizeDamagePenaltyReduction(version.damagePenaltyReduction);
 
-            return {
+            const primary = {
                 id:item.id,
                 name:item.name,
                 sourceCategory:isArtifactEffect
@@ -167,6 +168,37 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 endOfRoundCard:String(version.endOfRoundCard ?? ""),
                 newResource:normalizeNewResource(version.newResource)
             };
+            const variations = (attackSetting?.variations ?? []).map((setting, index) => ({
+                id:`${item.id}:attack-${rollType}-variation-${index}`,
+                name:`${item.name} · ${rollType === "attack" ? "Attack" : "Damage"} variation ${index + 1}`,
+                sourceCategory:primary.sourceCategory,
+                abilityModifier:0,
+                abilityDifficultyReduction:0,
+                abilityAutomaticSuccesses:0,
+                abilityActiveByDefault:false,
+                abilityDescription:"",
+                attributeModifiers:[],
+                attackModifier:setting.modifier,
+                attackDifficultyReduction:setting.difficultyReduction,
+                attackAutomaticSuccesses:setting.automaticSuccesses,
+                attackActiveByDefault:setting.activeByDefault === true,
+                attackDescription:setting.description,
+                unspecifiedRoll:normalizeUnspecifiedRollModifier(null),
+                targetedRoll:null,
+                damagePenaltyReduction:0,
+                damagePenaltyReductionActiveByDefault:false,
+                damagePenaltyReductionDescription:"",
+                integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                allowStandaloneIntegrityRecovery:false,
+                sanityPenaltyReduction:normalizeSanityPenaltyReduction(null),
+                digestionTargetReduction:0,
+                onTheBrinkModifier:normalizeOnTheBrinkModifier(null),
+                damageImmunities:normalizeDamageImmunities(null),
+                ignoreConditions:normalizeIgnoreConditions(null),
+                endOfRoundCard:"",
+                newResource:normalizeNewResource(null)
+            }));
+            return [primary, ...variations];
         })
         .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
             item.integrityRecovery.enabled === true ||
@@ -202,7 +234,7 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             modifierTypesConfigured:new fields.BooleanField({required:true, initial:false}),
             abilityModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ABILITY_OPTIONS)),
             abilityModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
-            attributeModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ATTRIBUTE_OPTIONS)),
+            attributeModifiers:new fields.SchemaField(createModifierSchema(BEYONDER_POWER_ATTRIBUTE_OPTIONS, {includeCategories:true})),
             attributeModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
             attackModifiers:createAttackModifiersSchema(),
             attackModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
@@ -220,7 +252,9 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             digestionTargetReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, initial:0}),
             digestionTargetReductionConfigured:new fields.BooleanField({required:true, initial:false}),
             newResource:createNewResourceSchema(),
-            newResourceConfigured:new fields.BooleanField({required:true, initial:false})
+            newResourceConfigured:new fields.BooleanField({required:true, initial:false}),
+            toggles:new fields.ArrayField(createPowerToggleSchema(), {initial:() => []}),
+            togglesConfigured:new fields.BooleanField({required:true, initial:false})
         };
     }
 }
