@@ -5,6 +5,8 @@ import {
 import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+    ATTRIBUTE_CAP_TARGET_OPTIONS,
+    changeAttributeCapIncreases,
     isValidAttributeModifierTarget,
     BEYONDER_MODIFIER_TYPES,
     NEW_RESOURCE_TIED_MODIFIER_TYPES,
@@ -37,6 +39,7 @@ import {
     normalizeDamageLevelConversions,
     normalizeAbilityCategoryChanges,
     normalizeIgnoreConditions,
+    normalizeAttributeCapIncreases,
     normalizeIntegrityRecovery,
     normalizeNewResource
 } from "../../models/beyonderPower.js";
@@ -59,6 +62,7 @@ import {
     makeNewResourceContext,
     makePowerToggleContext,
     makeIntegrityRecoveryContext,
+    makeAttributeCapIncreaseContext,
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
 
@@ -84,6 +88,7 @@ export function getModifierTypes(system) {
         if (unspecifiedRoll.modifier || unspecifiedRoll.difficultyReduction || unspecifiedRoll.automaticSuccesses || unspecifiedRoll.description ||
             unspecifiedRoll.additionalRules.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses || rule.description)) types.add("unspecifiedRoll");
         if (normalizeIgnoreConditions(system?.ignoreConditions).length) types.add("ignoreConditions");
+        if (normalizeAttributeCapIncreases(system?.attributeCapIncreases).length) types.add("increaseAttributeCap");
         const brinkModifier = normalizeOnTheBrinkModifier(system?.onTheBrinkModifier);
         if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
         if (String(system?.newResource?.name ?? "").trim() || (system?.newResource?.additionalResources ?? []).some(resource => String(resource?.name ?? "").trim())) types.add("newResource");
@@ -108,6 +113,7 @@ export function getModifierTypes(system) {
     if (Object.values(normalizeDamageLevelConversions(system?.damageLevelConversions)).some(rules => rules.length)) types.add("damageLevelConversion");
     if (normalizeAbilityCategoryChanges(system?.abilityCategoryChanges).length) types.add("changeAbilityCategory");
     if (normalizeIgnoreConditions(system?.ignoreConditions).length) types.add("ignoreConditions");
+    if (normalizeAttributeCapIncreases(system?.attributeCapIncreases).length) types.add("increaseAttributeCap");
     if (String(system?.endOfRoundCard ?? "").trim()) types.add("endOfRoundCard");
     const brinkModifier = normalizeOnTheBrinkModifier(system?.onTheBrinkModifier);
     if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
@@ -197,6 +203,8 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const ignoreConditionContext = buildIgnoreConditionOptions(system.ignoreConditions);
         context.ignoreConditions = ignoreConditionContext.selected;
         context.availableIgnoreConditions = ignoreConditionContext.available;
+        context.attributeCapIncreases = makeAttributeCapIncreaseContext(system.attributeCapIncreases);
+        context.attributeCapTargetOptions = ATTRIBUTE_CAP_TARGET_OPTIONS;
 
         return context;
     }
@@ -339,6 +347,16 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         });
         this.element.querySelectorAll("[data-advantage-ignore-condition-levels]").forEach(field => {
             field.addEventListener("change", event => void this._onIgnoreConditionLevelChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-attribute-cap-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onAttributeCapIncreaseAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-advantage-attribute-cap-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onAttributeCapIncreaseFieldChange(event));
         });
         this.form?.addEventListener("submit", event => event.preventDefault());
     }
@@ -683,6 +701,11 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         } else if (type === "changeAbilityCategory") {
             if (action === "remove") update["system.abilityCategoryChanges"] = [];
             update["system.abilityCategoryChangesConfigured"] = true;
+        } else if (type === "increaseAttributeCap") {
+            update["system.attributeCapIncreases"] = action === "remove"
+                ? []
+                : normalizeAttributeCapIncreases(this.item.system.attributeCapIncreases);
+            update["system.attributeCapIncreasesConfigured"] = true;
         } else if (type === "ignoreConditions" && action === "remove") {
             update["system.ignoreConditions"] = [];
         } else if (type === "onTheBrink") {
@@ -1233,6 +1256,9 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             "unspecifiedRoll.difficultyReduction":[0, 9],
             "unspecifiedRoll.automaticSuccesses":[0, 100]
         };
+        if (tiedIndex !== null && resource.tiedModifiers[tiedIndex]?.modifierType === "increaseAttributeCap") {
+            numericLimits.modifier = [1, 10];
+        }
         if (Object.hasOwn(numericLimits, key) && value !== null) {
             const [minimum, maximum] = numericLimits[key];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
@@ -1617,6 +1643,49 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             console.error("Beyond | Could not update Advantage / Disadvantage damage immunity", error);
             ui.notifications.error("Could not save this Damage Immunity.");
         }
+    }
+
+    async _onAttributeCapIncreaseAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const action = button.dataset.advantageAttributeCapAction;
+        const entries = changeAttributeCapIncreases(this.item.system.attributeCapIncreases, {
+            action,
+            target:button.closest(".attribute-cap-add")?.querySelector("[data-advantage-attribute-cap-target]")?.value,
+            index:Number(button.dataset.advantageAttributeCapIndex)
+        });
+        if (!entries) return;
+        this._saveScrollPosition();
+        await this.item.update({
+            "system.attributeCapIncreases":entries,
+            "system.attributeCapIncreasesConfigured":true,
+            "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "increaseAttributeCap"])],
+            "system.modifierTypesConfigured":true
+        });
+    }
+
+    async _onAttributeCapIncreaseFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const entries = normalizeAttributeCapIncreases(this.item.system.attributeCapIncreases);
+        const index = Number(field.dataset.advantageAttributeCapIndex);
+        const entry = entries[index];
+        const property = field.dataset.advantageAttributeCapField;
+        if (!entry || !Object.hasOwn({target:1, amount:1}, property)) return;
+        if (property === "target") {
+            if (!ATTRIBUTE_CAP_TARGET_OPTIONS.some(option => option.value === field.value)) return;
+            entry.target = field.value;
+        } else {
+            const amount = Number(field.value);
+            if (!Number.isInteger(amount) || amount < 1 || amount > 10) {
+                field.value = String(entry.amount);
+                ui.notifications.warn("Attribute cap increases must be whole numbers from 1 to 10.");
+                return;
+            }
+            entry.amount = amount;
+        }
+        this._saveScrollPosition();
+        await this.item.update({"system.attributeCapIncreases":entries, "system.attributeCapIncreasesConfigured":true});
     }
 
     async _onIgnoreConditionAction(event) {

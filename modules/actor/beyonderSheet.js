@@ -5951,7 +5951,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this._saveScrollPosition();
         const states = {...(this.actor.getFlag("Beyond", POWER_TOGGLE_STATES_FLAG) ?? {})};
         if (event.currentTarget.checked) states[key] = true;
-        else delete states[key];
+        else states[key] = false;
         try {
             await this.actor.setFlag("Beyond", POWER_TOGGLE_STATES_FLAG, states);
         } catch (error) {

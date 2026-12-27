@@ -56,17 +56,9 @@ export class AttributesDM extends foundry.abstract.DataModel {
             if (!category) continue;
 
             for (const [attributeName, attribute] of Object.entries(category)) {
-                if (attributeName === "importance") continue;
-
-                const advancement = attribute.advancements;
-                const normalLevels = advancement?.active ? Number(advancement.levelsGained ?? 0) : 0;
-                const ceiling = advancement?.pathwayCeiling;
-                const limit = ceiling !== null && ceiling !== undefined
-                    ? Math.min(10, Number(ceiling))
-                    : Math.min(10, Number(attribute.baseCap ?? 0) + normalLevels);
-
-                if (attribute.value > limit) {
-                    throw new Error(`${attributeName} score cannot exceed ${limit}`);
+                if (attributeName === "importance" || !attribute) continue;
+                if (attribute.value > 10) {
+                    throw new Error(`${attributeName} score cannot exceed 10`);
                 }
             }
         }

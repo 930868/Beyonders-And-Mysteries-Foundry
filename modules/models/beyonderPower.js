@@ -61,6 +61,45 @@ export function isValidAttributeModifierTarget(value) {
         BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === value || option.fieldKey === value);
 }
 
+export const ATTRIBUTE_CAP_TARGET_OPTIONS = Object.freeze([
+    {value:"all", label:"All Attributes"},
+    ...ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.map(option => ({value:option.value, label:option.label})),
+    ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => ({value:option.value, label:option.label, category:option.category}))
+]);
+const ATTRIBUTE_CAP_TARGET_CHOICES = Object.fromEntries(ATTRIBUTE_CAP_TARGET_OPTIONS.map(option => [option.value, option.label]));
+
+export function createAttributeCapIncreaseSchema() {
+    return new fields.ArrayField(new fields.SchemaField({
+        target:new fields.StringField({required:true, choices:ATTRIBUTE_CAP_TARGET_CHOICES, initial:"strength"}),
+        amount:new fields.NumberField({required:true, nullable:false, integer:true, min:1, max:10, initial:1})
+    }), {initial:() => []});
+}
+
+export function normalizeAttributeCapIncreases(entries) {
+    return Array.from(entries ?? []).flatMap(entry => {
+        const target = ATTRIBUTE_CAP_TARGET_OPTIONS.find(option => option.value === entry?.target)?.value;
+        if (!target) return [];
+        return [{target, amount:Math.max(1, Math.min(10, Math.trunc(Number(entry?.amount) || 1)))}];
+    });
+}
+
+export function createDefaultAttributeCapIncrease() {
+    return {target:"strength", amount:1};
+}
+
+export function changeAttributeCapIncreases(entries, {action, target, index = -1} = {}) {
+    const normalized = normalizeAttributeCapIncreases(entries);
+    if (action === "add" && ATTRIBUTE_CAP_TARGET_OPTIONS.some(option => option.value === target)) {
+        normalized.push({target, amount:1});
+        return normalized;
+    }
+    if (action === "remove" && Number.isInteger(index) && normalized[index]) {
+        normalized.splice(index, 1);
+        return normalized;
+    }
+    return null;
+}
+
 const ABILITY_CHOICES = Object.fromEntries(
     [["none", "None"], ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.value, option.label])]
 );
@@ -155,6 +194,17 @@ export function createIgnoreConditionsSchema() {
     }), {initial:() => []});
 }
 
+function getInheritedAttributeCapIncreases(system, selectedUpgrade) {
+    if (!selectedUpgrade) return normalizeAttributeCapIncreases(system?.attributeCapIncreases);
+    if (selectedUpgrade.attributeCapIncreasesConfigured === true) {
+        return normalizeAttributeCapIncreases(selectedUpgrade.attributeCapIncreases);
+    }
+    const inheritedUpgrade = (system?.upgrades ?? [])
+        .filter(upgrade => Number(upgrade.sequence) > Number(selectedUpgrade.sequence) && upgrade.attributeCapIncreasesConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalizeAttributeCapIncreases(inheritedUpgrade?.attributeCapIncreases ?? system?.attributeCapIncreases);
+}
+
 export const BEYONDER_MODIFIER_TYPES = Object.freeze({
     abilities:"Abilities",
     attributes:"Attributes",
@@ -172,6 +222,7 @@ export const BEYONDER_MODIFIER_TYPES = Object.freeze({
     damageLevelConversion:"Convert Damage Level",
     changeAbilityCategory:"Change Ability Category",
     ignoreConditions:"Ignore Condition",
+    increaseAttributeCap:"Increase Attribute Cap",
     endOfRoundCard:"End of Round Card",
     newResource:"New Resource",
     toggle:"Toggle"
@@ -1137,6 +1188,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             damageLevelConversions:getInheritedDamageLevelConversions(system, null),
             abilityCategoryChanges:getInheritedAbilityCategoryChanges(system, null),
             ignoreConditions:getInheritedIgnoreConditions(system, null),
+            attributeCapIncreases:getInheritedAttributeCapIncreases(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
             newResource:getInheritedNewResource(system, null),
             toggles:getInheritedPowerToggles(system, null),
@@ -1172,6 +1224,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             damageLevelConversions:getInheritedDamageLevelConversions(system, null),
             abilityCategoryChanges:getInheritedAbilityCategoryChanges(system, null),
             ignoreConditions:getInheritedIgnoreConditions(system, null),
+            attributeCapIncreases:getInheritedAttributeCapIncreases(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
             newResource:getInheritedNewResource(system, null),
             toggles:getInheritedPowerToggles(system, null),
@@ -1212,6 +1265,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             damageLevelConversions:getInheritedDamageLevelConversions(system, selected),
             abilityCategoryChanges:getInheritedAbilityCategoryChanges(system, selected),
             ignoreConditions:getInheritedIgnoreConditions(system, selected),
+            attributeCapIncreases:getInheritedAttributeCapIncreases(system, selected),
             endOfRoundCard:getInheritedEndOfRoundCard(system, selected),
             newResource:getInheritedNewResource(system, selected),
             toggles:getInheritedPowerToggles(system, selected),
@@ -1243,6 +1297,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
         damageLevelConversions:getInheritedDamageLevelConversions(system, null),
         abilityCategoryChanges:getInheritedAbilityCategoryChanges(system, null),
         ignoreConditions:getInheritedIgnoreConditions(system, null),
+        attributeCapIncreases:getInheritedAttributeCapIncreases(system, null),
         endOfRoundCard:getInheritedEndOfRoundCard(system, null),
         newResource:getInheritedNewResource(system, null),
         toggles:getInheritedPowerToggles(system, null),
@@ -1375,6 +1430,8 @@ function createPowerModifierFields({upgrade = false} = {}) {
         abilityCategoryChangesConfigured:new fields.BooleanField({required:true, initial:false}),
         ignoreConditions:createIgnoreConditionsSchema(),
         ignoreConditionsConfigured:new fields.BooleanField({required:true, initial:false}),
+        attributeCapIncreases:createAttributeCapIncreaseSchema(),
+        attributeCapIncreasesConfigured:new fields.BooleanField({required:true, initial:false}),
         endOfRoundCard:new fields.StringField({required:true, blank:true, initial:""}),
         ...(upgrade ? {endOfRoundCardConfigured:new fields.BooleanField({required:true, initial:false})} : {}),
         digestionTargetReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, initial:0}),

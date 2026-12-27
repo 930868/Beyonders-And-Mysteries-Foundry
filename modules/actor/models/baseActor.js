@@ -1,5 +1,6 @@
 import {AttributesDM,HealthDM,ConditionsDM,DeterminationDM,AbilitiesDM,PathwayDM} 
 from "../../models/baseFeatures.js";
+import {getAttributeCapIncreases} from "../features/attributes/attributeCaps.js";
 
 export class BaseActor extends foundry.abstract.TypeDataModel {
     static defineSchema() {
@@ -79,6 +80,7 @@ export class BaseActor extends foundry.abstract.TypeDataModel {
     }
 
     prepareDerivedData() {
+        const attributeCapIncreases = getAttributeCapIncreases(this.parent);
         for (const categoryName of ["physical", "social", "mental"]) {
             const category = this.attributes?.[categoryName];
             if (!category) continue;
@@ -91,11 +93,10 @@ export class BaseActor extends foundry.abstract.TypeDataModel {
                     ? Number(advancement.levelsGained ?? 0)
                     : 0;
                 const pathwayCeiling = advancement?.pathwayCeiling;
-                const cap = pathwayCeiling !== null && pathwayCeiling !== undefined
+                const baseCap = pathwayCeiling !== null && pathwayCeiling !== undefined
                     ? Math.min(10, Number(pathwayCeiling))
                     : Math.min(10, Number(attribute.baseCap ?? 0) + normalLevels);
-
-                attribute.cap = cap;
+                attribute.cap = Math.min(10, baseCap + (attributeCapIncreases[attributeName] ?? 0));
             }
         }
     }

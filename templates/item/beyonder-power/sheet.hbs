@@ -433,6 +433,10 @@
                                         <label class="new-resource-tied-double"><input type="checkbox" data-power-field="newResourceTiedDoubleDice" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#if modifier.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Double the Dice</span></label>
                                         <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.description}}" data-power-field="newResourceTiedDescription" data-power-tied-index="{{modifier.index}}" data-power-version="base" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
                                     {{/if}}
+                                    {{#if modifier.isIncreaseAttributeCap}}
+                                    <label>Attribute<select data-power-field="newResourceTiedAttributeKey" data-power-tied-index="{{modifier.index}}" data-power-version="base">{{#each modifier.attributeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                    <label>Increase by<input type="number" min="1" max="10" step="1" value="{{modifier.modifier}}" data-power-field="newResourceTiedModifier" data-power-tied-index="{{modifier.index}}" data-power-version="base"></label>
+                                    {{/if}}
                                     {{#if modifier.isAttackModifiers}}
                                         <div class="attack-modifier-tracks">
                                             {{#each modifier.attackModifiers as |setting track|}}
@@ -605,6 +609,10 @@
                                     <label class="beyonder-power-ability-default"><input type="checkbox" data-power-toggle-tied-field="doubleDice" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base" {{#if modifier.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Double the Dice</span></label>
                                     <label>Applies when<input type="text" maxlength="200" value="{{modifier.description}}" data-power-toggle-tied-field="description" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
                                     {{/if}}
+                                    {{#if modifier.isIncreaseAttributeCap}}
+                                    <label>Attribute<select data-power-toggle-tied-field="attributeKey" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base">{{#each modifier.attributeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                    <label>Increase by<input type="number" min="1" max="10" step="1" value="{{modifier.modifier}}" data-power-toggle-tied-field="modifier" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label>
+                                    {{/if}}
                                     {{#if modifier.isAttackModifiers}}
                                     <div class="attack-modifier-tracks">{{#each modifier.attackTracks as |setting|}}<section class="attack-modifier-track"><h4>{{setting.track}}</h4>
                                         <label>Extra Dice<input type="number" min="-100" max="100" value="{{setting.modifier}}" data-power-toggle-tied-field="attackModifiers.{{setting.track}}.modifier" data-power-toggle-index="{{../../index}}" data-power-toggle-tied-index="{{../index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
@@ -748,6 +756,23 @@
                         </div>
                     </details>
                     {{/if}}
+                </details>
+                {{/if}}
+                {{#if baseModifierSections.increaseAttributeCap}}
+                <details class="beyonder-power-modifier-subsection attribute-cap-increase-settings" data-view-state-key="base-attribute-cap-increases">
+                    <summary>Increase Attribute Cap <button type="button" class="modifier-section-remove" title="Remove Attribute Cap modifier" data-power-modifier-section-action="remove" data-power-modifier-type="increaseAttributeCap" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Raises the selected attribute cap, up to the normal maximum of 10.</p>
+                    {{#each baseAttributeCapIncreases as |entry|}}
+                    <div class="damage-immunity-fields">
+                        <label>Attribute<select data-power-attribute-cap-field="target" data-power-attribute-cap-index="{{entry.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each entry.targetOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                        <label>Increase by<input type="number" min="1" max="10" step="1" value="{{entry.amount}}" data-power-attribute-cap-field="amount" data-power-attribute-cap-index="{{entry.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
+                        <button type="button" data-power-attribute-cap-action="remove" data-power-attribute-cap-index="{{entry.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                    </div>
+                    {{/each}}
+                    <div class="damage-immunity-fields attribute-cap-add">
+                        <label>Add Attribute<select data-power-attribute-cap-target data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each baseAttributeCapTargetOptions as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}</select></label>
+                        <button type="button" data-power-attribute-cap-action="add" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>+</button>
+                    </div>
                 </details>
                 {{/if}}
             </div>
@@ -1199,6 +1224,10 @@
                                                             <label class="new-resource-tied-double"><input type="checkbox" data-power-field="newResourceTiedDoubleDice" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" {{#if modifier.doubleDice}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}><span>Double the Dice</span></label>
                                                             <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.description}}" data-power-field="newResourceTiedDescription" data-power-tied-index="{{modifier.index}}" data-power-version="{{../index}}" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
                                                         {{/if}}
+                                                        {{#if modifier.isIncreaseAttributeCap}}
+                                                            <label>Attribute<select data-power-field="newResourceTiedAttributeKey" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}">{{#each modifier.attributeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                                            <label>Increase by<input type="number" min="1" max="10" step="1" value="{{modifier.modifier}}" data-power-field="newResourceTiedModifier" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}"></label>
+                                                        {{/if}}
                                                         {{#if modifier.isAttackModifiers}}
                                                             <div class="attack-modifier-tracks">
                                                                 {{#each modifier.attackModifiers as |setting track|}}
@@ -1446,6 +1475,23 @@
                                             </div>
                                         </details>
                                         {{/if}}
+                                    </details>
+                                    {{/if}}
+                                    {{#if upgrade.modifierSections.increaseAttributeCap}}
+                                    <details class="beyonder-power-modifier-subsection attribute-cap-increase-settings" data-view-state-key="upgrade-{{upgrade.index}}-attribute-cap-increases">
+                                        <summary>Increase Attribute Cap <button type="button" class="modifier-section-remove" title="Remove Attribute Cap modifier" data-power-modifier-section-action="remove" data-power-modifier-type="increaseAttributeCap" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>Raises the selected attribute cap, up to the normal maximum of 10.</p>
+                                        {{#each upgrade.attributeCapIncreases as |entry|}}
+                                        <div class="damage-immunity-fields">
+                                            <label>Attribute<select data-power-attribute-cap-field="target" data-power-attribute-cap-index="{{entry.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}>{{#each entry.targetOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
+                                            <label>Increase by<input type="number" min="1" max="10" step="1" value="{{entry.amount}}" data-power-attribute-cap-field="amount" data-power-attribute-cap-index="{{entry.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                            <button type="button" data-power-attribute-cap-action="remove" data-power-attribute-cap-index="{{entry.index}}" data-power-version="{{../index}}" {{#unless @root.editable}}disabled{{/unless}}>Remove</button>
+                                        </div>
+                                        {{/each}}
+                                        <div class="damage-immunity-fields attribute-cap-add">
+                                            <label>Add Attribute<select data-power-attribute-cap-target data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>{{#each upgrade.attributeCapTargetOptions as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}</select></label>
+                                            <button type="button" data-power-attribute-cap-action="add" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>+</button>
+                                        </div>
                                     </details>
                                     {{/if}}
                                 </div>

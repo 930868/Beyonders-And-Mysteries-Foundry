@@ -3,6 +3,7 @@ import {
     ABILITY_CATEGORY_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
     ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS,
+    ATTRIBUTE_CAP_TARGET_OPTIONS,
     INTEGRITY_RECOVERY_TARGETS,
     NEW_RESOURCE_TIED_MODIFIER_TYPES,
     DAMAGE_TYPE_OPTIONS,
@@ -16,7 +17,8 @@ import {
     normalizeIntegrityRecovery,
     normalizeIgnoreConditions,
     normalizeNewResource,
-    normalizePowerToggles
+    normalizePowerToggles,
+    normalizeAttributeCapIncreases
 } from "../models/beyonderPower.js";
 
 export const ABILITY_GROUPS = Object.freeze([
@@ -111,8 +113,17 @@ export function makeModifierSectionContext(types) {
         "determinationRoll", "sequenceRoll", "reduceSanityPenalty", "reduceDamagePenalty",
         "reduceDigestionTarget", "integrityRecovery", "damageImmunities", "damageLevelConversion",
         "changeAbilityCategory", "ignoreConditions",
-        "onTheBrink", "endOfRoundCard", "newResource", "toggle"
+        "increaseAttributeCap", "onTheBrink", "endOfRoundCard", "newResource", "toggle"
     ].map(type => [type, selected.has(type)]));
+}
+
+export function makeAttributeCapIncreaseContext(entries) {
+    return normalizeAttributeCapIncreases(entries).map((entry, index) => ({
+        ...entry,
+        index,
+        targetLabel:ATTRIBUTE_CAP_TARGET_OPTIONS.find(option => option.value === entry.target)?.label ?? entry.target,
+        targetOptions:ATTRIBUTE_CAP_TARGET_OPTIONS.map(option => ({...option, selected:option.value === entry.target}))
+    }));
 }
 
 export function buildAbilityCategoryChangeOptions(entries) {
@@ -284,6 +295,8 @@ export function makeNewResourceContext(value, premadeRolls = []) {
             isDamageImmunities:modifier.modifierType === "damageImmunities",
             isDamageLevelConversion:modifier.modifierType === "damageLevelConversion",
             isChangeAbilityCategory:modifier.modifierType === "changeAbilityCategory",
+            isIncreaseAttributeCap:modifier.modifierType === "increaseAttributeCap",
+            attributeCapTargetOptions:ATTRIBUTE_CAP_TARGET_OPTIONS.map(option => ({...option, selected:option.value === modifier.attributeKey})),
             damageLevelConversions:buildDamageLevelConversionOptions(modifier.damageLevelConversions),
             abilityCategoryChanges:buildAbilityCategoryChangeOptions(modifier.abilityCategoryChanges).selected,
             availableAbilityCategoryChanges:buildAbilityCategoryChangeOptions(modifier.abilityCategoryChanges).available,

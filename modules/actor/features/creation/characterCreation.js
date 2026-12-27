@@ -29,11 +29,12 @@ const ATTRIBUTE_CATEGORIES = Object.freeze([
     {key:"mental", label:"Mental", members:["perception", "intelligence", "wisdom"]}
 ]);
 const ABILITY_CATEGORIES = Object.freeze([
-    {key:"talents", label:"Talents", points:13},
-    {key:"skills", label:"Skills", points:8},
-    {key:"knowledges", label:"Knowledges", points:5}
+    {key:"talents", label:"Talents"},
+    {key:"skills", label:"Skills"},
+    {key:"knowledges", label:"Knowledges"}
 ]);
 const IMPORTANCE_POINTS = Object.freeze({Primary:7, Secondary:5, Tertiary:3});
+const ABILITY_IMPORTANCE_POINTS = Object.freeze({Primary:13, Secondary:8, Tertiary:5});
 const RESOURCE_ECONOMY = Object.freeze([
     {starting:"Nothing", weekly:"Nothing", pence:0},
     {starting:"40 Soli", weekly:"15 Soli", pence:480},
@@ -189,7 +190,8 @@ export function getCharacterCreationCosts(draftSource, advantageItems = []) {
     let abilityCost = 0;
     for (const category of ABILITY_CATEGORIES) {
         const points = Object.values(draft.abilityScores[category.key] ?? {}).reduce((sum, value) => sum + safeInt(value, 0, 0, 5), 0);
-        const extra = Math.max(0, points - category.points);
+        const freePoints = ABILITY_IMPORTANCE_POINTS[draft.abilityImportance[category.key]];
+        const extra = Math.max(0, points - freePoints);
         abilityCostByCategory[category.key] = extra * 2;
         abilityCost += extra * 2;
     }
@@ -259,7 +261,7 @@ export function buildCharacterCreationContext(source, actor, pathwayItem = null)
             ...category,
             importance:draft.abilityImportance[category.key],
             points,
-            freePoints:category.points,
+            freePoints:ABILITY_IMPORTANCE_POINTS[draft.abilityImportance[category.key]],
             extraCost:costs.abilityCostByCategory[category.key],
             entries:options.map(key => ({
                 key,

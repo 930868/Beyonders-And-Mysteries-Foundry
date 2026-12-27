@@ -2,6 +2,8 @@ import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
     ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS,
+    ATTRIBUTE_CAP_TARGET_OPTIONS,
+    changeAttributeCapIncreases,
     isValidAttributeModifierTarget,
     BEYONDER_POWER_BASE_POOL_TYPES,
     BEYONDER_MODIFIER_TYPES,
@@ -35,6 +37,7 @@ import {
     normalizeDamageLevelConversions,
     normalizeAbilityCategoryChanges,
     normalizeIgnoreConditions,
+    normalizeAttributeCapIncreases,
     createDefaultNewResource,
     createDefaultAdditionalResource,
     normalizeNewResource,
@@ -60,6 +63,7 @@ import {
     makeNewResourceContext,
     makePowerToggleContext,
     makeIntegrityRecoveryContext,
+    makeAttributeCapIncreaseContext,
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
 
@@ -183,6 +187,7 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
         if (unspecifiedRoll.modifier || unspecifiedRoll.difficultyReduction || unspecifiedRoll.automaticSuccesses || unspecifiedRoll.description ||
             unspecifiedRoll.additionalRules.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses || rule.description)) types.add("unspecifiedRoll");
         if (normalizeIgnoreConditions(source?.ignoreConditions).length) types.add("ignoreConditions");
+        if (normalizeAttributeCapIncreases(effectiveVersion.attributeCapIncreases).length) types.add("increaseAttributeCap");
         const brinkModifier = normalizeOnTheBrinkModifier(source?.onTheBrinkModifier);
         if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
         if (normalizePowerToggles(effectiveVersion.toggles).length) types.add("toggle");
@@ -215,6 +220,7 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
     if (Object.values(normalizeDamageLevelConversions(source?.damageLevelConversions ?? system?.damageLevelConversions)).some(rules => rules.length)) types.add("damageLevelConversion");
     if (normalizeAbilityCategoryChanges(source?.abilityCategoryChanges ?? system?.abilityCategoryChanges).length) types.add("changeAbilityCategory");
     if (normalizeIgnoreConditions(source?.ignoreConditions).length) types.add("ignoreConditions");
+    if (normalizeAttributeCapIncreases(upgrade ? effectiveVersion.attributeCapIncreases : source?.attributeCapIncreases).length) types.add("increaseAttributeCap");
     const brinkModifier = normalizeOnTheBrinkModifier(source?.onTheBrinkModifier);
     if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
     if (String(source?.endOfRoundCard ?? "").trim()) types.add("endOfRoundCard");
@@ -296,6 +302,9 @@ function makeModifierSnapshot(system, upgrade = null) {
         ignoreConditions:normalizeIgnoreConditions(upgrade
             ? getIgnoreConditionsForUpgrade(upgrade, system.upgrades ?? [], system.ignoreConditions)
             : system.ignoreConditions),
+        attributeCapIncreases:normalizeAttributeCapIncreases(upgrade
+            ? effectiveVersion.attributeCapIncreases
+            : system.attributeCapIncreases),
         endOfRoundCard:String(upgrade
             ? effectiveVersion.endOfRoundCard
             : source?.endOfRoundCard ?? ""),
@@ -392,6 +401,7 @@ function propagateModifierChangesToLowerVersions(systemBefore, systemAfter, sour
 
         for (const [key, configuredKey] of [
             ["integrityRecovery", "integrityRecoveryConfigured"],
+            ["attributeCapIncreases", "attributeCapIncreasesConfigured"],
             ["attackModifiers", "attackModifiersConfigured"],
             ["damagePenaltyReduction", "damagePenaltyReductionConfigured"],
             ["digestionTargetReduction", "digestionTargetReductionConfigured"],
@@ -600,6 +610,8 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
         damageLevelConversions:buildDamageLevelConversionOptions(damageLevelConversions),
         abilityCategoryChanges:buildAbilityCategoryChangeOptions(abilityCategoryChanges).selected,
         availableAbilityCategoryChanges:buildAbilityCategoryChangeOptions(abilityCategoryChanges).available,
+        attributeCapIncreases:makeAttributeCapIncreaseContext(effectiveVersion.attributeCapIncreases),
+        attributeCapTargetOptions:ATTRIBUTE_CAP_TARGET_OPTIONS,
         ignoreConditions:ignoreConditionContext.selected,
         availableIgnoreConditions:ignoreConditionContext.available,
         newResource:makeNewResourceContext(newResource, preMadeRolls),
@@ -682,6 +694,8 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         context.baseDamagePenaltyReduction = normalizeDamagePenaltyReduction(system.damagePenaltyReduction);
         context.baseDigestionTargetReduction = Math.max(0, Math.trunc(Number(system.digestionTargetReduction) || 0));
         context.baseOnTheBrinkModifier = normalizeOnTheBrinkModifier(system.onTheBrinkModifier);
+        context.baseAttributeCapIncreases = makeAttributeCapIncreaseContext(system.attributeCapIncreases);
+        context.baseAttributeCapTargetOptions = ATTRIBUTE_CAP_TARGET_OPTIONS;
         context.baseNewResource = makeNewResourceContext(system.newResource, system.preMadeRolls ?? []);
         context.baseToggles = makePowerToggleContext(system.toggles, getPowerTogglePremadeRollOptions(system));
         context.baseModifierSections = makeModifierSectionContext(getPowerModifierTypes(system));
@@ -883,6 +897,16 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 event.stopPropagation();
                 void this._onIgnoreConditionAction(event);
             });
+        });
+        this.element.querySelectorAll("[data-power-attribute-cap-action]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onAttributeCapIncreaseAction(event);
+            });
+        });
+        this.element.querySelectorAll("[data-power-attribute-cap-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onAttributeCapIncreaseFieldChange(event));
         });
 
         this.element.querySelector("[data-add-power-upgrade]")?.addEventListener("click", event => {
@@ -1298,6 +1322,14 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     : normalizeIgnoreConditions(originalSystem.ignoreConditions);
             setVersionValue("ignoreConditions", settings);
             setVersionValue("ignoreConditionsConfigured", true);
+        } else if (type === "increaseAttributeCap") {
+            const settings = action === "remove"
+                ? []
+                : upgrade
+                    ? effectiveVersion.attributeCapIncreases
+                    : normalizeAttributeCapIncreases(originalSystem.attributeCapIncreases);
+            setVersionValue("attributeCapIncreases", settings);
+            setVersionValue("attributeCapIncreasesConfigured", true);
         } else if (type === "endOfRoundCard") {
             const inheritedContent = upgrade
                 ? effectiveVersion.endOfRoundCard
@@ -1384,6 +1416,110 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         upgrade.ignoreConditionsConfigured = true;
         upgrade.modifierTypes = [...new Set([...getPowerModifierTypes(originalSystem, originalSystem.upgrades?.[index]), "ignoreConditions"])];
         upgrade.modifierTypesConfigured = true;
+        const systemAfter = cloneData(originalSystem);
+        systemAfter.upgrades = upgrades;
+        await this.item.update({
+            "system.upgrades":propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(upgrade.sequence))
+        });
+    }
+
+    async _onAttributeCapIncreaseAction(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const version = button.dataset.powerVersion ?? "base";
+        const action = button.dataset.powerAttributeCapAction;
+        const originalSystem = this.item.system;
+        const upgrades = cloneData(originalSystem.upgrades);
+        const upgradeIndex = version === "base" ? -1 : Number(version);
+        const upgrade = upgradeIndex >= 0 ? upgrades[upgradeIndex] : null;
+        if (upgradeIndex >= 0 && !upgrade) return;
+        const effective = upgrade ? getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence)) : null;
+        const current = upgrade
+            ? upgrade.attributeCapIncreasesConfigured === true
+                ? normalizeAttributeCapIncreases(upgrade.attributeCapIncreases)
+                : effective.attributeCapIncreases
+            : normalizeAttributeCapIncreases(originalSystem.attributeCapIncreases);
+        const entries = changeAttributeCapIncreases(current, {
+            action,
+            target:button.closest(".attribute-cap-add")?.querySelector("[data-power-attribute-cap-target]")?.value,
+            index:Number(button.dataset.powerAttributeCapIndex)
+        });
+        if (!entries) return;
+
+        this._saveScrollPosition();
+        if (!upgrade) {
+            const systemAfter = cloneData(originalSystem);
+            systemAfter.attributeCapIncreases = entries;
+            systemAfter.attributeCapIncreasesConfigured = true;
+            systemAfter.modifierTypes = [...new Set([...getPowerModifierTypes(originalSystem), "increaseAttributeCap"])];
+            systemAfter.modifierTypesConfigured = true;
+            systemAfter.upgrades = propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(originalSystem.sequence));
+            await this.item.update({
+                "system.attributeCapIncreases":entries,
+                "system.attributeCapIncreasesConfigured":true,
+                "system.modifierTypes":systemAfter.modifierTypes,
+                "system.modifierTypesConfigured":true,
+                "system.upgrades":systemAfter.upgrades
+            });
+            return;
+        }
+        upgrade.attributeCapIncreases = entries;
+        upgrade.attributeCapIncreasesConfigured = true;
+        upgrade.modifierTypes = [...new Set([...getPowerModifierTypes(originalSystem, upgrade, effective), "increaseAttributeCap"])];
+        upgrade.modifierTypesConfigured = true;
+        const systemAfter = cloneData(originalSystem);
+        systemAfter.upgrades = upgrades;
+        await this.item.update({
+            "system.upgrades":propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(upgrade.sequence))
+        });
+    }
+
+    async _onAttributeCapIncreaseFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const version = field.dataset.powerVersion ?? "base";
+        const index = Number(field.dataset.powerAttributeCapIndex);
+        const property = field.dataset.powerAttributeCapField;
+        const originalSystem = this.item.system;
+        const upgrades = cloneData(originalSystem.upgrades);
+        const upgradeIndex = version === "base" ? -1 : Number(version);
+        const upgrade = upgradeIndex >= 0 ? upgrades[upgradeIndex] : null;
+        if (upgradeIndex >= 0 && !upgrade) return;
+        const effective = upgrade ? getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence)) : null;
+        const entries = upgrade
+            ? upgrade.attributeCapIncreasesConfigured === true
+                ? normalizeAttributeCapIncreases(upgrade.attributeCapIncreases)
+                : effective.attributeCapIncreases
+            : normalizeAttributeCapIncreases(originalSystem.attributeCapIncreases);
+        const entry = entries[index];
+        if (!entry || !Object.hasOwn({target:1, amount:1}, property)) return;
+        if (property === "target") {
+            if (!ATTRIBUTE_CAP_TARGET_OPTIONS.some(option => option.value === field.value)) return;
+            entry.target = field.value;
+        } else {
+            const amount = Number(field.value);
+            if (!Number.isInteger(amount) || amount < 1 || amount > 10) {
+                field.value = String(entry.amount);
+                ui.notifications.warn("Attribute cap increases must be whole numbers from 1 to 10.");
+                return;
+            }
+            entry.amount = amount;
+        }
+        this._saveScrollPosition();
+        if (!upgrade) {
+            const systemAfter = cloneData(originalSystem);
+            systemAfter.attributeCapIncreases = entries;
+            systemAfter.attributeCapIncreasesConfigured = true;
+            systemAfter.upgrades = propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(originalSystem.sequence));
+            await this.item.update({
+                "system.attributeCapIncreases":entries,
+                "system.attributeCapIncreasesConfigured":true,
+                "system.upgrades":systemAfter.upgrades
+            });
+            return;
+        }
+        upgrade.attributeCapIncreases = entries;
+        upgrade.attributeCapIncreasesConfigured = true;
         const systemAfter = cloneData(originalSystem);
         systemAfter.upgrades = upgrades;
         await this.item.update({
@@ -1621,6 +1757,9 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     "onTheBrinkModifier.difficultyReduction":[0, 9],
                     "onTheBrinkModifier.automaticSuccesses":[0, 100]
                 };
+                if (isTiedProperty && currentTied.modifierType === "increaseAttributeCap") {
+                    numericLimits.modifier = [1, 10];
+                }
                 if (Object.hasOwn(numericLimits, key) && value !== null) {
                     const [minimum, maximum] = numericLimits[key];
                     if (!Number.isInteger(value) || value < minimum || value > maximum) {
