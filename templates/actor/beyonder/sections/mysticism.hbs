@@ -38,6 +38,9 @@
             </section>
             <section class="beyonder-power-list mysticism-ritual" data-view-state-key="mysticism-ritual">
                 <h2>Ritualistic Magic</h2>
+                <div class="ritual-history-actions">
+                    <button type="button" class="ritual-history-button" data-open-ritual-history>History ({{ritualMagic.history.length}})</button>
+                </div>
                 <div class="ritual-content">
                 <div class="ritual-settings">
                     <label>Effect Sequence
@@ -62,12 +65,12 @@
                         <select data-ritual-setting="sacrifice" {{#if ritualMagic.settingsDisabled}}disabled{{/if}} {{#unless editable}}disabled{{/unless}}>
                             {{#each ritualMagic.sacrificeOptions as |option|}}<option value="{{option.value}}" title="{{#if option.perHundred}}+1 automatic success, Transgression, and Stability per 100 souls{{else}}+{{option.automaticSuccesses}} automatic successes; +{{option.transgressions}} Transgression; +{{option.stability}} Stability{{/if}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
                         </select>
-                    </label>
-                    {{#if ritualMagic.showSoulAmount}}
-                        <label>100-soul units (max {{ritualMagic.maxSoulHundreds}})
+                        {{#if ritualMagic.showSoulAmount}}
+                            <span class="ritual-soul-amount-label">100-soul units (max {{ritualMagic.maxSoulHundreds}})</span>
                             <input type="number" min="1" max="{{ritualMagic.maxSoulHundreds}}" step="1" inputmode="numeric" data-ritual-setting="soulHundreds" value="{{ritualMagic.settings.soulHundreds}}" {{#if ritualMagic.settingsDisabled}}disabled{{/if}} {{#unless editable}}disabled{{/unless}}>
-                        </label>
-                    {{/if}}
+                        {{/if}}
+                    </label>
+                    <p class="ritual-target-failure"><strong>Target's catastrophic failure:</strong> {{ritualMagic.targetFailure}}</p>
                 </div>
                 <div class="ritual-rule-summary">
                     <span>Gap <strong>{{ritualMagic.rules.gap}}</strong></span>
@@ -77,7 +80,7 @@
                     <span>Spirituality <strong>{{ritualMagic.rules.spiritualityCost}}</strong></span>
                     <span>Sacrifice <strong>+{{ritualMagic.sacrificeSuccesses}} / +{{ritualMagic.rules.sacrificeTransgressions}}T +{{ritualMagic.rules.sacrificeStability}}S</strong></span>
                 </div>
-                <p class="ritual-target-failure"><strong>Target's catastrophic failure:</strong> {{ritualMagic.targetFailure}}</p>
+                <div class="ritual-status-row">
                 {{#if ritualMagic.hasCurrent}}
                     <div class="ritual-progress">
                         <span>{{ritualMagic.currentStepLabel}}</span>
@@ -85,6 +88,7 @@
                         {{#if ritualMagic.suspended}}<em>{{#if ritualMagic.suspensionExpired}}Suspension expired; resuming will forfeit the ritual.{{else}}Suspended. Resume within one in-world day.{{/if}}</em>{{/if}}
                     </div>
                 {{/if}}
+                </div>
                 <div class="ritual-steps" aria-label="Ritual steps">
                     {{#each ritualMagic.steps as |step|}}
                         <div class="ritual-step {{#if step.completed}}complete{{/if}} {{#if step.isCurrent}}current{{/if}}" title="{{step.description}}">
@@ -110,9 +114,6 @@
                     {{/each}}
                 </div>
                 <div class="ritual-footer-actions">
-                    <div class="ritual-history-actions">
-                        <button type="button" class="ritual-history-button" data-open-ritual-history>History ({{ritualMagic.history.length}})</button>
-                    </div>
                     {{#if ritualMagic.canSuspend}}
                         <button type="button" class="ritual-suspend-button" data-ritual-suspend {{#unless editable}}disabled{{/unless}}>Suspend Ritual</button>
                     {{/if}}
@@ -124,9 +125,5 @@
                     {{/if}}
                 </div>
                 </div>
-            </section>
-            <section class="beyonder-power-list mysticism-divination" data-view-state-key="mysticism-divination">
-                <h2>Divination</h2>
-                <p>Divination tools will be added here.</p>
             </section>
         </div>

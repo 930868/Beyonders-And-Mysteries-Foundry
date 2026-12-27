@@ -2078,15 +2078,17 @@ h3 {
 .beyonder-sheet .mysticism-page {
     display:grid;
     grid-template-columns:repeat(4,minmax(0,1fr));
-    grid-template-rows:minmax(0,1.86fr) minmax(0,1fr);
-    align-content:stretch;
+    grid-template-rows:minmax(100%,auto);
+    align-content:start;
     align-items:stretch;
     gap:10px;
+    overflow-y:auto;
+    overflow-x:hidden;
 }
 
 .beyonder-sheet .mysticism-convergence {
     grid-column:1;
-    grid-row:1 / 3;
+    grid-row:1;
     align-items:stretch;
     gap:4px;
     justify-content:space-between;
@@ -2234,8 +2236,7 @@ h3 {
     cursor:not-allowed;
 }
 
-.beyonder-sheet .mysticism-ritual,
-.beyonder-sheet .mysticism-divination {
+.beyonder-sheet .mysticism-ritual {
     grid-column:2 / 5;
     min-width:0;
     min-height:0;
@@ -2249,6 +2250,7 @@ h3 {
     flex-direction:column;
     align-items:stretch;
     gap:4px;
+    min-height:min-content;
     overflow:visible;
 }
 
@@ -2257,21 +2259,16 @@ h3 {
     flex:1 1 auto;
     flex-direction:column;
     align-items:stretch;
-    gap:4px;
-    min-height:0;
-    overflow-y:auto;
-    scrollbar-width:thin;
-    scrollbar-color:#c3a067 transparent;
-}
-
-.beyonder-sheet .mysticism-divination {
-    grid-row:2;
+    gap:9px;
+    min-height:min-content;
+    padding-bottom:4px;
+    overflow:visible;
 }
 
 .beyonder-sheet .ritual-settings {
     display:grid;
-    grid-template-columns:repeat(5,minmax(0,1fr));
-    gap:4px;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:6px;
 }
 
 .beyonder-sheet .ritual-settings label {
@@ -2294,24 +2291,39 @@ h3 {
     font-size:11px;
 }
 
+.beyonder-sheet .ritual-settings .ritual-soul-amount-label {
+    margin-top:3px;
+    color:#a0896f;
+    font-size:9px;
+}
+
+.beyonder-sheet .ritual-settings .ritual-target-failure {
+    display:flex;
+    align-items:center;
+    grid-column:span 3;
+    min-width:0;
+    padding:5px 8px;
+    border:1px solid #806c4d;
+    background:#211f27;
+}
+
 .beyonder-sheet .ritual-rule-summary {
     display:grid;
-    grid-template-columns:repeat(6,minmax(0,1fr));
-    gap:3px;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:5px;
 }
 
 .beyonder-sheet .ritual-rule-summary > span {
     display:flex;
     align-items:center;
     justify-content:space-between;
-    gap:3px;
+    gap:8px;
     min-width:0;
-    padding:3px 4px;
+    padding:6px 8px;
     border:1px solid #806c4d;
     background:#211f27;
     color:#a0896f;
-    font-size:10px;
-    white-space:nowrap;
+    font-size:11px;
 }
 
 .beyonder-sheet .ritual-rule-summary strong {
@@ -2330,11 +2342,20 @@ h3 {
     color:#c3a067;
 }
 
+.beyonder-sheet .ritual-status-row {
+    display:flex;
+    align-items:stretch;
+    gap:8px;
+    min-width:0;
+}
+
 .beyonder-sheet .ritual-progress {
     display:flex;
+    flex:1 1 300px;
     align-items:center;
     justify-content:space-between;
     gap:8px;
+    min-width:0;
     padding:3px 6px;
     border:1px solid #806c4d;
     background:#25232c;
@@ -2353,25 +2374,51 @@ h3 {
 
 .beyonder-sheet .ritual-steps {
     display:grid;
-    grid-template-columns:repeat(6,minmax(0,1fr));
+    flex:1 1 auto;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    grid-template-rows:repeat(2,minmax(90px,1fr));
     align-items:stretch;
-    gap:4px;
+    gap:7px;
+    min-height:190px;
+    counter-reset:ritual-step;
 }
 
 .beyonder-sheet .ritual-step {
+    position:relative;
     display:flex;
     flex-direction:column;
-    justify-content:space-between;
-    gap:3px;
+    justify-content:flex-start;
+    gap:6px;
     min-width:0;
-    min-height:48px;
-    padding:4px;
+    min-height:90px;
+    padding:8px;
     border:1px solid #514639;
     background:#211f27;
+    counter-increment:ritual-step;
+}
+
+.beyonder-sheet .ritual-step::before {
+    position:absolute;
+    top:6px;
+    right:7px;
+    display:grid;
+    place-items:center;
+    width:19px;
+    height:19px;
+    border:1px solid #514639;
+    border-radius:50%;
+    color:#a0896f;
+    content:counter(ritual-step);
+    font-size:10px;
 }
 
 .beyonder-sheet .ritual-step.current {
     border-color:#c3a067;
+}
+
+.beyonder-sheet .ritual-step.current::before {
+    border-color:#c3a067;
+    color:#c3a067;
 }
 
 .beyonder-sheet .ritual-step.complete {
@@ -2380,31 +2427,34 @@ h3 {
 
 .beyonder-sheet .ritual-step-label {
     min-width:0;
+    padding-right:24px;
     color:#c3a067;
     font-family:"BeyondFancy";
-    font-size:10px;
-    line-height:1.1;
+    font-size:13px;
+    line-height:1.2;
 }
 
 .beyonder-sheet .ritual-step-pool {
     color:#a0896f;
-    font-size:8px;
-    line-height:1.05;
+    font-size:10px;
+    line-height:1.2;
 }
 
 .beyonder-sheet .ritual-step button,
 .beyonder-sheet .ritual-suspend-button {
-    min-height:22px;
-    padding:2px 4px;
+    min-height:26px;
+    margin-top:auto;
+    padding:3px 7px;
     border:1px solid #806c4d;
     background:#1b1a21;
     color:#ece3d3;
     font-family:"BeyondFancy";
-    font-size:10px;
+    font-size:11px;
 }
 
 .beyonder-sheet .ritual-closing-actions {
     display:flex;
+    margin-top:auto;
     gap:2px;
 }
 
@@ -2423,8 +2473,33 @@ h3 {
 
 .beyonder-sheet .ritual-step-result {
     color:#b5c293;
-    font-size:10px;
-    text-align:center;
+    margin-top:auto;
+    font-size:12px;
+    text-align:left;
+}
+
+@media (max-width:900px) {
+    .beyonder-sheet .ritual-status-row {
+        flex-wrap:wrap;
+    }
+
+    .beyonder-sheet .ritual-settings {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+
+    .beyonder-sheet .ritual-settings .ritual-target-failure {
+        grid-column:1 / -1;
+    }
+
+    .beyonder-sheet .ritual-rule-summary {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+    }
+
+    .beyonder-sheet .ritual-steps {
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        grid-template-rows:repeat(3,minmax(82px,1fr));
+        min-height:250px;
+    }
 }
 
 .beyonder-sheet .ritual-missing-components {
@@ -2467,6 +2542,26 @@ h3 {
     display:flex;
     justify-content:flex-start;
     margin:0;
+}
+
+.beyonder-sheet .mysticism-ritual > .ritual-history-actions {
+    position:absolute;
+    top:6px;
+    right:10px;
+    z-index:2;
+    justify-content:flex-end;
+}
+
+.beyonder-sheet .mysticism-ritual > .ritual-history-actions .ritual-history-button {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    box-sizing:border-box;
+    width:96px;
+    min-height:22px;
+    border:1px solid #806c4d;
+    background:#211f27;
+    text-decoration:none;
 }
 
 .beyonder-sheet .ritual-history-button {
@@ -2542,12 +2637,6 @@ h3 {
 .ritual-history-dialog .ritual-history-list > .empty {
     padding:12px;
     text-align:center;
-}
-
-.beyonder-sheet .mysticism-divination > p {
-    margin:3px 0;
-    color:#a0896f;
-    font-size:11px;
 }
 
 .ritual-roll-note {
