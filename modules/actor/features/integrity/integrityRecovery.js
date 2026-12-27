@@ -96,8 +96,58 @@ export async function applyIntegrityHealing(actor, amounts) {
     });
 }
 
-/** Apply one or more configured recovery sources, prompting for any blank amounts. */
-export async function applyConfiguredIntegrityRecovery(actor, sources, {canEdit = actor?.isOwner === true} = {}) {
+/** Apply one or more configured recovery sources to their selected recipients. */
+export async function applyConfiguredIntegrityRecovery(actor, sources, {targetActor = null, rollIndex = null} = {}) {
+    const recipientSources = new Map();
+    for (const [sourceIndex, source] of Array.from(sources ?? []).entries()) {
+        if (source?.integrityRecovery?.enabled !== true) continue;
+        const recovery = normalizeIntegrityRecovery(source.integrityRecovery);
+        const entries = recovery.entries.filter(entry => !entry.rollIndex || entry.rollIndex === String(rollIndex ?? ""));
+        for (const [entryIndex, entry] of entries.entries()) {
+            let recipients = [];
+            if (entry.target === "target") recipients = targetActor ? [targetActor] : [];
+            else if (entry.target === "both") recipients = targetActor ? [actor, targetActor] : [actor];
+            else recipients = [actor];
+            for (const recipient of recipients.filter(Boolean)) {
+                const recipientId = String(recipient.id ?? recipient.uuid ?? "actor");
+                if (!recipientSources.has(recipientId)) recipientSources.set(recipientId, {actor:recipient, sources:[]});
+                recipientSources.get(recipientId).sources.push({
+                    id:`${source.id ?? source.name ?? sourceIndex}:${entryIndex}`,
+                    name:String(source.name ?? "Integrity Recovery"),
+                    integrityRecovery:{enabled:true, ...entry, entries:[entry]}
+                });
+            }
+        }
+    }
+    if (!recipientSources.size) return null;
+    const results = [];
+    for (const {actor:recipient, sources:recipientRecoverySources} of recipientSources.values()) {
+        results.push({actor:recipient, ...await applyIntegrityRecoveryForActor(recipient, recipientRecoverySources)});
+    }
+    const healedByType = Object.fromEntries(RECOVERY_TYPES.map(type => [
+        type,
+        results.reduce((total, result) => total + (result.healedByType?.[type] ?? 0), 0)
+    ]));
+    const healedDetails = RECOVERY_TYPES.filter(type => healedByType[type] > 0)
+        .map(type => `${healedByType[type]} ${RECOVERY_TYPE_LABELS[type]}`).join(", ");
+    const healed = results.reduce((total, result) => total + (result.healed ?? 0), 0);
+    const mythicHealed = results.reduce((total, result) => total + (result.mythicHealed ?? 0), 0);
+    const names = [...new Set(results.flatMap(result => result.sourceNames ? result.sourceNames.split(", ") : []))].join(", ");
+    return {
+        requested:results.reduce((total, result) => total + (result.requested ?? 0), 0),
+        healed,
+        mythicHealed,
+        healedByType,
+        results,
+        sourceNames:names,
+        message:healed
+            ? `Healed ${healedDetails}${mythicHealed ? `, including ${mythicHealed} Mythic Integrity` : ""}${names ? ` with ${names}` : ""}.`
+            : results.map(result => result.message).filter(Boolean).join(" ") || "There is no matching Integrity damage to recover."
+    };
+}
+
+/** Apply configured recovery entries to one actor, prompting for blank amounts. */
+async function applyIntegrityRecoveryForActor(actor, sources, {canEdit = actor?.isOwner === true || globalThis.game?.user?.isGM === true} = {}) {
     const configuredSources = Array.from(sources ?? [])
         .filter(source => source?.integrityRecovery?.enabled === true)
         .map((source, index) => ({

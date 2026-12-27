@@ -79,12 +79,11 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     const originalType = type;
     const immunityResult = resolvedDamage ?? await resolveIncomingDamage(target, {levels, damageType:type, source});
     if (immunityResult.cancelled) return null;
-    if (!resolvedDamage) {
-        levels = safeCount(immunityResult.levels);
-        type = immunityResult.damageType;
-    } else {
-        type = immunityResult.damageType ?? type;
-    }
+    const segments = (resolvedDamage?.segments ?? immunityResult.segments ?? [{levels:safeCount(resolvedDamage?.levels ?? immunityResult.levels ?? levels), damageType:resolvedDamage?.damageType ?? immunityResult.damageType ?? type}])
+        .map(segment => ({levels:safeCount(segment.levels), damageType:segment.damageType}))
+        .filter(segment => segment.levels > 0 && INTEGRITY_DAMAGE_TYPES.includes(segment.damageType));
+    levels = segments.reduce((total, segment) => total + segment.levels, 0);
+    type = segments[0]?.damageType ?? type;
     const immunityNote = !resolvedDamage && immunityResult.selected?.length
         ? ` after ${immunityResult.selected.map(rule => `${rule.name}: ${rule.effectLabel}`).join(", ")}`
         : "";
@@ -105,19 +104,21 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     let appliedLevels = 0;
     const dealtByType = {bashing:0, lethal:0, aggravated:0};
 
-    for (let level = 0; level < levels; level++) {
-        // Mythic boxes absorb damage first; once full, normal Integrity fills.
-        let result = addDamageToTrack(mythicTrack, type);
-        if (!result.applied) result = addDamageToTrack(normalTrack, type);
+    for (const segment of segments) {
+        for (let level = 0; level < segment.levels; level++) {
+            // Mythic boxes absorb damage first; once full, normal Integrity fills.
+            let result = addDamageToTrack(mythicTrack, segment.damageType);
+            if (!result.applied) result = addDamageToTrack(normalTrack, segment.damageType);
 
-        // Only when every box is occupied does damage escalate existing marks.
-        if (!result.applied) {
-            result = addDamageToTrack(mythicTrack, type, true);
-            if (!result.applied) result = addDamageToTrack(normalTrack, type, true);
+            // Only when every box is occupied does damage escalate existing marks.
+            if (!result.applied) {
+                result = addDamageToTrack(mythicTrack, segment.damageType, true);
+                if (!result.applied) result = addDamageToTrack(normalTrack, segment.damageType, true);
+            }
+            if (!result.applied) break;
+            appliedLevels++;
+            dealtByType[result.dealtType]++;
         }
-        if (!result.applied) break;
-        appliedLevels++;
-        dealtByType[result.dealtType]++;
     }
 
     const nextMythicDamage = countIntegrityTrack(mythicTrack);
@@ -149,7 +150,8 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
         }
     }
 
-    const adjustmentNote = !resolvedDamage && (levels !== originalLevels || type !== originalType)
+    const adjustedTypes = new Set(segments.map(segment => segment.damageType));
+    const adjustmentNote = !resolvedDamage && (levels !== originalLevels || adjustedTypes.size !== 1 || !adjustedTypes.has(originalType))
         ? `Adjusted from ${originalLevels} ${originalType} by damage rules.`
         : "";
     const allTracks = [...mythicTrack, ...normalTrack];
@@ -167,7 +169,7 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     if (adjustmentNote) notes.push(adjustmentNote);
     if (immunityNote) notes.push(`Damage rules applied${immunityNote}.`);
     if (form) notes.push("Mythic Integrity absorbed damage first.");
-    return [`Dealt ${appliedLevels} ${typeLabels[type]} damage.`, ...breakdown, ...notes].join("\n");
+    return [`Dealt ${appliedLevels} ${typeLabels[originalType]} damage.`, ...breakdown, ...notes].join("\n");
     });
 }
 

@@ -284,9 +284,11 @@ export class AntagonistSheet extends BeyonderSheet {
         const relevantPowers = this.actor.items
             .filter(item => item.type === "BeyonderPower")
             .map(item => {
-                const abilitySetting = getBeyonderPowerAbilityModifiers(item.system, this.actor.system.pathway?.sequence?.number)
+                const currentSequence = this.actor.system.pathway?.sequence?.number;
+                const effectiveVersion = getEffectiveBeyonderPowerVersion(item.system, currentSequence);
+                const abilitySetting = getBeyonderPowerAbilityModifiers(item.system, currentSequence)
                     .find(modifier => modifier.key === abilityKey);
-                const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, this.actor.system.pathway?.sequence?.number);
+                const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, currentSequence);
                 return {
                     id:item.id,
                     name:item.name,
@@ -296,11 +298,12 @@ export class AntagonistSheet extends BeyonderSheet {
                     abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
                     abilityActiveByDefault:abilitySetting?.activeByDefault === true,
                     abilityDescription:abilitySetting?.description ?? "",
+                    abilityCategoryChange:effectiveVersion.abilityCategoryChanges?.find(change => change.abilityKey === abilityKey) ?? null,
                     attributeModifiers,
-                    integrityRecovery:getEffectiveBeyonderPowerVersion(item.system, this.actor.system.pathway?.sequence?.number).integrityRecovery
+                    integrityRecovery:effectiveVersion.integrityRecovery
                 };
             })
-            .filter(item => item.abilityModifier || item.abilityDifficultyReduction || item.abilityAutomaticSuccesses || item.attributeModifiers.some(modifier => modifier.modifier || modifier.difficultyReduction || modifier.automaticSuccesses || modifier.doubleDice));
+            .filter(item => item.abilityModifier || item.abilityDifficultyReduction || item.abilityAutomaticSuccesses || item.abilityCategoryChange || item.attributeModifiers.some(modifier => modifier.modifier || modifier.difficultyReduction || modifier.automaticSuccesses || modifier.doubleDice));
         relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {abilityKey, attributeKey}));
 
         await rollD10Pool({

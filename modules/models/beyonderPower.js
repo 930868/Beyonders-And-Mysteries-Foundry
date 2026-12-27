@@ -81,11 +81,27 @@ export const DAMAGE_TYPE_OPTIONS = Object.freeze([
     {value:"aggravated", label:"Aggravated"}
 ]);
 
+export const INTEGRITY_RECOVERY_TARGETS = Object.freeze({
+    player:"Player",
+    target:"Target",
+    both:"Both"
+});
+
 export const DAMAGE_IMMUNITY_EFFECTS = Object.freeze({
     reduce:"Reduce amount",
     change:"Change type",
     ignore:"Ignore completely"
 });
+
+export const ABILITY_CATEGORY_OPTIONS = Object.freeze({
+    talents:"Talent",
+    skills:"Skill",
+    knowledges:"Knowledge"
+});
+
+export const ABILITY_CATEGORY_ABILITY_OPTIONS = Object.freeze(BEYONDER_POWER_ABILITY_OPTIONS.filter(option => option.value.startsWith("skills.")));
+const ABILITY_CATEGORY_ABILITY_CHOICES = Object.fromEntries(ABILITY_CATEGORY_ABILITY_OPTIONS.map(option => [option.value, option.label]));
+const ABILITY_CATEGORY_CHOICES = {...ABILITY_CATEGORY_OPTIONS};
 
 /** Conditions which can have their effects ignored by an owned Power or Advantage. */
 export const IGNORE_CONDITION_OPTIONS = Object.freeze([
@@ -153,6 +169,8 @@ export const BEYONDER_MODIFIER_TYPES = Object.freeze({
     reduceDamagePenalty:"Reduce Damage Penalty",
     integrityRecovery:"Integrity Recovery",
     damageImmunities:"Damage Immunities",
+    damageLevelConversion:"Convert Damage Level",
+    changeAbilityCategory:"Change Ability Category",
     ignoreConditions:"Ignore Condition",
     endOfRoundCard:"End of Round Card",
     newResource:"New Resource",
@@ -191,6 +209,60 @@ function createDamageImmunityEntrySchema() {
     });
 }
 
+function createDamageLevelConversionEntrySchema() {
+    return new fields.SchemaField({
+        amount:new fields.NumberField({required:true, nullable:false, integer:true, min:1, max:100, initial:1}),
+        changeTo:new fields.StringField({required:true, choices:DAMAGE_TYPE_CHOICES, initial:"aggravated"}),
+        description:new fields.StringField({required:true, blank:true, initial:""})
+    });
+}
+
+export function createDamageLevelConversionSchema() {
+    return Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, new fields.ArrayField(
+        createDamageLevelConversionEntrySchema(), {initial:() => []}
+    )]));
+}
+
+export function createDefaultDamageLevelConversions() {
+    return Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, []]));
+}
+
+export function normalizeDamageLevelConversions(settings) {
+    const defaults = createDefaultDamageLevelConversions();
+    return Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, Array.from(settings?.[option.value] ?? []).map(rule => ({
+        amount:Math.max(1, Math.min(100, Math.trunc(Number(rule?.amount) || 1))),
+        changeTo:DAMAGE_TYPE_OPTIONS.some(type => type.value === rule?.changeTo) ? rule.changeTo : "aggravated",
+        description:String(rule?.description ?? "").slice(0, 200)
+    }))]));
+}
+
+export function changeDamageLevelConversionRules(settings, {damageType, action, ruleIndex = -1} = {}) {
+    if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return null;
+    const normalized = normalizeDamageLevelConversions(settings);
+    if (action === "add") normalized[damageType].push({amount:1, changeTo:damageType === "lethal" ? "aggravated" : "lethal", description:""});
+    else if (action === "remove" && Number.isInteger(ruleIndex) && normalized[damageType][ruleIndex]) normalized[damageType].splice(ruleIndex, 1);
+    else return null;
+    return normalized;
+}
+
+export function normalizeAbilityCategoryChanges(entries) {
+    const seen = new Set();
+    return Array.from(entries ?? []).flatMap(entry => {
+        const abilityKey = String(entry?.abilityKey ?? "");
+        const category = String(entry?.category ?? "");
+        if (!Object.hasOwn(ABILITY_CATEGORY_ABILITY_CHOICES, abilityKey) || !Object.hasOwn(ABILITY_CATEGORY_CHOICES, category) || seen.has(abilityKey)) return [];
+        seen.add(abilityKey);
+        return [{abilityKey, category}];
+    });
+}
+
+export function createAbilityCategoryChangesSchema() {
+    return new fields.ArrayField(new fields.SchemaField({
+        abilityKey:new fields.StringField({required:true, choices:ABILITY_CATEGORY_ABILITY_CHOICES, initial:ABILITY_CATEGORY_ABILITY_OPTIONS[0].value}),
+        category:new fields.StringField({required:true, choices:ABILITY_CATEGORY_CHOICES, initial:"talents"})
+    }), {initial:() => []});
+}
+
 /** Create the editable rule group used by a Power or Advantage. */
 export function createDamageImmunitySchema() {
     return Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, new fields.SchemaField({
@@ -210,6 +282,7 @@ export function createDefaultNewResource() {
         minimum:0,
         maximum:1,
         tiedModifiers:[],
+        additionalResources:[],
         // Retained to migrate powers that used the original single tied modifier.
         tiedEnabled:false,
         tiedThreshold:0,
@@ -222,6 +295,31 @@ export function createDefaultNewResource() {
         tiedDoubleDice:false,
         tiedDescription:""
     };
+}
+
+function createAdditionalResourceSchema() {
+    return new fields.SchemaField({
+        id:new fields.StringField({required:true, blank:true, initial:""}),
+        name:new fields.StringField({required:true, blank:true, initial:""}),
+        minimum:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        maximum:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:1}),
+        tiedModifiers:new fields.ArrayField(createNewResourceTiedModifierSchema(), {initial:() => []})
+    });
+}
+
+function normalizeAdditionalResource(source = null, index = 0) {
+    const minimum = Math.max(0, Math.min(100, Math.trunc(Number(source?.minimum) || 0)));
+    return {
+        id:String(source?.id ?? "").trim() || `resource-${index + 1}`,
+        name:String(source?.name ?? "").trim().slice(0, 80),
+        minimum,
+        maximum:Math.max(minimum, Math.max(0, Math.min(100, Math.trunc(Number(source?.maximum) || 0)))),
+        tiedModifiers:Array.from(source?.tiedModifiers ?? []).map(normalizeNewResourceTiedModifier)
+    };
+}
+
+export function createDefaultAdditionalResource() {
+    return {id:globalThis.foundry?.utils?.randomID?.() ?? `resource-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name:"", minimum:0, maximum:1, tiedModifiers:[]};
 }
 
 export function createDefaultNewResourceTiedModifier() {
@@ -245,6 +343,8 @@ export function createDefaultNewResourceTiedModifier() {
         onTheBrinkModifier:createDefaultOnTheBrinkModifier(),
         integrityRecovery:{enabled:true, bashing:null, lethal:null, aggravated:null, levels:null},
         damageImmunities:createDefaultDamageImmunities(),
+        damageLevelConversions:createDefaultDamageLevelConversions(),
+        abilityCategoryChanges:[],
         ignoreConditions:[],
         endOfRoundCard:"",
         digestionTargetReduction:0,
@@ -302,6 +402,8 @@ function createNewResourceTiedModifierSchema() {
         onTheBrinkModifier:createOnTheBrinkModifierSchema(),
         integrityRecovery:createIntegrityRecoveryField(),
         damageImmunities:new fields.SchemaField(createDamageImmunitySchema()),
+        damageLevelConversions:new fields.SchemaField(createDamageLevelConversionSchema()),
+        abilityCategoryChanges:createAbilityCategoryChangesSchema(),
         ignoreConditions:createIgnoreConditionsSchema(),
         endOfRoundCard:new fields.StringField({required:true, blank:true, initial:""}),
         digestionTargetReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, initial:0}),
@@ -339,6 +441,8 @@ function normalizeNewResourceTiedModifier(source = null) {
         onTheBrinkModifier:normalizeOnTheBrinkModifier(source?.onTheBrinkModifier),
         integrityRecovery:normalizeIntegrityRecovery({...source?.integrityRecovery, enabled:true}),
         damageImmunities:normalizeDamageImmunities(source?.damageImmunities),
+        damageLevelConversions:normalizeDamageLevelConversions(source?.damageLevelConversions),
+        abilityCategoryChanges:normalizeAbilityCategoryChanges(source?.abilityCategoryChanges),
         ignoreConditions:normalizeIgnoreConditions(source?.ignoreConditions),
         endOfRoundCard:String(source?.endOfRoundCard ?? "").slice(0, 2000),
         digestionTargetReduction:Math.min(Number.MAX_SAFE_INTEGER,
@@ -356,6 +460,7 @@ export function createNewResourceSchema() {
         minimum:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
         maximum:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:1}),
         tiedModifiers:new fields.ArrayField(createNewResourceTiedModifierSchema(), {initial:() => []}),
+        additionalResources:new fields.ArrayField(createAdditionalResourceSchema(), {initial:() => []}),
         // Legacy single tied modifier fields are kept for one-time migration.
         tiedEnabled:new fields.BooleanField({required:true, initial:false}),
         tiedThreshold:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
@@ -399,6 +504,7 @@ export function normalizeNewResource(source = null) {
         minimum,
         maximum,
         tiedModifiers:tiedModifierSources.map(normalizeNewResourceTiedModifier),
+        additionalResources:Array.from(source?.additionalResources ?? []).map(normalizeAdditionalResource),
         tiedEnabled:false,
         tiedThreshold:0,
         tiedTargetType:defaults.tiedTargetType,
@@ -410,6 +516,12 @@ export function normalizeNewResource(source = null) {
         tiedDoubleDice:false,
         tiedDescription:""
     };
+}
+
+export function getNewResourceEntries(value) {
+    const resource = normalizeNewResource(value);
+    const primary = {id:"base", name:resource.name, minimum:resource.minimum, maximum:resource.maximum, tiedModifiers:resource.tiedModifiers};
+    return [primary, ...resource.additionalResources];
 }
 
 export function createDefaultDamageImmunities() {
@@ -442,6 +554,24 @@ export function normalizeDamageImmunities(settings) {
             }))
         }];
     }));
+}
+
+export function getInheritedDamageLevelConversions(system, selectedUpgrade) {
+    if (!selectedUpgrade) return normalizeDamageLevelConversions(system?.damageLevelConversions);
+    if (selectedUpgrade.damageLevelConversionsConfigured === true) return normalizeDamageLevelConversions(selectedUpgrade.damageLevelConversions);
+    const inheritedUpgrade = (system?.upgrades ?? [])
+        .filter(upgrade => Number(upgrade.sequence) > Number(selectedUpgrade.sequence) && upgrade.damageLevelConversionsConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalizeDamageLevelConversions(inheritedUpgrade?.damageLevelConversions ?? system?.damageLevelConversions);
+}
+
+export function getInheritedAbilityCategoryChanges(system, selectedUpgrade) {
+    if (!selectedUpgrade) return normalizeAbilityCategoryChanges(system?.abilityCategoryChanges);
+    if (selectedUpgrade.abilityCategoryChangesConfigured === true) return normalizeAbilityCategoryChanges(selectedUpgrade.abilityCategoryChanges);
+    const inheritedUpgrade = (system?.upgrades ?? [])
+        .filter(upgrade => Number(upgrade.sequence) > Number(selectedUpgrade.sequence) && upgrade.abilityCategoryChangesConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalizeAbilityCategoryChanges(inheritedUpgrade?.abilityCategoryChanges ?? system?.abilityCategoryChanges);
 }
 
 function getInheritedDamageImmunities(system, selectedUpgrade) {
@@ -560,6 +690,18 @@ function createModifierField() {
         difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
         automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
         doubleDice:new fields.BooleanField({required:true, initial:false}),
+        description:new fields.StringField({required:true, blank:true, initial:""}),
+        variations:new fields.ArrayField(createModifierVariationField(), {initial:() => []})
+    });
+}
+
+function createModifierVariationField() {
+    return new fields.SchemaField({
+        modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        doubleDice:new fields.BooleanField({required:true, initial:false}),
+        activeByDefault:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""})
     });
 }
@@ -602,11 +744,18 @@ export function createDefaultAttackModifiers() {
 }
 
 export function createRollModifierSettingsSchema() {
-    return createAttackRollModifierField();
+    return new fields.SchemaField({
+        modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        activeByDefault:new fields.BooleanField({required:true, initial:false}),
+        description:new fields.StringField({required:true, blank:true, initial:""}),
+        variations:new fields.ArrayField(createAttackRollModifierField(), {initial:() => []})
+    });
 }
 
 export function createDefaultRollModifierSettings() {
-    return createDefaultAttackRollModifier();
+    return {...createDefaultAttackRollModifier(), variations:[]};
 }
 
 export function normalizeRollModifierSettings(source = null) {
@@ -615,7 +764,14 @@ export function normalizeRollModifierSettings(source = null) {
         difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(source?.difficultyReduction) || 0))),
         automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(source?.automaticSuccesses) || 0))),
         activeByDefault:source?.activeByDefault === true,
-        description:String(source?.description ?? "").slice(0, 200)
+        description:String(source?.description ?? "").slice(0, 200),
+        variations:Array.from(source?.variations ?? []).map(variation => ({
+            modifier:Math.max(-100, Math.min(100, Math.trunc(Number(variation?.modifier) || 0))),
+            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(variation?.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(variation?.automaticSuccesses) || 0))),
+            activeByDefault:variation?.activeByDefault === true,
+            description:String(variation?.description ?? "").slice(0, 200)
+        }))
     };
 }
 
@@ -777,15 +933,28 @@ function getInheritedSanityPenaltyReduction(system, selectedUpgrade) {
     return normalizeSanityPenaltyReduction(inheritedUpgrade?.sanityPenaltyReduction ?? system?.sanityPenaltyReduction);
 }
 
-function createIntegrityRecoveryField() {
+export function createIntegrityRecoveryField() {
     return new fields.SchemaField({
         enabled:new fields.BooleanField({required:true, initial:false}),
         bashing:new fields.NumberField({required:true, nullable:true, integer:true, min:0, max:100, initial:null}),
         lethal:new fields.NumberField({required:true, nullable:true, integer:true, min:0, max:100, initial:null}),
         aggravated:new fields.NumberField({required:true, nullable:true, integer:true, min:0, max:100, initial:null}),
+        target:new fields.StringField({required:true, choices:INTEGRITY_RECOVERY_TARGETS, initial:"player"}),
+        rollIndex:new fields.StringField({required:true, blank:true, initial:""}),
+        entries:new fields.ArrayField(new fields.SchemaField({
+            bashing:new fields.NumberField({required:true, nullable:true, integer:true, min:0, max:100, initial:null}),
+            lethal:new fields.NumberField({required:true, nullable:true, integer:true, min:0, max:100, initial:null}),
+            aggravated:new fields.NumberField({required:true, nullable:true, integer:true, min:0, max:100, initial:null}),
+            target:new fields.StringField({required:true, choices:INTEGRITY_RECOVERY_TARGETS, initial:"player"}),
+            rollIndex:new fields.StringField({required:true, blank:true, initial:""})
+        }), {initial:() => []}),
         // Kept to read existing powers. New editors and rolls use the typed fields above.
         levels:new fields.NumberField({required:true, nullable:true, integer:true, min:1, max:100, initial:null})
     });
+}
+
+export function createDefaultIntegrityRecoveryEntry() {
+    return {bashing:null, lethal:null, aggravated:null, target:"player", rollIndex:""};
 }
 
 export function normalizeIntegrityRecovery(value) {
@@ -804,7 +973,33 @@ export function normalizeIntegrityRecovery(value) {
         aggravated = 0;
     }
 
-    return {enabled:value?.enabled === true, bashing, lethal, aggravated, levels:null};
+    let entries = Array.from(value?.entries ?? []).map(entry => ({
+        bashing:readAmount(entry?.bashing),
+        lethal:readAmount(entry?.lethal),
+        aggravated:readAmount(entry?.aggravated),
+        target:Object.hasOwn(INTEGRITY_RECOVERY_TARGETS, entry?.target) ? entry.target : "player",
+        rollIndex:String(entry?.rollIndex ?? "").trim()
+    }));
+    if ((!Array.isArray(value?.entries) || value.entries.length === 0) && value?.enabled === true) {
+        entries = [{
+            ...createDefaultIntegrityRecoveryEntry(),
+            target:Object.hasOwn(INTEGRITY_RECOVERY_TARGETS, value?.target) ? value.target : "player",
+            bashing,
+            lethal,
+            aggravated,
+            rollIndex:String(value?.rollIndex ?? "").trim()
+        }];
+    }
+    return {
+        enabled:value?.enabled === true || entries.length > 0,
+        bashing,
+        lethal,
+        aggravated,
+        target:Object.hasOwn(INTEGRITY_RECOVERY_TARGETS, value?.target) ? value.target : "player",
+        rollIndex:String(value?.rollIndex ?? "").trim(),
+        entries,
+        levels:null
+    };
 }
 
 function getInheritedIntegrityRecovery(system, selectedUpgrade) {
@@ -883,16 +1078,16 @@ export function createModifierSchema(options, {includeCategories = false} = {}) 
 
 export function createDefaultAbilityModifiers() {
     return Object.fromEntries(
-        [["all", {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""}],
-        ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.fieldKey, {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""}])]
+        [["all", {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:"", variations:[]}],
+        ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.fieldKey, {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:"", variations:[]}])]
     );
 }
 
 export function createDefaultAttributeModifiers() {
     return Object.fromEntries(
-        [["all", {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""}],
-        ...ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.map(option => [option.value, {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""}]),
-        ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => [option.fieldKey, {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:""}])]
+        [["all", {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:"", variations:[]}],
+        ...ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.map(option => [option.value, {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:"", variations:[]}]),
+        ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => [option.fieldKey, {enabled:false, activeByDefault:false, modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, description:"", variations:[]}])]
     );
 }
 
@@ -939,6 +1134,8 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             preMadeRolls:system?.preMadeRolls ?? [],
             integrityRecovery:getInheritedIntegrityRecovery(system, null),
             damageImmunities:getInheritedDamageImmunities(system, null),
+            damageLevelConversions:getInheritedDamageLevelConversions(system, null),
+            abilityCategoryChanges:getInheritedAbilityCategoryChanges(system, null),
             ignoreConditions:getInheritedIgnoreConditions(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
             newResource:getInheritedNewResource(system, null),
@@ -972,6 +1169,8 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             preMadeRolls:system?.preMadeRolls ?? [],
             integrityRecovery:getInheritedIntegrityRecovery(system, null),
             damageImmunities:getInheritedDamageImmunities(system, null),
+            damageLevelConversions:getInheritedDamageLevelConversions(system, null),
+            abilityCategoryChanges:getInheritedAbilityCategoryChanges(system, null),
             ignoreConditions:getInheritedIgnoreConditions(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
             newResource:getInheritedNewResource(system, null),
@@ -1010,6 +1209,8 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             preMadeRolls:getInheritedPremadeRolls(system, selected),
             integrityRecovery:getInheritedIntegrityRecovery(system, selected),
             damageImmunities:getInheritedDamageImmunities(system, selected),
+            damageLevelConversions:getInheritedDamageLevelConversions(system, selected),
+            abilityCategoryChanges:getInheritedAbilityCategoryChanges(system, selected),
             ignoreConditions:getInheritedIgnoreConditions(system, selected),
             endOfRoundCard:getInheritedEndOfRoundCard(system, selected),
             newResource:getInheritedNewResource(system, selected),
@@ -1039,6 +1240,8 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
         preMadeRolls:system?.preMadeRolls ?? [],
         integrityRecovery:getInheritedIntegrityRecovery(system, null),
         damageImmunities:getInheritedDamageImmunities(system, null),
+        damageLevelConversions:getInheritedDamageLevelConversions(system, null),
+        abilityCategoryChanges:getInheritedAbilityCategoryChanges(system, null),
         ignoreConditions:getInheritedIgnoreConditions(system, null),
         endOfRoundCard:getInheritedEndOfRoundCard(system, null),
         newResource:getInheritedNewResource(system, null),
@@ -1086,7 +1289,11 @@ export function getBeyonderPowerAbilityModifiers(system, currentSequence, resolv
                     Math.trunc(Number(all?.automaticSuccesses) || 0) + Math.trunc(Number(specific?.automaticSuccesses) || 0)
                 )),
                 doubleDice:all?.doubleDice === true || specific?.doubleDice === true,
-                description:[all?.description, specific?.description].filter(Boolean).join("; ")
+                description:[all?.description, specific?.description].filter(Boolean).join("; "),
+                variations:[
+                    ...(all?.variations ?? []).map(variation => ({...normalizeRollModifierSettings(variation), doubleDice:variation.doubleDice === true, label:"All Abilities"})),
+                    ...(specific?.variations ?? []).map(variation => ({...normalizeRollModifierSettings(variation), doubleDice:variation.doubleDice === true, label:option.label}))
+                ]
             };
         });
 }
@@ -1123,7 +1330,12 @@ export function getBeyonderPowerAttributeModifiers(system, currentSequence, reso
                     applicableSettings.reduce((total, setting) => total + Math.trunc(Number(setting.automaticSuccesses) || 0), 0)
                 )),
                 doubleDice:applicableSettings.some(setting => setting.doubleDice === true),
-                description:applicableSettings.map(setting => setting.description).filter(Boolean).join("; ")
+                description:applicableSettings.map(setting => setting.description).filter(Boolean).join("; "),
+                variations:applicableSettings.flatMap(setting => (setting.variations ?? []).map(variation => ({
+                    ...normalizeRollModifierSettings(variation),
+                    doubleDice:variation.doubleDice === true,
+                    label:setting === all ? "All Attributes" : setting === category ? `All ${option.category} Attributes` : option.label
+                })))
             };
         });
 }
@@ -1157,6 +1369,10 @@ function createPowerModifierFields({upgrade = false} = {}) {
         integrityRecoveryConfigured:new fields.BooleanField({required:true, initial:false}),
         damageImmunities:new fields.SchemaField(createDamageImmunitySchema()),
         damageImmunitiesConfigured:new fields.BooleanField({required:true, initial:false}),
+        damageLevelConversions:new fields.SchemaField(createDamageLevelConversionSchema()),
+        damageLevelConversionsConfigured:new fields.BooleanField({required:true, initial:false}),
+        abilityCategoryChanges:createAbilityCategoryChangesSchema(),
+        abilityCategoryChangesConfigured:new fields.BooleanField({required:true, initial:false}),
         ignoreConditions:createIgnoreConditionsSchema(),
         ignoreConditionsConfigured:new fields.BooleanField({required:true, initial:false}),
         endOfRoundCard:new fields.StringField({required:true, blank:true, initial:""}),

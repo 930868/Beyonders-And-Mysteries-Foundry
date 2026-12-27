@@ -119,6 +119,7 @@ import {
     getBeyonderPowerAttributeModifiers,
     getEffectiveBeyonderPowerVersion,
     normalizeNewResource,
+    getNewResourceEntries,
     normalizePowerToggles,
     NEW_RESOURCE_VALUES_FLAG,
     POWER_TOGGLE_STATES_FLAG
@@ -1187,12 +1188,18 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ...(this._newResourceAmounts ?? {})
         };
         const resourceSources = [
-            ...context.beyonderPowers.map(power => ({itemId:power.id, sourceName:power.name, resource:power.newResource})),
+            ...context.beyonderPowers.flatMap(power => getNewResourceEntries(power.newResource).map((resource, index) => ({
+                itemId:index === 0 ? power.id : `${power.id}#${resource.id}`, sourceName:power.name, resource
+            }))),
             ...this.actor.items
                 .filter(item => item.type === "Advantage" || item.type === "Transgression" || item.type === "Derangement")
-                .map(item => ({itemId:item.id, sourceName:item.name, resource:normalizeNewResource(item.system?.newResource)})),
+                .flatMap(item => getNewResourceEntries(normalizeNewResource(item.system?.newResource)).map((resource, index) => ({
+                    itemId:index === 0 ? item.id : `${item.id}#${resource.id}`, sourceName:item.name, resource
+                }))),
             ...getSealedArtifactModifierSources(this.actor.items)
-                .map(source => ({itemId:source.id, sourceName:source.name, resource:normalizeNewResource(source.system?.newResource)}))
+                .flatMap(source => getNewResourceEntries(normalizeNewResource(source.system?.newResource)).map((resource, index) => ({
+                    itemId:index === 0 ? source.id : `${source.id}#${resource.id}`, sourceName:source.name, resource
+                })))
         ];
         context.newResources = resourceSources
             .map(source => {
@@ -2296,6 +2303,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ? this.actor.items
                 .filter(item => item.type === "BeyonderPower")
                 .map(item => {
+                    const effectiveVersion = getEffectiveBeyonderPowerVersion(item.system, currentSequence);
                     const abilitySetting = hasAbilityBase
                         ? getBeyonderPowerAbilityModifiers(item.system, currentSequence).find(entry => entry.key === effect.ability)
                         : null;
@@ -2308,10 +2316,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
                         abilityActiveByDefault:abilitySetting?.activeByDefault === true,
                         abilityDescription:abilitySetting?.description ?? "",
+                        abilityCategoryChange:hasAbilityBase
+                            ? effectiveVersion.abilityCategoryChanges?.find(change => change.abilityKey === effect.ability) ?? null
+                            : null,
                         attributeModifiers:getBeyonderPowerAttributeModifiers(item.system, currentSequence)
                     };
                 })
                 .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
+                    item.abilityCategoryChange ||
                     item.attributeModifiers.some(entry => entry.modifier !== 0 || entry.difficultyReduction > 0 || entry.automaticSuccesses > 0 || entry.doubleDice))
             : [];
         if (hasAbilityBase || hasAttributeBase) {
@@ -2680,9 +2692,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const relevantPowers = this.actor.items
             .filter(item => item.type === "BeyonderPower")
             .map(item => {
-                const abilitySetting = getBeyonderPowerAbilityModifiers(item.system, this.actor.system.pathway?.sequence?.number)
+                const currentSequence = this.actor.system.pathway?.sequence?.number;
+                const effectiveVersion = getEffectiveBeyonderPowerVersion(item.system, currentSequence);
+                const abilitySetting = getBeyonderPowerAbilityModifiers(item.system, currentSequence)
                     .find(modifier => modifier.key === task.abilityKey);
-                const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, this.actor.system.pathway?.sequence?.number);
+                const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, currentSequence);
                 return {
                     id:item.id,
                     name:item.name,
@@ -2692,12 +2706,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
                     abilityActiveByDefault:abilitySetting?.activeByDefault === true,
                     abilityDescription:abilitySetting?.description ?? "",
+                    abilityCategoryChange:effectiveVersion.abilityCategoryChanges?.find(change => change.abilityKey === task.abilityKey) ?? null,
                     attributeModifiers,
-                    integrityRecovery:getEffectiveBeyonderPowerVersion(item.system, this.actor.system.pathway?.sequence?.number).integrityRecovery,
-                    versionSequence:getEffectivePowerSequence(item.system, this.actor.system.pathway?.sequence?.number)
+                    integrityRecovery:effectiveVersion.integrityRecovery,
+                    versionSequence:getEffectivePowerSequence(item.system, currentSequence)
                 };
             })
-            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
+            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 || item.abilityCategoryChange ||
                 item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
         relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
             abilityKey:task.abilityKey,
@@ -5285,6 +5300,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ? this.actor.items
             .filter(item => item.type === "BeyonderPower")
             .map(item => {
+                const effectiveVersion = getEffectiveBeyonderPowerVersion(item.system, currentSequence);
                 const abilitySetting = hasAbilityBase
                     ? getBeyonderPowerAbilityModifiers(item.system, currentSequence)
                         .find(ability => ability.key === premadeRoll.ability)
@@ -5299,12 +5315,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
                     abilityActiveByDefault:abilitySetting?.activeByDefault === true,
                     abilityDescription:abilitySetting?.description ?? "",
+                    abilityCategoryChange:hasAbilityBase
+                        ? effectiveVersion.abilityCategoryChanges?.find(change => change.abilityKey === premadeRoll.ability) ?? null
+                        : null,
                     attributeModifiers,
-                    integrityRecovery:getEffectiveBeyonderPowerVersion(item.system, currentSequence).integrityRecovery,
+                    integrityRecovery:effectiveVersion.integrityRecovery,
                     versionSequence:getEffectivePowerSequence(item.system, currentSequence)
                 };
             })
-            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 || item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice))
+            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 || item.abilityCategoryChange || item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice))
             : [];
         if (hasAbilityBase || hasAttributeBase) {
             relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
@@ -5342,7 +5361,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 id:power.id,
                 name:power.name,
                 integrityRecovery:activeVersion.integrityRecovery
-            }
+            },
+            integrityRecoveryRollIndex:String(rollIndex)
         });
         if (Number(rollResult?.successes) > 0) {
             await this._activatePowerTogglesForRoll(power, activeVersion, rollIndex);
@@ -5840,16 +5860,22 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     async _setNewResourceAmount(entry, requested) {
         if (!this.isEditable || !entry) return;
         const itemId = String(entry.dataset.newResourceId ?? "");
-        const [sourceItemId, artifactEffectKey] = itemId.split(":");
+        const resourceSplitIndex = itemId.lastIndexOf("#");
+        const sourceResourceId = resourceSplitIndex >= 0 ? itemId.slice(0, resourceSplitIndex) : itemId;
+        const extraResourceId = resourceSplitIndex >= 0 ? itemId.slice(resourceSplitIndex + 1) : null;
+        const [sourceItemId, artifactEffectKey] = sourceResourceId.split(":");
         const item = this.actor.items.get(sourceItemId);
         const sequence = this.actor.system.pathway?.sequence?.number;
-        const resource = item?.type === "BeyonderPower"
+        const resourceGroup = item?.type === "BeyonderPower"
             ? getEffectiveBeyonderPowerVersion(item.system, sequence).newResource
             : ["Advantage", "Transgression", "Derangement"].includes(item?.type)
                 ? normalizeNewResource(item.system?.newResource)
                 : item?.type === "SealedArtifact" && ["mainEffect", "flaw"].includes(artifactEffectKey)
                     ? normalizeNewResource(item.system?.[artifactEffectKey]?.newResource)
                 : null;
+        const resource = extraResourceId
+            ? resourceGroup?.additionalResources?.find(candidate => candidate.id === extraResourceId)
+            : resourceGroup;
         if (!String(resource?.name ?? "").trim()) return;
 
         const minimum = Math.max(0, Math.trunc(Number(resource.minimum) || 0));
@@ -8376,6 +8402,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     relevantPowers = this.actor.items
                         .filter(power => power.type === "BeyonderPower")
                         .map(power => {
+                            const effectiveVersion = getEffectiveBeyonderPowerVersion(power.system, currentSequence);
                             const abilitySetting = getBeyonderPowerAbilityModifiers(power.system, currentSequence)
                                 .find(ability => ability.key === abilityKey);
                             const attributeModifiers = getBeyonderPowerAttributeModifiers(power.system, currentSequence);
@@ -8388,12 +8415,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                                 abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
                                 abilityActiveByDefault:abilitySetting?.activeByDefault === true,
                                 abilityDescription:abilitySetting?.description ?? "",
+                                abilityCategoryChange:effectiveVersion.abilityCategoryChanges?.find(change => change.abilityKey === abilityKey) ?? null,
                                 attributeModifiers,
-                                integrityRecovery:getEffectiveBeyonderPowerVersion(power.system, currentSequence).integrityRecovery,
+                                integrityRecovery:effectiveVersion.integrityRecovery,
                                 versionSequence:getEffectivePowerSequence(power.system, currentSequence)
                             };
                         })
-                        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction > 0 || power.abilityAutomaticSuccesses > 0 || power.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
+                        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction > 0 || power.abilityAutomaticSuccesses > 0 || power.abilityCategoryChange || power.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
                     relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {abilityKey}));
 
                     // Untrained Knowledges automatically fail.

@@ -20,6 +20,7 @@ function getInitiativeModifiers(actor) {
     const powerModifiers = Array.from(actor.items ?? [])
         .filter(item => item.type === "BeyonderPower")
         .map(power => {
+            const effectiveVersion = getEffectiveBeyonderPowerVersion(power.system, currentSequence);
             const abilitySetting = getBeyonderPowerAbilityModifiers(power.system, currentSequence)
                 .find(ability => ability.key === abilityKey);
             const attributeModifiers = getBeyonderPowerAttributeModifiers(power.system, currentSequence);
@@ -33,15 +34,17 @@ function getInitiativeModifiers(actor) {
                 abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
                 abilityActiveByDefault:abilitySetting?.activeByDefault === true,
                 abilityDescription:abilitySetting?.description ?? "",
+                abilityCategoryChange:effectiveVersion.abilityCategoryChanges?.find(change => change.abilityKey === abilityKey) ?? null,
                 attributeModifiers,
-                integrityRecovery:getEffectiveBeyonderPowerVersion(power.system, currentSequence).integrityRecovery,
-                versionSequence:getEffectiveBeyonderPowerVersion(power.system, currentSequence).sequence
+                integrityRecovery:effectiveVersion.integrityRecovery,
+                versionSequence:effectiveVersion.sequence
             };
         })
         .filter(power =>
             power.abilityModifier !== 0 ||
             power.abilityDifficultyReduction > 0 ||
             power.abilityAutomaticSuccesses > 0 ||
+            power.abilityCategoryChange ||
             power.attributeModifiers.some(attribute =>
                 attribute.key === attributeKey && (attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice)
             )

@@ -9168,6 +9168,52 @@ h3 {
     font-size:12px;
 }
 
+.beyonder-power-editor .modifier-setting-variation {
+    grid-column:1 / -1;
+    display:grid;
+    grid-template-columns:repeat(3, minmax(0, 1fr));
+    align-items:end;
+    gap:7px;
+    min-width:0;
+    margin-top:6px;
+    padding:7px;
+    border:1px solid #554833;
+    background:#211f27;
+}
+
+.beyonder-power-editor .modifier-setting-variation > header {
+    grid-column:1 / -1;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin:0;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:12px;
+}
+
+.beyonder-power-editor .modifier-setting-variation > label:not(.beyonder-power-ability-default):not(.beyonder-power-ability-double-dice):not(.beyonder-power-modifier-description) {
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    min-width:0;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:11px;
+}
+
+.beyonder-power-editor .modifier-setting-variation input:not([type="checkbox"]) {
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+}
+
+.beyonder-power-editor .modifier-setting-variation .beyonder-power-ability-default,
+.beyonder-power-editor .modifier-setting-variation .beyonder-power-ability-double-dice,
+.beyonder-power-editor .modifier-setting-variation .beyonder-power-modifier-description {
+    grid-column:1 / -1;
+}
+
 .beyonder-power-editor .attack-modifier-track > label:not(.beyonder-power-ability-default) {
     display:flex;
     flex-direction:column;

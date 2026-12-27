@@ -395,7 +395,10 @@ async function resolveDamageAtTarget(actor, payload) {
     const immunitySummary = preparedDamage.selected?.length
         ? `Damage Immunities: ${preparedDamage.selected.map(rule => `${rule.name}: ${rule.effectLabel}`).join(", ")}. `
         : "";
-    const adjustedLevels = safeCount(preparedDamage.levels);
+    const preparedSegments = Array.isArray(preparedDamage.segments) && preparedDamage.segments.length
+        ? preparedDamage.segments
+        : [{levels:safeCount(preparedDamage.levels), damageType}];
+    const adjustedLevels = preparedSegments.reduce((total, segment) => total + safeCount(segment.levels), 0);
     if (!adjustedLevels) {
         return {
             cancelled:false,
@@ -409,17 +412,30 @@ async function resolveDamageAtTarget(actor, payload) {
     const armor = Array.from(actor.items ?? []).filter(item =>
         item.type === "Armor" && item.system?.armorType === "armor" && item.system?.carried !== false && item.system?.equipped === true
     );
-    const armorValue = armor.reduce((total, item) => total + safeCount(item.system?.protection?.[damageType]), 0);
     const armorPiercing = payload.piercing === true ? 1 : 0;
-    const armorApplied = Math.max(0, Math.min(3, armorValue) - armorPiercing);
-    const afterArmor = Math.max(0, adjustedLevels - armorApplied);
-    const resistance = await rollStaminaResistance(actor, afterArmor, payload.weaponName);
-    if (resistance.cancelled) return {cancelled:true};
-    const finalLevels = Math.max(0, afterArmor - resistance.successes);
+    let armorApplied = 0;
+    let resistanceSuccesses = 0;
+    const resistanceSummaries = [];
+    const finalSegments = [];
+    for (const segment of preparedSegments) {
+        const segmentType = Object.hasOwn(DAMAGE_TYPE_LABELS, segment.damageType) ? segment.damageType : damageType;
+        const segmentLevels = safeCount(segment.levels);
+        const armorValue = armor.reduce((total, item) => total + safeCount(item.system?.protection?.[segmentType]), 0);
+        const segmentArmorApplied = Math.max(0, Math.min(3, armorValue) - armorPiercing);
+        armorApplied += Math.min(segmentLevels, segmentArmorApplied);
+        const afterArmor = Math.max(0, segmentLevels - segmentArmorApplied);
+        const resistance = await rollStaminaResistance(actor, afterArmor, payload.weaponName);
+        if (resistance.cancelled) return {cancelled:true};
+        resistanceSuccesses += resistance.successes;
+        resistanceSummaries.push(`${DAMAGE_TYPE_LABELS[segmentType]}: ${resistance.summary}`);
+        const finalForType = Math.max(0, afterArmor - resistance.successes);
+        if (finalForType > 0) finalSegments.push({levels:finalForType, damageType:segmentType});
+    }
+    const finalLevels = finalSegments.reduce((total, segment) => total + segment.levels, 0);
     let damageResult = null;
     if (finalLevels > 0) {
         try {
-            const summary = await applyDamage(actor, finalLevels, damageType, source, {resolvedDamage:preparedDamage});
+            const summary = await applyDamage(actor, finalLevels, originalType, source, {resolvedDamage:{...preparedDamage, levels:finalLevels, segments:finalSegments}});
             damageResult = summary === null ? {cancelled:true} : {cancelled:false, summary};
         } catch (error) {
             console.error("Beyond | Could not apply weapon damage", error);
@@ -432,15 +448,15 @@ async function resolveDamageAtTarget(actor, payload) {
         }
     }
     const armorSummary = armorApplied
-        ? `${armorApplied} ${DAMAGE_TYPE_LABELS[damageType]} damage success${armorApplied === 1 ? "" : "es"} canceled by armor${armorPiercing ? " after Piercing" : ""}.`
+        ? `${armorApplied} damage success${armorApplied === 1 ? "" : "es"} canceled by Armor${armorPiercing ? " after Piercing" : ""}.`
         : armorPiercing ? "Piercing ignored 1 point of Armor." : "No matching Armor protection.";
     return {
         cancelled:false,
         rawLevels,
         armorApplied,
-        resistanceSuccesses:resistance.successes,
+        resistanceSuccesses,
         finalLevels,
-        summary:`${immunitySummary}${armorSummary} ${resistance.summary} ${damageResult?.summary ?? (finalLevels ? "Damage was canceled." : "No damage reached Integrity.")}`
+        summary:`${immunitySummary}${armorSummary} ${resistanceSummaries.join(" ")} ${damageResult?.summary ?? (finalLevels ? "Damage was canceled." : "No damage reached Integrity.")}`
     };
 }
 

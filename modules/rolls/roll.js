@@ -174,6 +174,7 @@ export async function rollD10Pool({
     successDescription = "",
     powerDescription = "",
     integrityRecoverySource = null,
+    integrityRecoveryRollIndex = null,
     baseLabel = "Base Pool",
     bonusLabel = "Sheet Bonus",
     attributeSelector = null,
@@ -395,7 +396,8 @@ export async function rollD10Pool({
                 targetedRoll:matching.targetedRoll,
                 damagePenaltyReduction:matching.damagePenaltyReduction,
                 damagePenaltyReductionActiveByDefault:matching.damagePenaltyReductionActiveByDefault,
-                damagePenaltyReductionDescription:matching.damagePenaltyReductionDescription
+                damagePenaltyReductionDescription:matching.damagePenaltyReductionDescription,
+                abilityCategoryChange:matching.abilityCategoryChange
             };
         }
         for (const source of actorModifierSources) {
@@ -403,7 +405,8 @@ export async function rollD10Pool({
                 source.unspecifiedRoll?.additionalRules?.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses);
             const hasTargetedRoll = source.targetedRoll?.modifier || source.targetedRoll?.difficultyReduction || source.targetedRoll?.automaticSuccesses;
             const hasAttackModifier = source.attackModifier || source.attackDifficultyReduction || source.attackAutomaticSuccesses;
-            if ((!source.damagePenaltyReduction && !hasUnspecifiedRoll && !hasTargetedRoll && !hasAttackModifier) || existingSourceIds.has(String(source.id ?? ""))) continue;
+            const hasAbilityCategoryChange = Boolean(source.abilityCategoryChange);
+            if ((!source.damagePenaltyReduction && !hasUnspecifiedRoll && !hasTargetedRoll && !hasAttackModifier && !hasAbilityCategoryChange) || existingSourceIds.has(String(source.id ?? ""))) continue;
             rollModifierSources.push({
                 id:source.id,
                 name:source.name,
@@ -413,6 +416,7 @@ export async function rollD10Pool({
                 abilityAutomaticSuccesses:0,
                 abilityActiveByDefault:false,
                 abilityDescription:"",
+                abilityCategoryChange:source.abilityCategoryChange,
                 attributeModifiers:[],
                 attackModifier:source.attackModifier ?? 0,
                 attackDifficultyReduction:source.attackDifficultyReduction ?? 0,
@@ -468,6 +472,12 @@ export async function rollD10Pool({
             const abilityAutomaticSuccesses = isAbilityRoll
                 ? Math.max(0, Math.min(100, Math.trunc(Number(power.abilityAutomaticSuccesses) || 0)))
                 : 0;
+            const abilityCategoryChange = isAbilityRoll && power.abilityCategoryChange?.abilityKey === selectedAbilityKey
+                ? power.abilityCategoryChange
+                : null;
+            const abilityCategoryRelief = abilityCategoryChange && initialAbilityValue === 0 && abilityKeyText.startsWith("skills.") && abilityCategoryChange.category !== "skills"
+                ? 1
+                : 0;
             const attributeSetting = power.attributeModifiers?.find(attribute => attribute.key === selectedKey);
             const selectedAttributeModifier = Math.trunc(Number(attributeSetting?.modifier) || 0);
             const selectedAttributeDifficultyReduction = Math.max(0, Math.min(9, Math.trunc(Number(attributeSetting?.difficultyReduction) || 0)));
@@ -501,6 +511,7 @@ export async function rollD10Pool({
                 ? normalizeOnTheBrinkModifier(power.onTheBrinkModifier)
                 : {extraDice:0, difficultyReduction:0, automaticSuccesses:0};
             const activeByDefault = power.modifierActiveByDefault === true ||
+                abilityCategoryRelief > 0 ||
                 (isAbilityRoll && power.abilityActiveByDefault === true) || attributeSetting?.activeByDefault === true ||
                 (attackRollType !== null && power.attackActiveByDefault === true) ||
                 unspecifiedRollActiveByDefault ||
@@ -511,7 +522,7 @@ export async function rollD10Pool({
                 ? Math.max(0, Math.trunc(Number(attributeOptions.find(option => option.value === selectedKey)?.attributeValue) || 0))
                 : Math.max(0, Math.trunc(Number(basePool ?? pool) || 0));
             const doubledDice = doubleDice ? selectedAttributeScore : 0;
-            const modifier = abilityModifier + selectedAttributeModifier + doubledDice + attackModifier + onTheBrinkModifier.extraDice + unspecifiedRollModifier + targetedRoll.modifier;
+            const modifier = abilityModifier + abilityCategoryRelief + selectedAttributeModifier + doubledDice + attackModifier + onTheBrinkModifier.extraDice + unspecifiedRollModifier + targetedRoll.modifier;
             const difficultyReduction = abilityDifficultyReduction + selectedAttributeDifficultyReduction + attackDifficultyReduction + onTheBrinkModifier.difficultyReduction + unspecifiedRollDifficultyReduction + targetedRoll.difficultyReduction;
             const automaticSuccesses = abilityAutomaticSuccesses + selectedAttributeAutomaticSuccesses + attackAutomaticSuccesses + onTheBrinkModifier.automaticSuccesses + unspecifiedRollAutomaticSuccesses + targetedRoll.automaticSuccesses;
             const hasApplicableModifier = modifier !== 0 || difficultyReduction > 0 || automaticSuccesses > 0;
@@ -528,6 +539,14 @@ export async function rollD10Pool({
             if ((abilityModifier !== 0 || abilityDifficultyReduction > 0 || abilityAutomaticSuccesses > 0) && power.abilityDescription) {
                 sources.push(`Ability applies when: ${power.abilityDescription}`);
                 applicabilityDescriptions.push(power.abilityDescription);
+            }
+            if (abilityCategoryChange) {
+                const categoryLabel = {talents:"Talent", skills:"Skill", knowledges:"Knowledge"}[abilityCategoryChange.category] ?? abilityCategoryChange.category;
+                sources.push(`Counts as ${categoryLabel}${abilityCategoryRelief ? "; removes the untrained Skill penalty (+1 die)" : ""}`);
+                if (power.abilityCategoryChangeDescription) {
+                    sources.push(`Applies when: ${power.abilityCategoryChangeDescription}`);
+                    applicabilityDescriptions.push(power.abilityCategoryChangeDescription);
+                }
             }
             if ((selectedAttributeModifier !== 0 || selectedAttributeDifficultyReduction > 0 || selectedAttributeAutomaticSuccesses > 0 || doubleDice) && attributeSetting?.description) {
                 sources.push(`${attributeSetting.label} applies when: ${attributeSetting.description}`);
@@ -601,11 +620,13 @@ export async function rollD10Pool({
                 damagePenaltyReduction,
                 activeByDefault,
                 integrityRecovery,
+                abilityCategoryChange,
+                abilityCategoryRelief,
                 applicabilityDescription:applicabilityDescriptions.join("; "),
                 sourceDescription:[...sources, ...difficultySources].join("; ")
             };
         }).filter(power => power.modifier !== 0 || power.difficultyReduction > 0 || power.automaticSuccesses > 0 ||
-            power.damagePenaltyReduction > 0 || power.integrityRecovery.enabled);
+            power.damagePenaltyReduction > 0 || power.integrityRecovery.enabled || power.abilityCategoryChange);
     };
 
     let powerOptions = getPowerOptionsForAttribute(
@@ -836,7 +857,7 @@ export async function rollD10Pool({
             });
         }
 
-        if (isAbilityRoll && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0 && !ignoreUntrainedSkillPenalty) {
+        if (isAbilityRoll && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0 && !ignoreUntrainedSkillPenalty && showUntrained) {
             effects.push({source:"Untrained Skill", description:"−1 die for using a Skill without points."});
         }
 
@@ -1816,6 +1837,11 @@ export async function rollD10Pool({
                     }
                     if (powerDifficultyReductionOutput) powerDifficultyReductionOutput.textContent = `-${selectedPowerDifficultyReduction}`;
                     if (powerAutomaticSuccessesOutput) powerAutomaticSuccessesOutput.textContent = `+${selectedPowerAutomaticSuccesses}`;
+                    const categoryRelief = powerOptions.filter(power => selectedPowerIds.has(power.id)).reduce((total, power) => total + power.abilityCategoryRelief, 0);
+                    showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll &&
+                        (selectedAbilityOption?.untrained === true || untrained || (abilityKeyText.startsWith("skills.") && initialAbilityValue === 0)) && categoryRelief === 0;
+                    const untrainedLabel = root.querySelector("[data-untrained-label]");
+                    if (untrainedLabel) untrainedLabel.hidden = !showUntrained;
                     updateDifficultyTotal();
 
                     if (powerModifierOutput) {
@@ -2541,7 +2567,10 @@ export async function rollD10Pool({
             integrityRecoverySources.set(String(integrityRecoverySource.id ?? integrityRecoverySource.name), integrityRecoverySource);
         }
         const integrityRecoveryResult = actor && integrityRecoverySources.size
-            ? await applyConfiguredIntegrityRecovery(actor, [...integrityRecoverySources.values()])
+            ? await applyConfiguredIntegrityRecovery(actor, [...integrityRecoverySources.values()], {
+                targetActor,
+                rollIndex:integrityRecoveryRollIndex
+            })
             : null;
 
         if (typeof onRollResolved === "function") {

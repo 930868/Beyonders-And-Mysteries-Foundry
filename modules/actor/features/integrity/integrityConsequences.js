@@ -102,6 +102,7 @@ function getBrinkModifiers(actor) {
     const powers = Array.from(actor.items ?? [])
         .filter(item => item.type === "BeyonderPower")
         .map(item => {
+            const effectiveVersion = getEffectiveBeyonderPowerVersion(item.system, sequence);
             const abilitySetting = getBeyonderPowerAbilityModifiers(item.system, sequence)
                 .find(modifier => modifier.key === abilityKey);
             return {
@@ -113,12 +114,13 @@ function getBrinkModifiers(actor) {
                 abilityAutomaticSuccesses:abilitySetting?.automaticSuccesses ?? 0,
                 abilityActiveByDefault:abilitySetting?.activeByDefault === true,
                 abilityDescription:abilitySetting?.description ?? "",
+                abilityCategoryChange:effectiveVersion.abilityCategoryChanges?.find(change => change.abilityKey === abilityKey) ?? null,
                 attributeModifiers:getBeyonderPowerAttributeModifiers(item.system, sequence),
-                integrityRecovery:getEffectiveBeyonderPowerVersion(item.system, sequence).integrityRecovery,
-                versionSequence:getEffectiveBeyonderPowerVersion(item.system, sequence).sequence
+                integrityRecovery:effectiveVersion.integrityRecovery,
+                versionSequence:effectiveVersion.sequence
             };
         })
-        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction > 0 || power.abilityAutomaticSuccesses > 0 ||
+        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction > 0 || power.abilityAutomaticSuccesses > 0 || power.abilityCategoryChange ||
             power.attributeModifiers.some(attribute => attribute.key === attributeKey &&
                 (attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice)));
     powers.push(...getApplicableAdvantageRollModifiers(actor.items, {abilityKey, attributeKey}));

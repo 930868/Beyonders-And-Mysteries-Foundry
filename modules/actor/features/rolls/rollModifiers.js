@@ -4,7 +4,8 @@ import {
     getBeyonderPowerAttributeModifiers,
     getEffectiveBeyonderPowerVersion,
     normalizeRollModifierSettings,
-    normalizeOnTheBrinkModifier
+    normalizeOnTheBrinkModifier,
+    normalizeAbilityCategoryChanges
 } from "../../../models/beyonderPower.js";
 import {getActiveTiedModifiers} from "./resourceModifiers.js";
 import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../../../models/advantage.js";
@@ -21,9 +22,12 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
             const attributeModifiers = getBeyonderPowerAttributeModifiers(item.system, sequence, version)
                 .filter(modifier => modifier.key === attributeKey);
             const attackSetting = rollType ? version.attackModifiers?.[rollType] : null;
-            const targetedRoll = rollCategory
+            const fullTargetedRoll = rollCategory
                 ? normalizeRollModifierSettings(version[`${rollCategory}RollModifier`])
                 : null;
+            const targetedRoll = fullTargetedRoll ? {...fullTargetedRoll, variations:[]} : null;
+            const abilityCategoryChange = normalizeAbilityCategoryChanges(version.abilityCategoryChanges)
+                .find(change => change.abilityKey === abilityKey) ?? null;
             const primary = {
                 id:item.id,
                 name:item.name,
@@ -33,6 +37,7 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 abilityAutomaticSuccesses:ability?.automaticSuccesses ?? 0,
                 abilityActiveByDefault:ability?.activeByDefault === true,
                 abilityDescription:ability?.description ?? "",
+                abilityCategoryChange,
                 attributeModifiers,
                 attackModifier:attackSetting?.modifier ?? 0,
                 attackDifficultyReduction:attackSetting?.difficultyReduction ?? 0,
@@ -69,9 +74,88 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
                 allowStandaloneIntegrityRecovery:false
             }));
-            return [primary, ...variations];
+            const targetedRollVariations = (fullTargetedRoll?.variations ?? []).map((setting, index) => ({
+                id:`${item.id}:${rollCategory}-roll-variation-${index}`,
+                name:`${item.name} · ${rollCategory[0].toUpperCase()}${rollCategory.slice(1)} Roll variation ${index + 1}`,
+                sourceCategory:"power",
+                abilityModifier:0,
+                abilityDifficultyReduction:0,
+                abilityAutomaticSuccesses:0,
+                abilityActiveByDefault:false,
+                abilityDescription:"",
+                attributeModifiers:[],
+                attackModifier:0,
+                attackDifficultyReduction:0,
+                attackAutomaticSuccesses:0,
+                attackActiveByDefault:false,
+                attackDescription:"",
+                unspecifiedRoll:null,
+                targetedRoll:setting,
+                damagePenaltyReduction:0,
+                damagePenaltyReductionActiveByDefault:false,
+                damagePenaltyReductionDescription:"",
+                integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                allowStandaloneIntegrityRecovery:false
+            }));
+            const abilityVariations = (ability?.variations ?? []).map((setting, index) => ({
+                id:`${item.id}:ability-${abilityKey}-variation-${index}`,
+                name:`${item.name} · ${ability.label} variation ${index + 1}`,
+                sourceCategory:"power",
+                abilityModifier:setting.modifier,
+                abilityDifficultyReduction:setting.difficultyReduction,
+                abilityAutomaticSuccesses:setting.automaticSuccesses,
+                abilityActiveByDefault:setting.activeByDefault === true,
+                abilityDescription:setting.description,
+                attributeModifiers:[],
+                attackModifier:0,
+                attackDifficultyReduction:0,
+                attackAutomaticSuccesses:0,
+                attackActiveByDefault:false,
+                attackDescription:"",
+                unspecifiedRoll:null,
+                targetedRoll:null,
+                damagePenaltyReduction:0,
+                damagePenaltyReductionActiveByDefault:false,
+                damagePenaltyReductionDescription:"",
+                integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                allowStandaloneIntegrityRecovery:false
+            }));
+            const attributeVariations = attributeModifiers.flatMap(attribute => (attribute.variations ?? []).map((setting, index) => ({
+                id:`${item.id}:attribute-${attribute.key}-variation-${index}`,
+                name:`${item.name} · ${attribute.label} variation ${index + 1}`,
+                sourceCategory:"power",
+                abilityModifier:0,
+                abilityDifficultyReduction:0,
+                abilityAutomaticSuccesses:0,
+                abilityActiveByDefault:false,
+                abilityDescription:"",
+                attributeModifiers:[{
+                    key:attribute.key,
+                    label:attribute.label,
+                    modifier:setting.modifier,
+                    difficultyReduction:setting.difficultyReduction,
+                    automaticSuccesses:setting.automaticSuccesses,
+                    doubleDice:setting.doubleDice === true,
+                    activeByDefault:setting.activeByDefault === true,
+                    description:setting.description
+                }],
+                attackModifier:0,
+                attackDifficultyReduction:0,
+                attackAutomaticSuccesses:0,
+                attackActiveByDefault:false,
+                attackDescription:"",
+                unspecifiedRoll:null,
+                targetedRoll:null,
+                damagePenaltyReduction:0,
+                damagePenaltyReductionActiveByDefault:false,
+                damagePenaltyReductionDescription:"",
+                integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                allowStandaloneIntegrityRecovery:false
+            })));
+            return [primary, ...variations, ...targetedRollVariations, ...abilityVariations, ...attributeVariations];
         })
-        .filter(item => item.abilityModifier || item.abilityDifficultyReduction || item.abilityAutomaticSuccesses ||
+        .filter(item => item.abilityModifier || item.abilityDifficultyReduction || item.abilityAutomaticSuccesses || item.abilityCategoryChange ||
+            item.integrityRecovery?.enabled === true ||
             item.attributeModifiers.some(modifier => modifier.modifier || modifier.difficultyReduction || modifier.automaticSuccesses || modifier.doubleDice) ||
             item.attackModifier || item.attackDifficultyReduction || item.attackAutomaticSuccesses ||
             item.unspecifiedRoll?.modifier || item.unspecifiedRoll?.difficultyReduction || item.unspecifiedRoll?.automaticSuccesses ||
@@ -116,6 +200,7 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             abilityAutomaticSuccesses:0,
             abilityActiveByDefault:false,
             abilityDescription:"",
+            abilityCategoryChange:null,
             attributeModifiers:[],
             attackModifier:0,
             attackDifficultyReduction:0,
@@ -136,6 +221,9 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.abilityAutomaticSuccesses = tied.automaticSuccesses;
             modifier.abilityActiveByDefault = true;
             modifier.abilityDescription = appliesWhen;
+        } else if (tied.modifierType === "changeAbilityCategory" && abilityKey) {
+            modifier.abilityCategoryChange = normalizeAbilityCategoryChanges(tied.abilityCategoryChanges).find(change => change.abilityKey === abilityKey) ?? null;
+            modifier.abilityCategoryChangeDescription = appliesWhen;
         } else if (tied.modifierType === "attributes" && selectedAttribute && (
             tied.attributeKey === "all" ||
             tied.attributeKey === selectedAttribute.value ||
@@ -180,7 +268,7 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.modifierActiveByDefault = true;
         }
 
-        if (modifier.abilityModifier || modifier.abilityDifficultyReduction || modifier.abilityAutomaticSuccesses ||
+        if (modifier.abilityModifier || modifier.abilityDifficultyReduction || modifier.abilityAutomaticSuccesses || modifier.abilityCategoryChange ||
             modifier.attributeModifiers.some(entry => entry.modifier || entry.difficultyReduction || entry.automaticSuccesses || entry.doubleDice) ||
             modifier.attackModifier || modifier.attackDifficultyReduction || modifier.attackAutomaticSuccesses ||
             modifier.integrityRecovery?.enabled || modifier.damagePenaltyReduction ||

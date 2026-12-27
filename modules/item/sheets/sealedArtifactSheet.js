@@ -17,6 +17,8 @@ import {
     ABILITY_GROUPS,
     ATTRIBUTE_GROUPS,
     buildDamageImmunityOptions,
+    buildDamageLevelConversionOptions,
+    buildAbilityCategoryChangeOptions,
     buildIgnoreConditionOptions,
     buildModifierGroups,
     makeAvailableModifierOptions,
@@ -63,6 +65,9 @@ function makeModifierContext(system, editable) {
         availableAbilities:makeAvailableModifierOptions(BEYONDER_POWER_ABILITY_OPTIONS, system.abilityModifiers, "All Abilities"),
         availableAttributes:makeAvailableModifierOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, system.attributeModifiers, "All Attributes", ATTRIBUTE_GROUPS),
         damageImmunities:buildDamageImmunityOptions(system.damageImmunities),
+        damageLevelConversions:buildDamageLevelConversionOptions(system.damageLevelConversions),
+        abilityCategoryChanges:buildAbilityCategoryChangeOptions(system.abilityCategoryChanges).selected,
+        availableAbilityCategoryChanges:buildAbilityCategoryChangeOptions(system.abilityCategoryChanges).available,
         ignoreConditions:ignoreConditionContext.selected,
         availableIgnoreConditions:ignoreConditionContext.available
     };
@@ -188,6 +193,8 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
             ["[data-advantage-new-resource-field]", "_onNewResourceFieldChange"],
             ["[data-advantage-add-modifier-target]", "_onModifierTargetChange"],
             ["[data-advantage-immunity]", "_onDamageImmunityChange"],
+            ["[data-advantage-ability-category-field]", "_onAbilityCategoryChangeField"],
+            ["[data-advantage-damage-conversion-field]", "_onDamageLevelConversionField"],
             ["[data-advantage-ignore-condition-levels]", "_onIgnoreConditionLevelChange"]
         ];
         for (const [selector, method] of changeHandlers) {
@@ -201,6 +208,8 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
             ["[data-advantage-new-resource-tied-action]", "_onNewResourceTiedAction"],
             ["[data-advantage-modifier-section-action]", "_onModifierSectionAction"],
             ["[data-advantage-damage-immunity-action]", "_onDamageImmunityAction"],
+            ["[data-advantage-ability-category-action]", "_onAbilityCategoryChangeAction"],
+            ["[data-advantage-damage-conversion-action]", "_onDamageLevelConversionAction"],
             ["[data-advantage-ignore-condition-action]", "_onIgnoreConditionAction"]
         ];
         for (const [selector, method] of clickHandlers) {
