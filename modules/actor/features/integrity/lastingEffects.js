@@ -1,10 +1,9 @@
 import {getEffectiveConditionLevel, isConditionIgnored} from "../progression/progressionRules.js";
 import {escapeHTML as escape, safeCount} from "../../../utils.js";
+import {DAMAGE_TYPE_LABELS} from "../../../models/damageTypes.js";
 
 const processedCombatRounds = new Map();
 const LASTING_DAMAGE_FLAG = "lastingEffectDamage";
-const DAMAGE_TYPE_LABELS = {aggravated:"Aggravated", lethal:"Lethal", bashing:"Bashing"};
-
 function renderLastingDamageCard(round, entries) {
     const rows = entries.map(entry => {
         const damage = Object.entries(entry.damage)

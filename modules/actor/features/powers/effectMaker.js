@@ -1,17 +1,42 @@
 import {rollD10Pool} from "../../../rolls/roll.js";
-import {getConditionActionBlockReason, getEffectiveDeterminationMax, getIntegrityPenalty, getStabilityValue} from "../progression/progressionRules.js";
+import {
+    getAvailableDeterminationMaximum,
+    getConditionActionBlockReason,
+    getEffectiveDeterminationMax,
+    getIntegrityPenalty,
+    getSpiritualityInvestmentLimit,
+    getStabilityValue,
+    getUsableSpirituality
+} from "../progression/progressionRules.js";
 import {getActorRollModifiers} from "../rolls/rollModifiers.js";
 import {requestTargetOwner} from "../combat/targetOwnerRequests.js";
 import {applyDamage} from "../integrity/damageApplication.js";
 import {applyIntegrityHealing} from "../integrity/integrityRecovery.js";
 import {escapeHTML as escape} from "../../../utils.js";
 import {postConditionReminder} from "../combat/conditionReminders.js";
+import {DAMAGE_TYPE_OPTIONS} from "../../../models/damageTypes.js";
 
 export {applyDamage};
 
 export const EFFECT_MAKER_ACTIVE_FLAG = "effectMakerActiveEffects";
 export const EFFECT_MAKER_PRESETS_FLAG = "effectMakerPresets";
 export const EFFECT_MAKER_PENDING_BONUS_FLAG = "effectMakerPendingBonus";
+
+export const EFFECT_MAKER_DEFAULT_STATE = {
+    attempt:"current",
+    spiritualityReduction:0,
+    determinationSpend:0,
+    mythicalScope:"none",
+    name:"",
+    allocation:{damage:0, duration:0, targets:0, conditions:0, bonusDice:0, bonusDifficulty:0, bonusAutomatic:0},
+    damageType:"bashing",
+    conditionKey:"prone",
+    burningMystical:false,
+    sickMystical:false,
+    successes:null,
+    difficulty:null,
+    rollError:""
+};
 
 export const EFFECT_MAKER_ATTEMPTS = {
     passed: {difficulty:4, label:"A Sequence you already passed"},
@@ -58,6 +83,123 @@ export const EFFECT_MAKER_DURATIONS = [
 
 export function getEffectMakerAttemptDifficulty(key) {
     return EFFECT_MAKER_ATTEMPTS[key]?.difficulty ?? EFFECT_MAKER_ATTEMPTS.current.difficulty;
+}
+
+export function getEffectMakerSpiritualityReductionLimit(actor, attempt, activeEffectCount = 0) {
+    const activeCount = Math.max(0, Math.trunc(Number(activeEffectCount) || 0));
+    const baseDifficulty = getEffectMakerAttemptDifficulty(attempt) + activeCount;
+    return Math.min(
+        3,
+        Math.max(0, baseDifficulty - 3),
+        getUsableSpirituality(actor),
+        getSpiritualityInvestmentLimit(actor)
+    );
+}
+
+export function getEffectMakerDeterminationLimit(actor) {
+    const temporaryDetermination = Math.max(0, Math.trunc(Number(actor?.system?.determination?.determination?.temp) || 0));
+    return Math.min(temporaryDetermination, Math.max(0, Math.trunc(Number(getAvailableDeterminationMaximum(actor)) || 0)));
+}
+
+export function prepareEffectMakerSheetContext({
+    actor,
+    state,
+    activeEffects = [],
+    presets = [],
+    sequence = null,
+    activeMythicalForm = null,
+    editable = true
+} = {}) {
+    const mergedState = {
+        ...EFFECT_MAKER_DEFAULT_STATE,
+        ...(state ?? {}),
+        allocation:{...EFFECT_MAKER_DEFAULT_STATE.allocation, ...(state?.allocation ?? {})}
+    };
+    const activeEffectList = Array.from(activeEffects ?? []);
+    const attemptDifficulty = getEffectMakerAttemptDifficulty(mergedState.attempt);
+    const difficultyBase = attemptDifficulty + activeEffectList.length;
+    const preservesSpend = mergedState.rollError === "Rolling..." || Number.isInteger(mergedState.successes);
+    const spiritualityReductionMax = Math.max(
+        getEffectMakerSpiritualityReductionLimit(actor, mergedState.attempt, activeEffectList.length),
+        preservesSpend ? Math.max(0, Math.trunc(Number(mergedState.spiritualityReduction) || 0)) : 0
+    );
+    const determinationSpendMax = Math.max(
+        getEffectMakerDeterminationLimit(actor),
+        preservesSpend ? Math.max(0, Math.trunc(Number(mergedState.determinationSpend) || 0)) : 0
+    );
+    const effectMakerState = {
+        ...mergedState,
+        spiritualityReduction:Math.min(spiritualityReductionMax, Math.max(0, Math.trunc(Number(mergedState.spiritualityReduction) || 0))),
+        determinationSpend:Math.min(determinationSpendMax, Math.max(0, Math.trunc(Number(mergedState.determinationSpend) || 0)))
+    };
+    const allocation = effectMakerState.allocation;
+    const allocationCost =
+        Math.max(0, Math.trunc(Number(allocation.damage) || 0)) +
+        Math.max(0, Math.trunc(Number(allocation.duration) || 0)) +
+        Math.max(0, Math.trunc(Number(allocation.targets) || 0)) +
+        Math.max(0, Math.trunc(Number(allocation.conditions) || 0)) +
+        Math.max(0, Math.trunc(Number(allocation.bonusDice) || 0)) +
+        Math.max(0, Math.min(3, Math.trunc(Number(allocation.bonusDifficulty) || 0))) * 2 +
+        Math.max(0, Math.trunc(Number(allocation.bonusAutomatic) || 0));
+    const allocated = allocationCost > 0 ? allocationCost + 1 : 0;
+    const availableConditions = getEffectMakerConditionOptions(allocation.conditions, Number.isInteger(sequence) ? sequence : 9);
+    if (availableConditions.length && !availableConditions.some(condition => condition.value === effectMakerState.conditionKey)) {
+        effectMakerState.conditionKey = availableConditions[0].value;
+    }
+    const selectedCondition = effectMakerState.conditionKey;
+    const hasRollResult = Number.isInteger(effectMakerState.successes);
+
+    return {
+        state:effectMakerState,
+        context:{
+            ...effectMakerState,
+            attemptOptions:Object.entries(EFFECT_MAKER_ATTEMPTS).map(([value, option]) => ({
+                value,
+                label:option.label,
+                difficulty:option.difficulty,
+                selected:value === effectMakerState.attempt
+            })),
+            damageTypeOptions:[
+                ...DAMAGE_TYPE_OPTIONS,
+                {value:"healing", label:"Integrity healing"}
+            ].map(option => ({...option, selected:option.value === effectMakerState.damageType})),
+            conditionOptions:availableConditions.map(option => ({
+                value:option.value,
+                label:option.label,
+                selected:option.value === selectedCondition
+            })),
+            hasEffectMakerConditionOptions:availableConditions.length > 0,
+            showBurningMystical:availableConditions.some(option => option.value === selectedCondition && option.value === "burning"),
+            showSickMystical:availableConditions.some(option => option.value === selectedCondition && option.value === "sick"),
+            activeEffects:activeEffectList.map(effect => ({...effect, targetsLabel:Array.from(effect.targets ?? []).join(", ")})),
+            presets:Array.from(presets ?? []),
+            sequence:Number.isInteger(sequence) ? sequence : null,
+            showMythicalScope:Boolean(activeMythicalForm && Number(activeMythicalForm.sequence) <= 1),
+            activeEffectCount:activeEffectList.length,
+            difficultyPreview:Math.max(3, difficultyBase - effectMakerState.spiritualityReduction),
+            difficultyBase,
+            spiritualityReductionMax,
+            determinationSpendMax,
+            canDecreaseSpiritualityReduction:editable && effectMakerState.spiritualityReduction > 0,
+            canIncreaseSpiritualityReduction:editable && effectMakerState.spiritualityReduction < spiritualityReductionMax,
+            canDecreaseDeterminationSpend:editable && effectMakerState.determinationSpend > 0,
+            canIncreaseDeterminationSpend:editable && effectMakerState.determinationSpend < determinationSpendMax,
+            allocated,
+            remaining:effectMakerState.successes === null ? null : Number(effectMakerState.successes) - allocated,
+            attemptDifficulty,
+            durationDescription:getEffectMakerDurationLabel(allocation.duration),
+            damageDescription:getEffectMakerDamageDescription(allocation.damage, effectMakerState.damageType),
+            targetDescription:getEffectMakerTargetDescription(allocation.targets),
+            conditionDescription:getEffectMakerConditionDescription(allocation.conditions, selectedCondition),
+            bonusDiceDescription:getEffectMakerBonusDescription(allocation.bonusDice, "dice"),
+            bonusDifficultyDescription:getEffectMakerBonusDescription(allocation.bonusDifficulty, "difficulty"),
+            bonusAutomaticDescription:getEffectMakerBonusDescription(allocation.bonusAutomatic, "automatic"),
+            canCast:editable && effectMakerState.successes !== null && allocated > 0 && allocated <= Number(effectMakerState.successes) &&
+                (allocation.damage + allocation.conditions + allocation.bonusDice + allocation.bonusDifficulty + allocation.bonusAutomatic > 0),
+            hasRollResult,
+            castSpiritualityRequired:((allocation.damage > 0 && ["aggravated", "healing"].includes(effectMakerState.damageType)) || allocation.duration >= 6) && Number(effectMakerState.spiritualityReduction) < 1
+        }
+    };
 }
 
 const EFFECT_MAKER_CONDITION_MINIMUM_SEQUENCE = Object.freeze({

@@ -1,4 +1,8 @@
+import {DAMAGE_TYPE_OPTIONS} from "./damageTypes.js";
+
 const fields = foundry.data.fields;
+
+export {DAMAGE_TYPE_OPTIONS};
 
 /** Ability keys use the same category and property names as AbilitiesDM. */
 export const BEYONDER_POWER_ABILITY_OPTIONS = [
@@ -113,14 +117,6 @@ export const BEYONDER_POWER_BASE_POOL_TYPES = Object.freeze({
     determination:"Determination",
     sequence:"Sequence"
 });
-
-export const DAMAGE_TYPE_OPTIONS = Object.freeze([
-    {value:"bashing", label:"Bashing"},
-    {value:"lethal", label:"Lethal"},
-    {value:"aggravated", label:"Aggravated"},
-    {value:"mental", label:"Mental"},
-    {value:"spiritual", label:"Spiritual"}
-]);
 
 export const INTEGRITY_RECOVERY_TARGETS = Object.freeze({
     player:"Player",

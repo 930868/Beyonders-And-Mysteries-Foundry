@@ -15,9 +15,9 @@ import {getCombatTurnStatus, updateCombatTurnStatus} from "../combat/combatTurnS
 import {convertSceneDistanceToMeters} from "../combat/movementRuler.js";
 import {getWeaponRangeMeters} from "../../../models/inventoryItems.js";
 import {postConditionReminder} from "../combat/conditionReminders.js";
+import {DAMAGE_TYPE_LABELS} from "../../../models/damageTypes.js";
 
 const INVENTORY_COMBAT_SOCKET = "system.Beyond";
-const DAMAGE_TYPE_LABELS = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated", mental:"Mental", spiritual:"Spiritual"};
 const priorTokenPositions = new WeakMap();
 
 export const COMBAT_MANEUVER_OPTIONS = Object.freeze([

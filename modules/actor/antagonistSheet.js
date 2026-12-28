@@ -36,7 +36,8 @@ export class AntagonistSheet extends BeyonderSheet {
                 "systems/Beyond/templates/actor/antagonist/sections/sheet.hbs",
                 "systems/Beyond/templates/actor/antagonist/sections/powers.hbs",
                 "systems/Beyond/templates/actor/antagonist/sections/social.hbs",
-                "systems/Beyond/templates/actor/antagonist/sections/mythicalForm.hbs"
+                "systems/Beyond/templates/actor/antagonist/sections/mythicalForm.hbs",
+                "systems/Beyond/templates/actor/shared/effect-maker-controls.hbs"
             ]
         }
     };

@@ -27,7 +27,6 @@ import {
     normalizeDamageLevelConversions,
     normalizeAbilityCategoryChanges,
     normalizeIgnoreConditions,
-    normalizeAttributeCapIncreases,
     normalizeNewResource,
     normalizeIntegrityRecovery,
     getEffectiveBeyonderPowerVersion,

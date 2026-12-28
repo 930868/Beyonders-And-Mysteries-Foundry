@@ -3,6 +3,9 @@ import {getEffectiveBeyonderPowerVersion, normalizeIgnoreConditions} from "../..
 import {getSealedArtifactModifierSources} from "../../../models/advantage.js";
 import {getActiveTiedModifiers} from "../rolls/resourceModifiers.js";
 import {getSocialConditionEffects} from "../social/socialCombatRules.js";
+import {getSpiritualityMaximum as calculateSpiritualityMaximum} from "./spiritualityRules.js";
+
+export {getSpiritualityMaximum} from "./spiritualityRules.js";
 
 export const INTEGRITY_STATE_FLAG = "integrityState";
 const conditionIgnoreCache = new WeakMap();
@@ -294,20 +297,14 @@ export function getConditionActionBlockReason(actor, action = "action") {
 /** Spirituality usable after Exhaustion reduces the available pool. */
 export function getUsableSpirituality(actor) {
     const current = Math.max(0, Math.trunc(Number(actor?.system?.pathway?.spirituality?.value) || 0));
-    const maximum = getSpiritualityMaximum(actor);
+    const maximum = calculateSpiritualityMaximum(actor);
     const exhaustion = Math.max(0, Math.min(3, getEffectiveConditionLevel(actor, "physical.exhausted", actor?.system?.conditions?.physical?.exhausted)));
     return Math.max(0, Math.min(current, maximum) - exhaustion);
 }
 
-export function getSpiritualityMaximum(actor) {
-    const spirituality = actor?.system?.pathway?.spirituality ?? {};
-    const base = Math.max(0, Math.trunc(Number(spirituality.max) || 0));
-    return Math.max(0, base - Math.min(base, Math.max(0, Math.trunc(Number(spirituality.loweredMaximum) || 0))));
-}
-
 /** Maximum Spirituality a character can invest in a single roll, independent of Pathway profile. */
 export function getSpiritualityInvestmentLimit(actor) {
-    const maximum = getSpiritualityMaximum(actor);
+    const maximum = calculateSpiritualityMaximum(actor);
     return Math.floor(maximum / 2);
 }
 

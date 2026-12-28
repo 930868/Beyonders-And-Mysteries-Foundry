@@ -203,7 +203,8 @@
                 </section>
             </div>
             <div class="spirituality">
-                <h2>Spirituality <label class="spirituality-lowered-maximum">Lowered maximum<input type="number" min="0" max="{{spiritualityBaseMaximum}}" value="{{spiritualityLoweredMaximum}}" data-spirituality-lowered-maximum {{#unless editable}}disabled{{/unless}}></label></h2>
+                <h2>Spirituality</h2>
+                <label class="spirituality-lowered-maximum">Lowered maximum<input type="number" min="0" max="{{spiritualityBaseMaximum}}" value="{{spiritualityLoweredMaximum}}" data-spirituality-lowered-maximum {{#unless editable}}disabled{{/unless}}></label>
 
                 <div class="spirituality-count">
                     {{spirituality.value}} / {{spirituality.max}}
@@ -273,7 +274,6 @@
                     </div>
                 </div>
 
-                <!-- TEMPORARY -->
                 <div class="determination-track determination-temp-track">
                     <div class="determination-track-label determination-temp-label">
                         <span>Temporary</span>

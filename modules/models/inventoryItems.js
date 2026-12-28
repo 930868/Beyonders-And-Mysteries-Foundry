@@ -2,6 +2,7 @@ import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
 } from "./beyonderPower.js";
+import {DAMAGE_TYPE_LABELS} from "./damageTypes.js";
 import {AdvantageData} from "./advantage.js";
 import {
     SEALED_ARTIFACT_EFFECT_TIER_OPTIONS,
@@ -12,13 +13,7 @@ import {
 
 const fields = foundry.data.fields;
 
-export const INVENTORY_DAMAGE_TYPES = Object.freeze({
-    bashing:"Bashing",
-    lethal:"Lethal",
-    aggravated:"Aggravated",
-    mental:"Mental",
-    spiritual:"Spiritual"
-});
+export const INVENTORY_DAMAGE_TYPES = DAMAGE_TYPE_LABELS;
 
 export const WEAPON_PROPERTIES = Object.freeze({
     fast:"Allows a second attack in the same main action, with -2 dice on both attacks.",

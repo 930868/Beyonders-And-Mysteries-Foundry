@@ -110,14 +110,18 @@ import {
     castEffectMaker,
     EFFECT_MAKER_ACTIVE_FLAG,
     EFFECT_MAKER_ATTEMPTS,
+    EFFECT_MAKER_DEFAULT_STATE,
     EFFECT_MAKER_PRESETS_FLAG,
     getEffectMakerAttemptDifficulty,
     getEffectMakerBonusDescription,
     getEffectMakerConditionDescription,
     getEffectMakerConditionOptions,
+    getEffectMakerDeterminationLimit,
     getEffectMakerDamageDescription,
     getEffectMakerDurationLabel,
+    getEffectMakerSpiritualityReductionLimit,
     getEffectMakerTargetDescription,
+    prepareEffectMakerSheetContext,
     removeEffectMakerActiveEffect
 } from "./features/powers/effectMaker.js";
 import {
@@ -180,6 +184,7 @@ class InlineCharacterJournalSheet extends foundry.applications.sheets.journal.Jo
 }
 
 function getConvergenceSequenceAmount(sequence) {
+    if (sequence === null || sequence === undefined || sequence === "") return 0;
     const number = Number(sequence);
     if (!Number.isInteger(number) || number < 0 || number > 9) return 0;
     if (number >= 8) return 0;
@@ -425,22 +430,6 @@ const STABILITY_TRIGGER_RULES = [
     {label:"Contemplating a Sefirah or True God exercising full Authority", difficulty:10, effects:[{type:"stability", amount:7}, {type:"determinationMax", amount:1}], collapseBelowSixSequencePoints:true}
 ];
 
-const EFFECT_MAKER_DEFAULT_STATE = {
-    attempt:"current",
-    spiritualityReduction:0,
-    determinationSpend:0,
-    mythicalScope:"none",
-    name:"",
-    allocation:{damage:0, duration:0, targets:0, conditions:0, bonusDice:0, bonusDifficulty:0, bonusAutomatic:0},
-    damageType:"bashing",
-    conditionKey:"prone",
-    burningMystical:false,
-    sickMystical:false,
-    successes:null,
-    difficulty:null,
-    rollError:""
-};
-
 const WALLET_CURRENCY_PENCE = {
     pounds:240,
     soli:12,
@@ -532,23 +521,6 @@ function getInventoryModifierDescriptions(section, options) {
 
 function getEffectivePowerSequence(powerSystem, currentSequence) {
     return getEffectiveBeyonderPowerVersion(powerSystem, currentSequence).sequence;
-}
-
-function getEffectMakerSpiritualityReductionLimit(actor, attempt, activeEffectCount = 0) {
-    const activeCount = Math.max(0, Math.trunc(Number(activeEffectCount) || 0));
-    const baseDifficulty = getEffectMakerAttemptDifficulty(attempt) + activeCount;
-    const availableSpirituality = getUsableSpirituality(actor);
-    return Math.min(
-        3,
-        Math.max(0, baseDifficulty - 3),
-        availableSpirituality,
-        getSpiritualityInvestmentLimit(actor)
-    );
-}
-
-function getEffectMakerDeterminationLimit(actor) {
-    const temporaryDetermination = Math.max(0, Math.trunc(Number(actor?.system?.determination?.determination?.temp) || 0));
-    return Math.min(temporaryDetermination, Math.max(0, Math.trunc(Number(getAvailableDeterminationMaximum(actor)) || 0)));
 }
 
 function getDigestionImagePath(value, maximum = 100) {
@@ -644,7 +616,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 "systems/Beyond/templates/actor/beyonder/sections/inventory.hbs",
                 "systems/Beyond/templates/actor/beyonder/sections/journal.hbs",
                 "systems/Beyond/templates/actor/beyonder/sections/interlude.hbs",
-                "systems/Beyond/templates/actor/beyonder/sections/character-creation.hbs"
+                "systems/Beyond/templates/actor/beyonder/sections/character-creation.hbs",
+                "systems/Beyond/templates/actor/shared/effect-maker-controls.hbs"
             ]
         }
     };
@@ -1548,84 +1521,19 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             delete previousEffectMakerAllocation.bonuses;
             delete this._effectMakerState.bonusType;
         }
-        this._effectMakerState = {
-            ...EFFECT_MAKER_DEFAULT_STATE,
-            ...this._effectMakerState,
-            allocation:{
-                ...EFFECT_MAKER_DEFAULT_STATE.allocation,
-                ...(this._effectMakerState?.allocation ?? {})
-            }
-        };
         const activeEffectMakerEffects = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_ACTIVE_FLAG) ?? []);
         const effectMakerPresets = Array.from(this.actor.getFlag("Beyond", EFFECT_MAKER_PRESETS_FLAG) ?? []);
-        const effectMakerAttemptDifficulty = getEffectMakerAttemptDifficulty(this._effectMakerState.attempt);
-        const effectMakerBaseDifficulty = effectMakerAttemptDifficulty + activeEffectMakerEffects.length;
-        const preservesEffectMakerSpend = this._effectMakerState.rollError === "Rolling..." || Number.isInteger(this._effectMakerState.successes);
-        const effectMakerSpiritualityReductionMax = Math.max(
-            getEffectMakerSpiritualityReductionLimit(this.actor, this._effectMakerState.attempt, activeEffectMakerEffects.length),
-            preservesEffectMakerSpend ? Math.max(0, Math.trunc(Number(this._effectMakerState.spiritualityReduction) || 0)) : 0
-        );
-        const effectMakerDeterminationSpendMax = Math.max(
-            getEffectMakerDeterminationLimit(this.actor),
-            preservesEffectMakerSpend ? Math.max(0, Math.trunc(Number(this._effectMakerState.determinationSpend) || 0)) : 0
-        );
-        this._effectMakerState.spiritualityReduction = Math.min(effectMakerSpiritualityReductionMax, Math.max(0, Math.trunc(Number(this._effectMakerState.spiritualityReduction) || 0)));
-        this._effectMakerState.determinationSpend = Math.min(effectMakerDeterminationSpendMax, Math.max(0, Math.trunc(Number(this._effectMakerState.determinationSpend) || 0)));
-        const effectMakerSpiritualityReduction = this._effectMakerState.spiritualityReduction;
-        const effectMakerDifficultyPreview = Math.max(3, effectMakerBaseDifficulty - effectMakerSpiritualityReduction);
-        const effectMakerAllocation = this._effectMakerState.allocation;
-        const effectMakerAllocationCost =
-            Math.max(0, Math.trunc(Number(effectMakerAllocation.damage) || 0)) +
-            Math.max(0, Math.trunc(Number(effectMakerAllocation.duration) || 0)) +
-            Math.max(0, Math.trunc(Number(effectMakerAllocation.targets) || 0)) +
-            Math.max(0, Math.trunc(Number(effectMakerAllocation.conditions) || 0)) +
-            Math.max(0, Math.trunc(Number(effectMakerAllocation.bonusDice) || 0)) +
-            (Math.max(0, Math.min(3, Math.trunc(Number(effectMakerAllocation.bonusDifficulty) || 0))) * 2) +
-            Math.max(0, Math.trunc(Number(effectMakerAllocation.bonusAutomatic) || 0));
-        const effectMakerAllocated = effectMakerAllocationCost > 0 ? effectMakerAllocationCost + 1 : 0;
-        const availableEffectMakerConditions = getEffectMakerConditionOptions(effectMakerAllocation.conditions, currentSequenceNumber ?? 9);
-        if (availableEffectMakerConditions.length && !availableEffectMakerConditions.some(condition => condition.value === this._effectMakerState.conditionKey)) {
-            this._effectMakerState.conditionKey = availableEffectMakerConditions[0].value;
-        }
-        const effectMakerState = this._effectMakerState;
-        context.effectMaker = {
-            ...effectMakerState,
-            attemptOptions:Object.entries(EFFECT_MAKER_ATTEMPTS).map(([value, option]) => ({value, label:option.label, difficulty:option.difficulty, selected:value === effectMakerState.attempt})),
-            conditionOptions:availableEffectMakerConditions.map(option => ({value:option.value, label:option.label, selected:option.value === effectMakerState.conditionKey})),
-            hasEffectMakerConditionOptions:availableEffectMakerConditions.length > 0,
-            showBurningMystical:availableEffectMakerConditions.some(option => option.value === effectMakerState.conditionKey && option.value === "burning"),
-            showSickMystical:availableEffectMakerConditions.some(option => option.value === effectMakerState.conditionKey && option.value === "sick"),
-            activeEffects:activeEffectMakerEffects.map(effect => ({
-                ...effect,
-                targetsLabel:Array.from(effect.targets ?? []).join(", ")
-            })),
+        const preparedEffectMaker = prepareEffectMakerSheetContext({
+            actor:this.actor,
+            state:this._effectMakerState,
+            activeEffects:activeEffectMakerEffects,
             presets:effectMakerPresets,
-            sequence:Number.isInteger(currentSequenceNumber) ? currentSequenceNumber : null,
-            showMythicalScope:Boolean(activeMythicalForm && Number(activeMythicalForm.sequence) <= 1),
-            activeEffectCount:activeEffectMakerEffects.length,
-            difficultyPreview:effectMakerDifficultyPreview,
-            difficultyBase:effectMakerBaseDifficulty,
-            spiritualityReductionMax:effectMakerSpiritualityReductionMax,
-            determinationSpendMax:effectMakerDeterminationSpendMax,
-            canDecreaseSpiritualityReduction:this.isEditable && effectMakerState.spiritualityReduction > 0,
-            canIncreaseSpiritualityReduction:this.isEditable && effectMakerState.spiritualityReduction < effectMakerSpiritualityReductionMax,
-            canDecreaseDeterminationSpend:this.isEditable && effectMakerState.determinationSpend > 0,
-            canIncreaseDeterminationSpend:this.isEditable && effectMakerState.determinationSpend < effectMakerDeterminationSpendMax,
-            allocated:effectMakerAllocated,
-            successes:effectMakerState.successes,
-            remaining:effectMakerState.successes === null ? null : Number(effectMakerState.successes) - effectMakerAllocated,
-            attemptDifficulty:effectMakerAttemptDifficulty,
-            durationDescription:getEffectMakerDurationLabel(effectMakerAllocation.duration),
-            damageDescription:getEffectMakerDamageDescription(effectMakerAllocation.damage, effectMakerState.damageType),
-            targetDescription:getEffectMakerTargetDescription(effectMakerAllocation.targets),
-            conditionDescription:getEffectMakerConditionDescription(effectMakerAllocation.conditions, effectMakerState.conditionKey),
-            bonusDiceDescription:getEffectMakerBonusDescription(effectMakerAllocation.bonusDice, "dice"),
-            bonusDifficultyDescription:getEffectMakerBonusDescription(effectMakerAllocation.bonusDifficulty, "difficulty"),
-            bonusAutomaticDescription:getEffectMakerBonusDescription(effectMakerAllocation.bonusAutomatic, "automatic"),
-            canCast:this.isEditable && effectMakerState.successes !== null && effectMakerAllocated > 0 && effectMakerAllocated <= Number(effectMakerState.successes) && (effectMakerAllocation.damage + effectMakerAllocation.conditions + effectMakerAllocation.bonusDice + effectMakerAllocation.bonusDifficulty + effectMakerAllocation.bonusAutomatic > 0),
-            hasRollResult:Number.isInteger(effectMakerState.successes),
-            castSpiritualityRequired:((effectMakerAllocation.damage > 0 && ["aggravated", "healing"].includes(effectMakerState.damageType)) || effectMakerAllocation.duration >= 6) && Number(effectMakerState.spiritualityReduction) < 1
-        };
+            sequence:currentSequenceNumber,
+            activeMythicalForm,
+            editable:this.isEditable
+        });
+        this._effectMakerState = preparedEffectMaker.state;
+        context.effectMaker = preparedEffectMaker.context;
 
         const traitItems = this.actor.items.filter(item => item.type === "Advantage");
         const buildTraitContext = polarity => traitItems

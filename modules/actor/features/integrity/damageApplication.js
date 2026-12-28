@@ -5,9 +5,10 @@ import {
     MYTHICAL_CREATURE_FORM_FLAG
 } from "../mysticism/mythicalCreatureForm.js";
 import {safeCount} from "../../../utils.js";
+import {DAMAGE_TYPE_OPTIONS, INTEGRITY_DAMAGE_TYPES, NON_INTEGRITY_DAMAGE_TYPES} from "../../../models/damageTypes.js";
+import {getBaseSpiritualityMaximum, getSpiritualityMaximum} from "../progression/spiritualityRules.js";
 
-const INTEGRITY_DAMAGE_TYPES = ["bashing", "lethal", "aggravated"];
-const NON_INTEGRITY_DAMAGE_TYPES = ["mental", "spiritual"];
+const ALL_DAMAGE_TYPES = DAMAGE_TYPE_OPTIONS.map(option => option.value);
 const integrityUpdateQueues = new Map();
 
 /** Serialize Integrity writes per Actor so rapid clicks and damage rolls cannot overwrite each other. */
@@ -71,7 +72,7 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     if (!target) throw new Error("A target Actor is required to apply damage.");
     levels = safeCount(levels);
 
-    if (![...INTEGRITY_DAMAGE_TYPES, ...NON_INTEGRITY_DAMAGE_TYPES].includes(type)) {
+    if (!ALL_DAMAGE_TYPES.includes(type)) {
         throw new Error(`Unsupported damage type: ${type}`);
     }
     if (!levels) return "No damage was applied.";
@@ -82,7 +83,7 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     if (immunityResult.cancelled) return null;
     const segments = (resolvedDamage?.segments ?? immunityResult.segments ?? [{levels:safeCount(resolvedDamage?.levels ?? immunityResult.levels ?? levels), damageType:resolvedDamage?.damageType ?? immunityResult.damageType ?? type}])
         .map(segment => ({levels:safeCount(segment.levels), damageType:segment.damageType}))
-        .filter(segment => segment.levels > 0 && [...INTEGRITY_DAMAGE_TYPES, ...NON_INTEGRITY_DAMAGE_TYPES].includes(segment.damageType));
+        .filter(segment => segment.levels > 0 && ALL_DAMAGE_TYPES.includes(segment.damageType));
     levels = segments.reduce((total, segment) => total + segment.levels, 0);
     type = segments[0]?.damageType ?? type;
     const immunityNote = !resolvedDamage && immunityResult.selected?.length
@@ -113,9 +114,9 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     }
     if (spiritualLevels > 0) {
         const spirituality = target.system?.pathway?.spirituality ?? {};
-        const baseMaximum = safeCount(spirituality.max);
+        const baseMaximum = getBaseSpiritualityMaximum(target);
         const loweredMaximum = Math.min(baseMaximum, safeCount(spirituality.loweredMaximum));
-        const current = Math.min(Math.max(0, baseMaximum - loweredMaximum), safeCount(spirituality.value));
+        const current = Math.min(getSpiritualityMaximum(target), safeCount(spirituality.value));
         const drained = Math.min(current, spiritualLevels);
         const excess = spiritualLevels - drained;
         const nextLoweredMaximum = Math.min(baseMaximum, loweredMaximum + excess);

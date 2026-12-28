@@ -1886,8 +1886,9 @@ h3 {
 
 .beyonder-sheet .spirituality-lowered-maximum {
     position:absolute;
-    top:-4px;
-    right:8px;
+    z-index:2;
+    top:-14px;
+    right:10px;
     display:flex;
     align-items:center;
     gap:5px;

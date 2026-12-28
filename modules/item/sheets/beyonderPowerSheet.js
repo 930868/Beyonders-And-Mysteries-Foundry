@@ -10,7 +10,6 @@ import {
     NEW_RESOURCE_TIED_MODIFIER_TYPES,
     DAMAGE_TYPE_OPTIONS,
     DAMAGE_IMMUNITY_EFFECTS,
-    IGNORE_CONDITION_OPTIONS,
     getEffectiveBeyonderPowerVersion,
     createDefaultAttackModifiers,
     normalizeAttackModifiers,

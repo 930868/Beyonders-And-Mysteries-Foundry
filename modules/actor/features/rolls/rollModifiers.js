@@ -10,6 +10,23 @@ import {
 import {getActiveTiedModifiers} from "./resourceModifiers.js";
 import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../../../models/advantage.js";
 
+function hasRollModifierEffect(modifier, {includeOnTheBrink = false} = {}) {
+    return Boolean(
+        modifier.abilityModifier || modifier.abilityDifficultyReduction || modifier.abilityAutomaticSuccesses || modifier.abilityCategoryChange ||
+        modifier.integrityRecovery?.enabled === true ||
+        modifier.attributeModifiers?.some(entry => entry.modifier || entry.difficultyReduction || entry.automaticSuccesses || entry.doubleDice) ||
+        modifier.attackModifier || modifier.attackDifficultyReduction || modifier.attackAutomaticSuccesses ||
+        modifier.unspecifiedRoll?.modifier || modifier.unspecifiedRoll?.difficultyReduction || modifier.unspecifiedRoll?.automaticSuccesses ||
+        modifier.unspecifiedRoll?.additionalRules?.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses) ||
+        modifier.targetedRoll?.modifier || modifier.targetedRoll?.difficultyReduction || modifier.targetedRoll?.automaticSuccesses ||
+        modifier.damagePenaltyReduction ||
+        (includeOnTheBrink && (
+            modifier.onTheBrinkModifier?.extraDice || modifier.onTheBrinkModifier?.difficultyReduction ||
+            modifier.onTheBrinkModifier?.automaticSuccesses
+        ))
+    );
+}
+
 /** Collect the optional Power, Advantage and Disadvantage modifiers for a roll. */
 export function getActorRollModifiers(actor, abilityKey = null, attributeKey = null, rollType = null, rollCategory = null) {
     const sequence = actor?.system?.pathway?.sequence?.number;
@@ -154,14 +171,7 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
             })));
             return [primary, ...variations, ...targetedRollVariations, ...abilityVariations, ...attributeVariations];
         })
-        .filter(item => item.abilityModifier || item.abilityDifficultyReduction || item.abilityAutomaticSuccesses || item.abilityCategoryChange ||
-            item.integrityRecovery?.enabled === true ||
-            item.attributeModifiers.some(modifier => modifier.modifier || modifier.difficultyReduction || modifier.automaticSuccesses || modifier.doubleDice) ||
-            item.attackModifier || item.attackDifficultyReduction || item.attackAutomaticSuccesses ||
-            item.unspecifiedRoll?.modifier || item.unspecifiedRoll?.difficultyReduction || item.unspecifiedRoll?.automaticSuccesses ||
-            item.unspecifiedRoll?.additionalRules?.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses) ||
-            item.targetedRoll?.modifier || item.targetedRoll?.difficultyReduction || item.targetedRoll?.automaticSuccesses ||
-            item.damagePenaltyReduction);
+        .filter(item => hasRollModifierEffect(item));
 
     powers.push(...getApplicableAdvantageRollModifiers(actor?.items, {abilityKey, attributeKey, rollType, rollCategory}));
     return powers;
@@ -268,15 +278,7 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.modifierActiveByDefault = true;
         }
 
-        if (modifier.abilityModifier || modifier.abilityDifficultyReduction || modifier.abilityAutomaticSuccesses || modifier.abilityCategoryChange ||
-            modifier.attributeModifiers.some(entry => entry.modifier || entry.difficultyReduction || entry.automaticSuccesses || entry.doubleDice) ||
-            modifier.attackModifier || modifier.attackDifficultyReduction || modifier.attackAutomaticSuccesses ||
-            modifier.integrityRecovery?.enabled || modifier.damagePenaltyReduction ||
-            modifier.unspecifiedRoll?.modifier || modifier.unspecifiedRoll?.difficultyReduction || modifier.unspecifiedRoll?.automaticSuccesses ||
-            modifier.unspecifiedRoll?.additionalRules?.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses) ||
-            modifier.targetedRoll?.modifier || modifier.targetedRoll?.difficultyReduction || modifier.targetedRoll?.automaticSuccesses ||
-            modifier.onTheBrinkModifier?.extraDice || modifier.onTheBrinkModifier?.difficultyReduction ||
-            modifier.onTheBrinkModifier?.automaticSuccesses) {
+        if (hasRollModifierEffect(modifier, {includeOnTheBrink:true})) {
             modifiers.push(modifier);
         }
     }

@@ -1,0 +1,148 @@
+<div class="effect-maker-attempt">
+    <label>What you attempt
+        <select data-effect-maker-field="attempt">
+            {{#each effectMaker.attemptOptions as |option|}}
+                <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}} · Difficulty {{option.difficulty}}</option>
+            {{/each}}
+        </select>
+    </label>
+    <div class="effect-maker-resource-field">
+        <span>Spirituality spent (-1 difficulty each)</span>
+        <div class="effect-maker-counter">
+            <button type="button" data-effect-maker-adjust="spiritualityReduction" data-delta="-1" aria-label="Spend one fewer Spirituality" {{#unless effectMaker.canDecreaseSpiritualityReduction}}disabled{{/unless}}>−</button>
+            <output data-effect-maker-resource-value="spiritualityReduction">{{effectMaker.spiritualityReduction}}</output>
+            <button type="button" data-effect-maker-adjust="spiritualityReduction" data-delta="1" aria-label="Spend one more Spirituality" {{#unless effectMaker.canIncreaseSpiritualityReduction}}disabled{{/unless}}>+</button>
+        </div>
+    </div>
+    <div class="effect-maker-resource-field">
+        <span>Determination spent (+1 success each)</span>
+        <div class="effect-maker-counter">
+            <button type="button" data-effect-maker-adjust="determinationSpend" data-delta="-1" aria-label="Spend one fewer Determination" {{#unless effectMaker.canDecreaseDeterminationSpend}}disabled{{/unless}}>−</button>
+            <output data-effect-maker-resource-value="determinationSpend">{{effectMaker.determinationSpend}}</output>
+            <button type="button" data-effect-maker-adjust="determinationSpend" data-delta="1" aria-label="Spend one more Determination" {{#unless effectMaker.canIncreaseDeterminationSpend}}disabled{{/unless}}>+</button>
+        </div>
+    </div>
+    {{#if effectMaker.showMythicalScope}}
+        <label>Mythical Form scope
+            <select data-effect-maker-field="mythicalScope">
+                <option value="none" {{#if (eq effectMaker.mythicalScope "none")}}selected{{/if}}>Outside Authority / Concept</option>
+                <option value="authority" {{#if (eq effectMaker.mythicalScope "authority")}}selected{{/if}}>Within Authority</option>
+                <option value="concept" {{#if (eq effectMaker.mythicalScope "concept")}}selected{{/if}}>Within Concept</option>
+            </select>
+        </label>
+    {{/if}}
+    <div class="effect-maker-roll-action">
+        <button type="button" data-effect-maker-roll>Roll Sequence</button>
+        <span>Difficulty <strong data-effect-maker-difficulty>{{effectMaker.difficultyPreview}}</strong></span>
+        <small data-effect-maker-active-count {{#unless effectMaker.activeEffectCount}}hidden{{/unless}}>{{effectMaker.activeEffectCount}} active effect(s): +{{effectMaker.activeEffectCount}} difficulty</small>
+    </div>
+    <output class="effect-maker-roll-result" data-effect-maker-result aria-live="polite">
+        {{#if effectMaker.hasRollResult}}<strong>{{effectMaker.successes}} successes</strong>{{else}}Roll to determine available successes.{{/if}}
+    </output>
+</div>
+
+<div class="effect-maker-presets">
+    <label>Saved effects
+        <select data-effect-maker-preset>
+            <option value="">Choose a saved effect</option>
+            {{#each effectMaker.presets as |preset|}}
+                <option value="{{preset.id}}">{{preset.name}}</option>
+            {{/each}}
+        </select>
+    </label>
+    <button type="button" data-effect-maker-load-preset>Load preset</button>
+    <label>Effect name (optional)
+        <input type="text" data-effect-maker-field="name" value="{{effectMaker.name}}" maxlength="100">
+    </label>
+</div>
+
+<div class="effect-maker-allocations">
+    <fieldset class="effect-maker-allocation" data-effect-maker-category="damage">
+        <legend>Damage and Healing</legend>
+        <div class="effect-maker-counter">
+            <button type="button" data-effect-maker-adjust="damage" data-delta="-1" aria-label="Spend one fewer Damage and Healing success">−</button>
+            <output data-effect-maker-count="damage">{{effectMaker.allocation.damage}}</output>
+            <button type="button" data-effect-maker-adjust="damage" data-delta="1" aria-label="Spend one more Damage and Healing success">+</button>
+            <span>successes</span>
+        </div>
+        <label>Effect
+            <select data-effect-maker-field="damageType">
+                {{#each effectMaker.damageTypeOptions as |option|}}
+                    <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                {{/each}}
+            </select>
+        </label>
+        <p data-effect-maker-description="damage">{{effectMaker.damageDescription}}</p>
+    </fieldset>
+
+    <fieldset class="effect-maker-allocation" data-effect-maker-category="duration">
+        <legend>Duration</legend>
+        <div class="effect-maker-counter">
+            <button type="button" data-effect-maker-adjust="duration" data-delta="-1" aria-label="Spend one fewer Duration success">−</button>
+            <output data-effect-maker-count="duration">{{effectMaker.allocation.duration}}</output>
+            <button type="button" data-effect-maker-adjust="duration" data-delta="1" aria-label="Spend one more Duration success">+</button>
+            <span>successes</span>
+        </div>
+        <p data-effect-maker-description="duration">{{effectMaker.durationDescription}}</p>
+    </fieldset>
+
+    <fieldset class="effect-maker-allocation" data-effect-maker-category="targets">
+        <legend>Targets and Area</legend>
+        <div class="effect-maker-counter">
+            <button type="button" data-effect-maker-adjust="targets" data-delta="-1" aria-label="Spend one fewer Targets and Area success">−</button>
+            <output data-effect-maker-count="targets">{{effectMaker.allocation.targets}}</output>
+            <button type="button" data-effect-maker-adjust="targets" data-delta="1" aria-label="Spend one more Targets and Area success">+</button>
+            <span>successes</span>
+        </div>
+        <p data-effect-maker-description="targets">{{effectMaker.targetDescription}}</p>
+    </fieldset>
+
+    <fieldset class="effect-maker-allocation" data-effect-maker-category="conditions">
+        <legend>Imposing Conditions</legend>
+        <div class="effect-maker-counter">
+            <button type="button" data-effect-maker-adjust="conditions" data-delta="-1" aria-label="Spend one fewer Condition success">−</button>
+            <output data-effect-maker-count="conditions">{{effectMaker.allocation.conditions}}</output>
+            <button type="button" data-effect-maker-adjust="conditions" data-delta="1" aria-label="Spend one more Condition success">+</button>
+            <span>successes</span>
+        </div>
+        <label>Condition
+            <select data-effect-maker-field="conditionKey">
+                {{#if effectMaker.hasEffectMakerConditionOptions}}
+                    {{#each effectMaker.conditionOptions as |option|}}
+                        <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+                    {{/each}}
+                {{else}}
+                    <option value="" selected disabled>Allocate Condition successes first</option>
+                {{/if}}
+            </select>
+        </label>
+        <label class="effect-maker-checkbox" data-effect-maker-condition-option="burning" {{#unless effectMaker.showBurningMystical}}hidden{{/unless}}><input type="checkbox" data-effect-maker-field="burningMystical" {{#if effectMaker.burningMystical}}checked{{/if}}>Mystical flame</label>
+        <label class="effect-maker-checkbox" data-effect-maker-condition-option="sick" {{#unless effectMaker.showSickMystical}}hidden{{/unless}}><input type="checkbox" data-effect-maker-field="sickMystical" {{#if effectMaker.sickMystical}}checked{{/if}}>Mystical disease</label>
+        <p data-effect-maker-description="conditions">{{effectMaker.conditionDescription}}</p>
+    </fieldset>
+
+    <fieldset class="effect-maker-allocation" data-effect-maker-category="bonuses">
+        <legend>Bonuses</legend>
+        <div class="effect-maker-bonus-row">
+            <strong>Extra dice</strong>
+            <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="bonusDice" data-delta="-1" aria-label="Spend one fewer success on extra dice">−</button><output data-effect-maker-count="bonusDice">{{effectMaker.allocation.bonusDice}}</output><button type="button" data-effect-maker-adjust="bonusDice" data-delta="1" aria-label="Spend one more success on extra dice">+</button></div>
+            <p data-effect-maker-description="bonusDice" {{#unless effectMaker.allocation.bonusDice}}hidden{{/unless}}>{{effectMaker.bonusDiceDescription}}</p>
+        </div>
+        <div class="effect-maker-bonus-row">
+            <strong>Reduce difficulty</strong>
+            <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="bonusDifficulty" data-delta="-1" aria-label="Spend two fewer successes on difficulty reduction">−</button><output data-effect-maker-count="bonusDifficulty">{{effectMaker.allocation.bonusDifficulty}}</output><button type="button" data-effect-maker-adjust="bonusDifficulty" data-delta="1" aria-label="Spend two more successes on difficulty reduction">+</button></div>
+            <p data-effect-maker-description="bonusDifficulty" {{#unless effectMaker.allocation.bonusDifficulty}}hidden{{/unless}}>{{effectMaker.bonusDifficultyDescription}}</p>
+        </div>
+        <div class="effect-maker-bonus-row">
+            <strong>Automatic successes</strong>
+            <div class="effect-maker-counter"><button type="button" data-effect-maker-adjust="bonusAutomatic" data-delta="-1" aria-label="Spend one fewer success on automatic successes">−</button><output data-effect-maker-count="bonusAutomatic">{{effectMaker.allocation.bonusAutomatic}}</output><button type="button" data-effect-maker-adjust="bonusAutomatic" data-delta="1" aria-label="Spend one more success on automatic successes">+</button></div>
+            <p data-effect-maker-description="bonusAutomatic" {{#unless effectMaker.allocation.bonusAutomatic}}hidden{{/unless}}>{{effectMaker.bonusAutomaticDescription}}</p>
+        </div>
+    </fieldset>
+</div>
+
+<div class="effect-maker-cast-row">
+    <small data-effect-maker-cost-warning {{#unless effectMaker.castSpiritualityRequired}}hidden{{/unless}}>At least 1 Spirituality must have been spent lowering the Sequence roll for Aggravated damage, Integrity healing, or a Permanent effect.</small>
+    <div class="effect-maker-success-budget"><span>Existence + allocated</span><strong data-effect-maker-allocated>{{effectMaker.allocated}}</strong><span>/</span><strong data-effect-maker-success-total>{{#if effectMaker.hasRollResult}}{{effectMaker.successes}}{{else}}—{{/if}}</strong><span>successes</span><span data-effect-maker-remaining>{{#if effectMaker.hasRollResult}}({{effectMaker.remaining}} remaining){{/if}}</span></div>
+    <button type="button" class="effect-maker-cast" data-effect-maker-cast {{#unless effectMaker.canCast}}disabled{{/unless}}>Cast Effect</button>
+</div>

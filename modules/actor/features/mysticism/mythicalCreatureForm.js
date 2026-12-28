@@ -1,4 +1,5 @@
 import {resolveIncomingDamage} from "../integrity/damageImmunities.js";
+import {getSpiritualityMaximum} from "../progression/spiritualityRules.js";
 
 export const MYTHICAL_CREATURE_FORM_FLAG = "mythicalCreatureForm";
 export const MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG = "mythicalFormLockedSpirituality";
@@ -181,9 +182,7 @@ export function getMythicalFormLockedSpirituality(actor) {
     const formSpending = activeForm
         ? Math.max(0, Math.trunc(Number(activeForm.spiritualitySpent) || 0))
         : 0;
-    const spirituality = actor?.system?.pathway?.spirituality ?? {};
-    const baseMaximum = Math.max(0, Math.trunc(Number(spirituality.max) || 0));
-    const maximum = Math.max(0, baseMaximum - Math.min(baseMaximum, Math.max(0, Math.trunc(Number(spirituality.loweredMaximum) || 0))));
+    const maximum = getSpiritualityMaximum(actor);
     return Math.min(maximum, restingLock + formSpending);
 }
 

@@ -1,12 +1,11 @@
-import {DAMAGE_IMMUNITY_EFFECTS, DAMAGE_TYPE_OPTIONS, getEffectiveBeyonderPowerVersion, normalizeDamageImmunities, normalizeDamageLevelConversions} from "../../../models/beyonderPower.js";
+import {DAMAGE_IMMUNITY_EFFECTS, getEffectiveBeyonderPowerVersion, normalizeDamageImmunities, normalizeDamageLevelConversions} from "../../../models/beyonderPower.js";
+import {DAMAGE_TYPE_LABELS, DAMAGE_TYPE_OPTIONS} from "../../../models/damageTypes.js";
 import {getSealedArtifactModifierSources} from "../../../models/advantage.js";
 import {getActiveTiedModifiers} from "../rolls/resourceModifiers.js";
 import {escapeHTML as escape, safeCount} from "../../../utils.js";
 
 const DAMAGE_IMMUNITY_SOCKET = "system.Beyond";
 const pendingDamageImmunityRequests = new Map();
-const DAMAGE_TYPE_LABELS = Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, option.label]));
-
 function readActorDamageImmunities(actor, damageType) {
     if (!actor || !DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return [];
     const currentSequence = actor.system?.pathway?.sequence?.number;
