@@ -15,7 +15,9 @@ const fields = foundry.data.fields;
 export const INVENTORY_DAMAGE_TYPES = Object.freeze({
     bashing:"Bashing",
     lethal:"Lethal",
-    aggravated:"Aggravated"
+    aggravated:"Aggravated",
+    mental:"Mental",
+    spiritual:"Spiritual"
 });
 
 export const WEAPON_PROPERTIES = Object.freeze({
@@ -119,13 +121,16 @@ export class ArmorData extends foundry.abstract.TypeDataModel {
         return {
             ...COMMON_FIELDS(),
             armorType:new fields.StringField({required:true, initial:"armor", choices:{armor:"Armor", shield:"Shield"}}),
+            armorLayer:new fields.StringField({required:true, initial:"middle", choices:{inner:"Inner", middle:"Middle", outer:"Outer"}}),
             equipped:new fields.BooleanField({required:true, initial:false}),
             restriction:makeArmorModifierGroup(),
             socialImpact:makeArmorModifierGroup(),
             protection:new fields.SchemaField({
                 bashing:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0}),
                 lethal:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0}),
-                aggravated:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0})
+                aggravated:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0}),
+                mental:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0}),
+                spiritual:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0})
             }),
             defenseDice:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0}),
             minimumStrength:new fields.NumberField({required:true, integer:true, min:0, max:10, initial:0})

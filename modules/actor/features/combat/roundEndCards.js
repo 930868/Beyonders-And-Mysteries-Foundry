@@ -6,6 +6,7 @@ import {
     getMythicalFormLockedSpirituality
 } from "../mysticism/mythicalCreatureForm.js";
 import {getSpiritualityRegenerationPerRound} from "../progression/spiritualityRecovery.js";
+import {getSpiritualityMaximum} from "../progression/progressionRules.js";
 import {getActiveTiedModifiers} from "../rolls/resourceModifiers.js";
 import {EFFECT_MAKER_ACTIVE_FLAG} from "../powers/effectMaker.js";
 import {escapeHTML as escape, safeCount as safeRound} from "../../../utils.js";
@@ -139,7 +140,7 @@ export function initializeRoundEndCardHook() {
 
                 const regeneration = getSpiritualityRegenerationPerRound(actor);
                 if (regeneration <= 0) continue;
-                const maximum = Math.max(0, Math.trunc(Number(actor.system?.pathway?.spirituality?.max) || 0));
+                const maximum = getSpiritualityMaximum(actor);
                 const locked = getMythicalFormLockedSpirituality(actor);
                 const availableMaximum = Math.max(0, maximum - locked);
                 const current = Math.min(

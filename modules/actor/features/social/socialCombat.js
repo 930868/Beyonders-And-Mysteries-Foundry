@@ -68,6 +68,23 @@ function audienceDice(audience, vectorKey, discredited = false) {
     if (audience === "numerous" && vectorKey === "protocol") return 2;
     return 0;
 }
+
+function getSocialBackgroundModifiers(actor, vectorKey = "", maneuverKey = "") {
+    const settings = actor?.system?.socialCombat?.backgroundModifiers ?? {};
+    const backgrounds = actor?.system?.backgrounds ?? {};
+    const activeRating = key => settings[key] === true ? backgroundRating(backgrounds[key]) : 0;
+    const contacts = settings.contacts === true ? backgroundRating(backgrounds.contacts) : 0;
+    const influence = activeRating("influence");
+    const resources = activeRating("resources");
+    const organization = activeRating("beyonderOrganization");
+    const isBlackmail = maneuverKey === "blackmail";
+    const dice = resources + organization;
+    return {
+        dice,
+        difficultyReduction:Math.min(3, influence),
+        blackmailBacking:isBlackmail ? Math.min(3, contacts + influence) : 0
+    };
+}
 function vector(key) { return SOCIAL_ATTACK_VECTORS.find(entry => entry.key === key) ?? SOCIAL_ATTACK_VECTORS[0]; }
 function maneuver(key) { return SOCIAL_MANEUVER_OPTIONS.find(entry => entry.key === key) ?? null; }
 function poolOption(actor, attributeKey, abilityKey) {
@@ -176,7 +193,13 @@ export async function rollSocialInitiative(actor) {
             ["manipulation", "talents.Subterfuge"]
         ]
     });
-    if (result) await actor.update({"system.socialCombat.initiativeSuccesses":safeCount(result.successes)});
+    if (result) await actor.update({
+        "system.socialCombat.initiativeSuccesses":safeCount(result.successes),
+        "system.socialCombat.active":true,
+        "system.socialCombat.round":1,
+        "system.socialCombat.mainActionUsed":false,
+        "system.socialCombat.reactionUsed":false
+    });
     return result;
 }
 
@@ -190,10 +213,11 @@ function buildDefenseChoices(defenses) {
 
 async function rollDefense(actor, choice, attacker, vectorKey, audience, ignoreAudience = false) {
     const def = choice.kind === "pool" ? {attributeKey:choice.attributeKey, abilityKey:choice.abilityKey} : null;
-    const situational = ignoreAudience ? 0 : audienceDice(audience, vectorKey, conditionIsActive(actor, "discredited"));
+    const background = getSocialBackgroundModifiers(actor, vectorKey);
+    const situational = (ignoreAudience ? 0 : audienceDice(audience, vectorKey, conditionIsActive(actor, "discredited"))) + background.dice;
     const result = await rollSocialPool(actor, {
         ...(def ?? {basePool:getEffectiveDeterminationMax(actor)}),
-        difficulty:6,
+        difficulty:Math.max(3, 6 - background.difficultyReduction),
         situational,
         label:`Social Defense vs. ${attacker?.name ?? "Social Attack"}`,
         rollContext:`socialDefense:${vectorKey}`,
@@ -205,6 +229,9 @@ async function rollDefense(actor, choice, attacker, vectorKey, audience, ignoreA
 /** Resolve the target-owned defense prompt and report the result for manual consequence handling. */
 export async function handleSocialTargetRequest(target, requestType, payload = {}) {
     if (requestType !== "social-defense-request") return {cancelled:true};
+    if (target.system?.socialCombat?.active === true && target.system.socialCombat.reactionUsed === true) {
+        return {cancelled:false, defenseSuccesses:0, netSuccesses:safeCount(payload.attackSuccesses), strain:0, strainBefore:getComposureTrack(target).strain, strainAfter:getComposureTrack(target).strain, condition:"", defenseLabel:"Social defense already used this round", targetCondition:getComposureTrack(target).condition};
+    }
     const attacker = payload.attackerUuid ? await fromUuid(payload.attackerUuid) : null;
     const attackVector = vector(payload.vectorKey);
     const selectedManeuver = maneuver(payload.maneuverKey);
@@ -227,6 +254,7 @@ export async function handleSocialTargetRequest(target, requestType, payload = {
     if (selected) {
         defenseSuccesses = await rollDefense(target, selected, attacker, attackVector.key, payload.audience, payload.ignoreAudienceDefense === true);
         if (defenseSuccesses === null) return {cancelled:true};
+        if (target.system?.socialCombat?.active === true) await target.update({"system.socialCombat.reactionUsed":true});
     }
     const netSuccesses = safeCount(payload.attackSuccesses) - defenseSuccesses;
     const effectiveNet = Math.max(0, netSuccesses);
@@ -274,6 +302,10 @@ export async function runSocialAttack(actor, {vectorKey, maneuverKey = "", targe
         return null;
     }
     const targetActor = targets[0];
+    if (actor.system?.socialCombat?.active === true && actor.system.socialCombat.mainActionUsed === true) {
+        ui.notifications.warn("Your Social Combat maneuver has already been used this round.");
+        return null;
+    }
     const selectedManeuver = maneuver(maneuverKey);
     let maneuverStrainAdjustment = Number(selectedManeuver?.strain) || 0;
     const effectiveVectorKey = selectedManeuver
@@ -309,8 +341,9 @@ export async function runSocialAttack(actor, {vectorKey, maneuverKey = "", targe
         maneuverStrainAdjustment = relation.belief === "faithful" ? 2 : relation.belief === "unbeliever" ? -2 : 0;
     }
     const audienceModifier = audienceDice(audience, attackVector.key, discredited);
-    const difficulty = 6 + (selectedManeuver?.difficulty ?? 0) + (audience === "numerous" && effectiveVectorKey === "coercion" ? 1 : 0);
-    const situational = audienceModifier;
+    const background = getSocialBackgroundModifiers(actor, effectiveVectorKey, maneuverKey);
+    const difficulty = 6 + (selectedManeuver?.difficulty ?? 0) + (audience === "numerous" && effectiveVectorKey === "coercion" ? 1 : 0) - background.difficultyReduction;
+    const situational = audienceModifier + background.dice;
     const result = await rollSocialPool(actor, {
         attributeKey,
         abilityKey,
@@ -323,6 +356,7 @@ export async function runSocialAttack(actor, {vectorKey, maneuverKey = "", targe
     });
     if (!result) return null;
     if (result.automaticFailure) return result;
+    if (actor.system?.socialCombat?.active === true) await actor.update({"system.socialCombat.mainActionUsed":true});
     const ownerResult = await requestTargetOwner(targetActor, "social-defense-request", {
         attackerUuid:actor.uuid,
         attackerName:actor.name,
@@ -331,7 +365,7 @@ export async function runSocialAttack(actor, {vectorKey, maneuverKey = "", targe
         maneuverStrainAdjustment,
         attackSuccesses:safeCount(result.successes),
         ...(selectedManeuver?.defenses ? {defensePools:selectedManeuver.defenses} : {}),
-        ...(selectedManeuver?.backing ? {blackmailBacking:Math.min(3, backgroundRating(actor.system?.backgrounds?.contacts) + backgroundRating(actor.system?.backgrounds?.influence))} : {}),
+        ...(selectedManeuver?.backing ? {blackmailBacking:background.blackmailBacking} : {}),
         audience,
         ignoreAudienceDefense:selectedManeuver?.ignoreAudienceDefense === true,
         audienceLabel:({favorable:"Favorable", hostile:"Hostile", numerous:"Neutral, numerous", neutral:"Neutral"})[audience] ?? "Neutral"

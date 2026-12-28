@@ -107,6 +107,14 @@
             </label>
 
             {{#if isArmorType}}
+                <label>Armor Layer
+                    <select data-inventory-field="armorLayer" {{#unless editable}}disabled{{/unless}}>
+                        {{#each armorLayers as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                    </select>
+                </label>
+            {{/if}}
+
+            {{#if isArmorType}}
                 {{#each modifierBlocks as |block|}}
                     <section class="inventory-item-modifier-section">
                         <h3>{{block.label}}</h3>
@@ -183,6 +191,8 @@
                         <label>Bashing<input type="number" min="0" max="100" step="1" value="{{system.protection.bashing}}" data-inventory-field="protection.bashing" {{#unless editable}}disabled{{/unless}}></label>
                         <label>Lethal<input type="number" min="0" max="100" step="1" value="{{system.protection.lethal}}" data-inventory-field="protection.lethal" {{#unless editable}}disabled{{/unless}}></label>
                         <label>Aggravated<input type="number" min="0" max="100" step="1" value="{{system.protection.aggravated}}" data-inventory-field="protection.aggravated" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Mental<input type="number" min="0" max="100" step="1" value="{{system.protection.mental}}" data-inventory-field="protection.mental" {{#unless editable}}disabled{{/unless}}></label>
+                        <label>Spiritual<input type="number" min="0" max="100" step="1" value="{{system.protection.spiritual}}" data-inventory-field="protection.spiritual" {{#unless editable}}disabled{{/unless}}></label>
                     </div>
                 </fieldset>
             {{/if}}

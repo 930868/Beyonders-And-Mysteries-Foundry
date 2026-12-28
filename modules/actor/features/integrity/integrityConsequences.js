@@ -12,6 +12,7 @@ import {
     getEffectiveBeyonderPowerVersion
 } from "../../../models/beyonderPower.js";
 import {safeCount} from "../../../utils.js";
+import {postConditionReminder} from "../combat/conditionReminders.js";
 
 const pendingBrinkRolls = new Set();
 const pendingHealthUpdates = new Map();
@@ -372,6 +373,7 @@ export async function rollWoundPainSuppression(actor) {
 
     if (successes === 0 && safeCount(result.ones) > 0) {
         await actor.update({"system.conditions.physical.stunned":true});
+        await postConditionReminder(actor, "physical.stunned", {source:"Catastrophic Wound Pain Suppression failure"});
         ui.notifications.warn("Catastrophic failure: the pain wins. The character is Stunned.");
     } else if (successes > 0) {
         const relieved = beforePenalty - afterPenalty;
@@ -419,6 +421,7 @@ export async function finishIntegrityScene(actor) {
     });
     if (gainsExhaustion) {
         await actor.update({"system.conditions.physical.exhausted":exhausted + 1});
+        await postConditionReminder(actor, "physical.exhausted", {source:"Wound-pain suppression at scene end"});
     }
     return {gainsExhaustion, exhaustion: gainsExhaustion ? exhausted + 1 : exhausted, wakesFromBashing};
 }

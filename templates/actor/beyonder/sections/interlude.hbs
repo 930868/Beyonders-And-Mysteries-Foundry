@@ -1,7 +1,63 @@
 <div class="sheet-page interlude-page" data-page="interlude" hidden>
-            <section class="interlude-placeholder">
-                <h2>Interlude</h2>
-                <p>Character advancement with Experience will be added here.</p>
-                <button type="button" class="convergence-roll-button" data-convergence-roll {{#unless editable}}disabled{{/unless}}>Convergence Roll</button>
-            </section>
+    <section class="interlude-placeholder interlude-progression">
+        <h2>Interlude</h2>
+
+        <div class="interlude-xp-summary">
+            <div class="interlude-xp-balance">
+                <span>Experience available</span>
+                <strong>{{interludeProgression.currentXp}} XP</strong>
+            </div>
         </div>
+
+        <div class="interlude-xp-stat-grid">
+            {{#each interludeProgression.groups as |group|}}
+                <section class="interlude-xp-purchase" data-interlude-stat-section data-stat-kind="{{group.key}}">
+                    <h3>{{group.label}}</h3>
+                    <label class="interlude-xp-upgrade-field">Improvement
+                        <select data-interlude-upgrade {{#unless ../editable}}disabled{{/unless}} {{#unless group.options.length}}disabled{{/unless}}>
+                            {{#if group.options.length}}
+                                {{#each group.options as |option|}}
+                                    <option value="{{option.value}}" data-xp-cost="{{option.cost}}">{{option.label}}</option>
+                                {{/each}}
+                            {{else}}
+                                <option value="">No eligible increases</option>
+                            {{/if}}
+                        </select>
+                    </label>
+                    <div class="interlude-xp-cost-preview" data-interlude-xp-cost>Choose an improvement.</div>
+                    <button type="button" class="interlude-xp-spend-button" data-interlude-spend disabled>Spend XP</button>
+                </section>
+            {{/each}}
+        </div>
+
+        <section class="interlude-xp-purchase interlude-xp-advantage-section" data-interlude-advantage-section>
+            <h3>Advantages</h3>
+            <p>Drag an Advantage item here to purchase it. Its point cost is doubled and deducted from XP.</p>
+            <div class="interlude-xp-advantage-drop" data-interlude-advantage-drop role="region" aria-label="Drop an Advantage item here">
+                <span>Drop an Advantage item here</span>
+            </div>
+            {{#if interludeProgression.hasPurchasedAdvantages}}
+                <ul class="interlude-xp-purchased-advantages">
+                    {{#each interludeProgression.purchasedAdvantages as |item|}}
+                        <li><span>{{item.name}} · {{item.points}} points</span><strong>{{item.xpCost}} XP</strong></li>
+                    {{/each}}
+                </ul>
+            {{/if}}
+        </section>
+
+        {{#if interludeProgression.hasHistory}}
+            <details class="interlude-xp-history">
+                <summary>Recent XP improvements</summary>
+                <ol>
+                    {{#each interludeProgression.history as |entry|}}
+                        <li><span>{{entry.label}}</span><strong>−{{entry.cost}} XP</strong><time>{{entry.date}}</time></li>
+                    {{/each}}
+                </ol>
+            </details>
+        {{/if}}
+
+        <div class="interlude-convergence-action">
+            <button type="button" class="convergence-roll-button" data-convergence-roll {{#unless editable}}disabled{{/unless}}>Convergence Roll</button>
+        </div>
+    </section>
+</div>

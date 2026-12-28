@@ -117,7 +117,9 @@ export const BEYONDER_POWER_BASE_POOL_TYPES = Object.freeze({
 export const DAMAGE_TYPE_OPTIONS = Object.freeze([
     {value:"bashing", label:"Bashing"},
     {value:"lethal", label:"Lethal"},
-    {value:"aggravated", label:"Aggravated"}
+    {value:"aggravated", label:"Aggravated"},
+    {value:"mental", label:"Mental"},
+    {value:"spiritual", label:"Spiritual"}
 ]);
 
 export const INTEGRITY_RECOVERY_TARGETS = Object.freeze({

@@ -7,6 +7,7 @@ import {
 import {safeCount} from "../../../utils.js";
 
 const INTEGRITY_DAMAGE_TYPES = ["bashing", "lethal", "aggravated"];
+const NON_INTEGRITY_DAMAGE_TYPES = ["mental", "spiritual"];
 const integrityUpdateQueues = new Map();
 
 /** Serialize Integrity writes per Actor so rapid clicks and damage rolls cannot overwrite each other. */
@@ -70,7 +71,7 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     if (!target) throw new Error("A target Actor is required to apply damage.");
     levels = safeCount(levels);
 
-    if (!["bashing", "lethal", "aggravated"].includes(type)) {
+    if (![...INTEGRITY_DAMAGE_TYPES, ...NON_INTEGRITY_DAMAGE_TYPES].includes(type)) {
         throw new Error(`Unsupported damage type: ${type}`);
     }
     if (!levels) return "No damage was applied.";
@@ -81,7 +82,7 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     if (immunityResult.cancelled) return null;
     const segments = (resolvedDamage?.segments ?? immunityResult.segments ?? [{levels:safeCount(resolvedDamage?.levels ?? immunityResult.levels ?? levels), damageType:resolvedDamage?.damageType ?? immunityResult.damageType ?? type}])
         .map(segment => ({levels:safeCount(segment.levels), damageType:segment.damageType}))
-        .filter(segment => segment.levels > 0 && INTEGRITY_DAMAGE_TYPES.includes(segment.damageType));
+        .filter(segment => segment.levels > 0 && [...INTEGRITY_DAMAGE_TYPES, ...NON_INTEGRITY_DAMAGE_TYPES].includes(segment.damageType));
     levels = segments.reduce((total, segment) => total + segment.levels, 0);
     type = segments[0]?.damageType ?? type;
     const immunityNote = !resolvedDamage && immunityResult.selected?.length
@@ -92,6 +93,43 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
             ? `${originalLevels} ${originalType} damage was fully prevented${immunityNote}.`
             : "No damage was applied.";
     }
+
+    const mentalLevels = segments.filter(segment => segment.damageType === "mental").reduce((total, segment) => total + segment.levels, 0);
+    const spiritualLevels = segments.filter(segment => segment.damageType === "spiritual").reduce((total, segment) => total + segment.levels, 0);
+    const specialSummaries = [];
+    if (mentalLevels > 0) {
+        const currentTemporary = safeCount(target.system?.determination?.determination?.temp);
+        const absorbed = Math.min(mentalLevels, currentTemporary);
+        const oldTrack = safeCount(target.system?.determination?.mentalDamage);
+        const mentalDamage = Math.min(6, oldTrack + mentalLevels - absorbed);
+        const baseDeterminationMaximum = safeCount(target.system?.determination?.determination?.max);
+        const stabilityPenalty = safeCount(target.system?.determination?.stability?.value);
+        const effectiveAfterDamage = Math.max(0, baseDeterminationMaximum - stabilityPenalty - mentalDamage);
+        await target.update({
+            "system.determination.determination.temp":Math.min(currentTemporary - absorbed, effectiveAfterDamage),
+            "system.determination.mentalDamage":mentalDamage
+        });
+        specialSummaries.push(`Dealt ${mentalLevels} Mental damage. ${absorbed} temporary Determination absorbed it; the mental damage track is ${mentalDamage}/6.`);
+    }
+    if (spiritualLevels > 0) {
+        const spirituality = target.system?.pathway?.spirituality ?? {};
+        const baseMaximum = safeCount(spirituality.max);
+        const loweredMaximum = Math.min(baseMaximum, safeCount(spirituality.loweredMaximum));
+        const current = Math.min(Math.max(0, baseMaximum - loweredMaximum), safeCount(spirituality.value));
+        const drained = Math.min(current, spiritualLevels);
+        const excess = spiritualLevels - drained;
+        const nextLoweredMaximum = Math.min(baseMaximum, loweredMaximum + excess);
+        await target.update({
+            "system.pathway.spirituality.value":current - drained,
+            "system.pathway.spirituality.loweredMaximum":nextLoweredMaximum
+        });
+        specialSummaries.push(`Dealt ${spiritualLevels} Spiritual damage. Drained ${drained} Spirituality${excess ? ` and lowered its maximum by ${nextLoweredMaximum - loweredMaximum}` : ""}.`);
+    }
+    const integritySegments = segments.filter(segment => INTEGRITY_DAMAGE_TYPES.includes(segment.damageType));
+    if (!integritySegments.length) return specialSummaries.join(" ");
+    segments.splice(0, segments.length, ...integritySegments);
+    levels = integritySegments.reduce((total, segment) => total + segment.levels, 0);
+    type = integritySegments[0]?.damageType ?? type;
 
     return withIntegrityUpdateLock(target, async () => {
     const form = getMythicalCreatureForm(target);
@@ -158,7 +196,7 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     const blockedReason = allTracks.length
         ? "all boxes were already Aggravated"
         : "the target has no Integrity boxes available";
-    const typeLabels = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated"};
+    const typeLabels = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated", mental:"Mental", spiritual:"Spiritual"};
     const breakdown = INTEGRITY_DAMAGE_TYPES
         .filter(damageType => dealtByType[damageType] > 0)
         .map(damageType => `- ${dealtByType[damageType]} ${typeLabels[damageType]}`);
@@ -169,7 +207,7 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     if (adjustmentNote) notes.push(adjustmentNote);
     if (immunityNote) notes.push(`Damage rules applied${immunityNote}.`);
     if (form) notes.push("Mythic Integrity absorbed damage first.");
-    return [`Dealt ${appliedLevels} ${typeLabels[originalType]} damage.`, ...breakdown, ...notes].join("\n");
+    return [...specialSummaries, `Dealt ${appliedLevels} ${typeLabels[originalType]} damage.`, ...breakdown, ...notes].filter(Boolean).join("\n");
     });
 }
 
@@ -179,7 +217,7 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
  */
 export async function prepareWeaponDamage(target, levels, type, source = "") {
     if (!target) throw new Error("A target Actor is required to prepare damage.");
-    if (!["bashing", "lethal", "aggravated"].includes(type)) {
+    if (![...INTEGRITY_DAMAGE_TYPES, ...NON_INTEGRITY_DAMAGE_TYPES].includes(type)) {
         throw new Error(`Unsupported damage type: ${type}`);
     }
     return resolveIncomingDamage(target, {levels:safeCount(levels), damageType:type, source});

@@ -1,1 +1,23 @@
-<div class="sheet-page" data-page="journal" hidden></div>
+<div class="sheet-page character-journal-page" data-page="journal" hidden>
+    <section class="character-journal-frame">
+        <div class="character-journal-toolbar">
+            <label for="character-journal-entry">Foundry Journal</label>
+            <select id="character-journal-entry" data-character-journal-select {{#unless editable}}disabled{{/unless}}>
+                <option value="" {{#unless characterJournal.uuid}}selected{{/unless}}>No journal linked</option>
+                {{#each characterJournal.options as |entry|}}
+                <option value="{{entry.uuid}}" {{#if entry.selected}}selected{{/if}}>{{entry.name}}</option>
+                {{/each}}
+                {{#if characterJournal.unavailable}}
+                <option value="{{characterJournal.uuid}}" selected disabled>{{characterJournal.unavailableLabel}}</option>
+                {{/if}}
+            </select>
+        </div>
+        <div class="character-journal-host" data-character-journal-host>
+            {{#unless characterJournal.uuid}}
+            <p class="character-journal-empty">Select a Foundry Journal Entry to show it here.</p>
+            {{else}}
+            <p class="character-journal-empty">The linked Journal Entry will appear here.</p>
+            {{/unless}}
+        </div>
+    </section>
+</div>

@@ -105,6 +105,8 @@ export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             .map(option => ({...option, selected:(system.meleeAttribute ?? "strength") === option.value}));
         context.armorTypes = [{value:"armor", label:"Armor"}, {value:"shield", label:"Shield"}]
             .map(option => ({...option, selected:system.armorType === option.value}));
+        context.armorLayers = [{value:"inner", label:"Inner layer"}, {value:"middle", label:"Middle layer"}, {value:"outer", label:"Outer layer"}]
+            .map(option => ({...option, selected:(system.armorLayer ?? "middle") === option.value}));
         context.reloadActionTypes = [{value:"main", label:"Main"}, {value:"move", label:"Move"}]
             .map(option => ({...option, selected:system.reloadActionType === option.value}));
         context.weaponProperties = Object.entries(WEAPON_PROPERTIES).map(([key, description]) => ({

@@ -241,10 +241,11 @@ export async function rollD10Pool({
 
     const providedRelevantPowers = Array.from(relevantPowers ?? []);
 
-    const advantageousSequenceSuccesses = getAdvantageousSequenceSuccesses(actor, {
+    const availableAdvantageousSequenceSuccesses = getAdvantageousSequenceSuccesses(actor, {
         isStabilityRoll,
         sequenceOpponent
     });
+    let advantageousSequenceSuccesses = 0;
 
     const difficultyFloor = Math.max(
         MINIMUM_ROLL_DIFFICULTY,
@@ -815,12 +816,6 @@ export async function rollD10Pool({
         if (determinationSpend > 0) {
             effects.push({source:"Determination", description:`+${determinationSpend} automatic success${determinationSpend === 1 ? "" : "es"}.`});
         }
-        if (advantageousSequenceSuccesses) {
-            effects.push({
-                source:"Advantageous Sequences",
-                description:`+${advantageousSequenceSuccesses} automatic success${advantageousSequenceSuccesses === 1 ? "" : "es"} for the Sequence Point difference.`
-            });
-        }
         if (effectMakerBonusDice) effects.push({source:"Effect Maker Bonus", description:`+${effectMakerBonusDice} dice on this pool.`});
         if (effectMakerBonusDifficulty) effects.push({source:"Effect Maker Bonus", description:`-${effectMakerBonusDifficulty} difficulty on this roll, subject to the overall reduction cap and difficulty floor.`});
         if (effectMakerBonusSuccesses) effects.push({source:"Effect Maker Bonus", description:`+${effectMakerBonusSuccesses} automatic successes on this roll.`});
@@ -1297,6 +1292,9 @@ export async function rollD10Pool({
             </label>
         `
         : "";
+    const advantageousSequenceHTML = availableAdvantageousSequenceSuccesses > 0
+        ? `<label class="beyond-roll-advantageous-sequence"><input type="checkbox" name="useAdvantageousSequence" value="1"><span>Use Advantageous Sequence</span><small>+${availableAdvantageousSequenceSuccesses} automatic successes</small></label>`
+        : "";
 
 
     /* ============================================
@@ -1319,7 +1317,8 @@ export async function rollD10Pool({
                 spiritualitySpent:"0",
                 determinationDeclared:String(silentDeterminationSpend),
                 difficultyChoice:initialDifficultyChoice,
-                mythicRollScope:String(silentMythicRollScope)
+                mythicRollScope:String(silentMythicRollScope),
+                useAdvantageousSequence:"0"
             };
         } else {
         formData = await foundry.applications.api.DialogV2.input({
@@ -1340,6 +1339,7 @@ export async function rollD10Pool({
 
                     ${extendedRollHTML}
                     ${extraDialogContent}
+                    ${advantageousSequenceHTML}
                     ${mythicRollScopeHTML}
                     <div data-roll-effects-container>${getApplicableRollEffects(initialEffectAttribute)}</div>
                     ${selectorHTML}
@@ -2312,6 +2312,9 @@ export async function rollD10Pool({
         (total, power) => total + power.damagePenaltyReduction,
         0
     );
+    advantageousSequenceSuccesses = (formData.useAdvantageousSequence === true || formData.useAdvantageousSequence === "true" || formData.useAdvantageousSequence === "1" || formData.useAdvantageousSequence === "on")
+        ? availableAdvantageousSequenceSuccesses
+        : 0;
 
     const difficultyChoice = String(formData.difficultyChoice ?? "");
 

@@ -181,7 +181,9 @@ export function getMythicalFormLockedSpirituality(actor) {
     const formSpending = activeForm
         ? Math.max(0, Math.trunc(Number(activeForm.spiritualitySpent) || 0))
         : 0;
-    const maximum = Math.max(0, Math.trunc(Number(actor?.system?.pathway?.spirituality?.max) || 0));
+    const spirituality = actor?.system?.pathway?.spirituality ?? {};
+    const baseMaximum = Math.max(0, Math.trunc(Number(spirituality.max) || 0));
+    const maximum = Math.max(0, baseMaximum - Math.min(baseMaximum, Math.max(0, Math.trunc(Number(spirituality.loweredMaximum) || 0))));
     return Math.min(maximum, restingLock + formSpending);
 }
 

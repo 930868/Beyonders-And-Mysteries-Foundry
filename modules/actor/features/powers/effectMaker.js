@@ -5,6 +5,7 @@ import {requestTargetOwner} from "../combat/targetOwnerRequests.js";
 import {applyDamage} from "../integrity/damageApplication.js";
 import {applyIntegrityHealing} from "../integrity/integrityRecovery.js";
 import {escapeHTML as escape} from "../../../utils.js";
+import {postConditionReminder} from "../combat/conditionReminders.js";
 
 export {applyDamage};
 
@@ -122,6 +123,7 @@ export function getEffectMakerDamageDescription(successes, type) {
     const count = Math.max(0, Math.trunc(Number(successes) || 0));
     if (!count) return "No Damage and Healing successes allocated.";
     if (type === "aggravated") return `${count} level${count === 1 ? "" : "s"} of Aggravated damage.`;
+    if (type === "mental" || type === "spiritual") return `${count} level${count === 1 ? "" : "s"} of ${type === "mental" ? "Mental" : "Spiritual"} damage.`;
     if (type === "healing") return `${Math.min(count, 5)} level${count === 1 ? "" : "s"} of Integrity healing.`;
     const levels = count === 1 ? 1 : count * 2;
     return `${levels} level${levels === 1 ? "" : "s"} of ${type === "lethal" ? "Lethal" : "Bashing"} damage.`;
@@ -495,6 +497,12 @@ async function applyCondition(target, key, state, conditionSuccesses, durationSu
         setCondition(`system.conditions.physical.${key}`, true);
     }
     await target.update(update);
+    for (const change of changes) {
+        if (change.path.endsWith("burningMystical") || change.path.endsWith("sickMystical")) continue;
+        if (change.value === true || (typeof change.value === "number" && change.value > (Number(change.previousValue) || 0))) {
+            await postConditionReminder(target, change.path.replace(/^system\.conditions\./, ""), {source:`${caster?.name ?? "Beyonder Effect"}: ${template.label}`});
+        }
+    }
     return {
         summary:`${resistanceText} Applied ${template.label} for ${getEffectMakerDurationLabel(durationSuccesses)}.`,
         changes:changes.map(change => ({...change, actorUuid:target.uuid}))
@@ -557,7 +565,7 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
     }
 
     const name = String(state.name ?? "").trim();
-    const damageType = ["bashing", "lethal", "aggravated", "healing"].includes(state.damageType)
+    const damageType = ["bashing", "lethal", "aggravated", "mental", "spiritual", "healing"].includes(state.damageType)
         ? state.damageType
         : "bashing";
     const spiritualitySpentOnDifficulty = safeNumber(state.spiritualityReduction);
@@ -591,7 +599,7 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
     for (const target of targets) {
         if (allocation.damage > 0) {
             let levels;
-            if (damageType === "aggravated") levels = allocation.damage;
+            if (["aggravated", "mental", "spiritual"].includes(damageType)) levels = allocation.damage;
             else if (damageType === "healing") levels = Math.min(5, allocation.damage);
             else levels = allocation.damage === 1 ? 1 : allocation.damage * 2;
             if (damageType === "healing") {

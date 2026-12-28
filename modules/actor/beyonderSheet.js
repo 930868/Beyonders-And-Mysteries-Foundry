@@ -13,6 +13,7 @@ import {
     isSanityCollapse,
     getStabilityValue,
     getSpiritualityInvestmentLimit,
+    getSpiritualityMaximum,
     getUsableSpirituality
 } from "./features/progression/progressionRules.js";
 import {
@@ -90,6 +91,7 @@ import {
 } from "./features/integrity/integrityConsequences.js";
 import {resolveIncomingDamage} from "./features/integrity/damageImmunities.js";
 import {postEffectDurationSceneReminder} from "./features/combat/roundEndCards.js";
+import {postConditionReminder} from "./features/combat/conditionReminders.js";
 import {getCombatTurnStatus, updateCombatTurnStatus} from "./features/combat/combatTurnStatus.js";
 import {
     COMBAT_CONCEALMENT_OPTIONS,
@@ -136,6 +138,46 @@ import {
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ActorSheetV2} = foundry.applications.sheets;
 const INVENTORY_ITEM_TYPES = new Set(["Weapon", "Armor", "Other", "Container"]);
+const CHARACTER_JOURNAL_FLAG = "characterJournalEntryUuid";
+
+class InlineCharacterJournalSheet extends foundry.applications.sheets.journal.JournalEntrySheet {
+    constructor(document, mount, pageId = null) {
+        super({
+            document,
+            pageId:pageId || undefined,
+            window:{positioned:false, resizable:false}
+        });
+        this._characterJournalMount = mount;
+    }
+
+    async _insertElement(element) {
+        const mount = this._characterJournalMount;
+        if (!mount?.isConnected) throw new Error("The character Journal page is not available.");
+        element.classList.add("beyond-inline-journal-sheet");
+        Object.assign(element.style, {
+            position:"relative",
+            inset:"auto",
+            left:"auto",
+            top:"auto",
+            width:"100%",
+            height:"100%",
+            minWidth:"0",
+            minHeight:"0",
+            maxWidth:"100%",
+            maxHeight:"100%",
+            transform:"none"
+        });
+        mount.replaceChildren(element);
+    }
+
+    async _removeElement(element) {
+        if (element && this._characterJournalMount?.contains(element)) {
+            element.remove();
+            return;
+        }
+        await super._removeElement(element);
+    }
+}
 
 function getConvergenceSequenceAmount(sequence) {
     const number = Number(sequence);
@@ -250,6 +292,95 @@ const ABILITY_ATTRIBUTE_OPTIONS = [
     {key: "intelligence", label: "Intelligence", category: "mental"},
     {key: "wisdom", label: "Wisdom", category: "mental"}
 ];
+
+const INTERLUDE_XP_HISTORY_FLAG = "interludeXpHistory";
+const INTERLUDE_BACKGROUND_LABELS = Object.freeze({
+    allies:"Allies",
+    contacts:"Contacts",
+    spirituality:"Spirituality",
+    inheritance:"Inheritance",
+    beyonderOrganization:"Beyonder Organization",
+    influence:"Influence",
+    mentor:"Mentor",
+    resources:"Resources"
+});
+
+function getInterludeAdvancementOptions(actor) {
+    const options = [];
+    const sequence = Number(actor?.system?.pathway?.sequence?.number);
+    for (const attributeOption of BEYONDER_POWER_ATTRIBUTE_OPTIONS) {
+        const attribute = actor?.system?.attributes?.[attributeOption.category]?.[attributeOption.value];
+        if (!attribute) continue;
+        const current = Math.max(0, Math.trunc(Number(attribute.value) || 0));
+        const cap = Math.min(10, Math.max(0, Math.trunc(Number(attribute.cap ?? attribute.max) || 0)));
+        if (current >= cap) continue;
+        options.push({
+            value:`attribute:${attributeOption.category}.${attributeOption.value}`,
+            group:"Attributes",
+            label:`${attributeOption.label}: ${current} to ${current + 1} (${current * 4} XP)`,
+            cost:current * 4,
+            current,
+            next:current + 1,
+            kind:"attribute"
+        });
+    }
+
+    for (const abilityOption of BEYONDER_POWER_ABILITY_OPTIONS) {
+        const [category, name] = String(abilityOption.value).split(".");
+        const ability = actor?.system?.abilities?.[category]?.[name];
+        if (!ability) continue;
+        const current = Math.max(0, Math.trunc(Number(ability.value) || 0));
+        const sequenceLimit = ability.dangerous && (!Number.isInteger(sequence) || sequence >= 6) ? 3 : 5;
+        const cap = Math.min(5, Math.max(0, Math.trunc(Number(ability.max) || 5)), sequenceLimit);
+        if (current >= cap) continue;
+        const cost = current === 0 ? 3 : current * 2;
+        options.push({
+            value:`ability:${category}.${name}`,
+            group:"Abilities",
+            label:`${abilityOption.label}: ${current} to ${current + 1} (${cost} XP)`,
+            cost,
+            current,
+            next:current + 1,
+            kind:"ability"
+        });
+    }
+
+    const determination = Math.max(0, Math.min(10, Math.trunc(Number(actor?.system?.determination?.determination?.max) || 0)));
+    if (determination < 10) {
+        const cost = Math.max(1, determination);
+        options.push({
+            value:"determination",
+            group:"Determination",
+            label:`Maximum Determination: ${determination} to ${determination + 1} (${cost} XP)`,
+            cost,
+            current:determination,
+            next:determination + 1,
+            kind:"determination"
+        });
+    }
+
+    for (const [name, background] of Object.entries(actor?.system?.backgrounds ?? {})) {
+        if (name === "locked" || !background) continue;
+        const baseRating = Math.max(0, Math.min(5, Math.trunc(Number(background.value) || 0)));
+        const current = name === "spirituality"
+            ? baseRating
+            : Math.max(baseRating, Math.min(10, Math.trunc(Number(background.legendary) || 0) + (Number(background.legendary) > 0 ? 5 : 0)));
+        const cap = name === "spirituality" ? 5 : 10;
+        if (current >= cap) continue;
+        const cost = Math.max(1, current) * 2;
+        options.push({
+            value:`background:${name}`,
+            group:"Backgrounds",
+            label:`${INTERLUDE_BACKGROUND_LABELS[name] ?? name}: ${current} to ${current + 1} (${cost} XP)`,
+            cost,
+            current,
+            next:current + 1,
+            kind:"background"
+        });
+    }
+
+    return options;
+}
 
 const PHYSICAL_CONDITIONS = [
     {key:"prone", name:"Prone", description:"−2d on melee and ranged attacks; adjacent attackers receive −1 difficulty against them."},
@@ -534,6 +665,117 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const footer = this.element.querySelector("[data-interlude-cat-footer]");
         if (footer) footer.hidden = page !== "interlude";
         preserveSheetViewState(this);
+        if (page === "journal") {
+            requestAnimationFrame(() => void this._openCharacterJournal());
+        } else {
+            void this._closeCharacterJournal();
+        }
+    }
+
+    async _closeCharacterJournal() {
+        const child = this._characterJournalChild;
+        this._characterJournalChild = null;
+        this._characterJournalChildUuid = "";
+        if (!child?.rendered) return;
+        try {
+            await child.close();
+        } catch (error) {
+            console.warn("Beyond | Could not close the embedded character Journal", error);
+        }
+    }
+
+    async _openCharacterJournal() {
+        if (!this.rendered || this._activePage !== "journal") return;
+        const uuid = String(this.actor.getFlag("Beyond", CHARACTER_JOURNAL_FLAG) ?? "").trim();
+        if (!uuid) {
+            await this._closeCharacterJournal();
+            return;
+        }
+        if (this._characterJournalOpening) return this._characterJournalOpening;
+
+        this._characterJournalOpening = (async () => {
+            let journal;
+            try {
+                journal = await fromUuid(uuid);
+            } catch (error) {
+                console.warn("Beyond | Could not load the linked character Journal", error);
+            }
+            if (!this.rendered || this._activePage !== "journal" ||
+                String(this.actor.getFlag("Beyond", CHARACTER_JOURNAL_FLAG) ?? "").trim() !== uuid) return;
+            if (!journal || journal.documentName !== "JournalEntry" || !journal.testUserPermission(game.user, "OBSERVER")) {
+                if (this._characterJournalChildUuid !== uuid) await this._closeCharacterJournal();
+                ui.notifications.warn("The linked Journal Entry is unavailable or you do not have permission to view it.");
+                return;
+            }
+
+            const host = this.element?.querySelector("[data-character-journal-host]");
+            if (!host) return;
+            if (this._characterJournalChildUuid === uuid && this._characterJournalChild) {
+                if (this._characterJournalChild.rendered && this._characterJournalChild._characterJournalMount === host) return;
+            }
+            const pageId = this._characterJournalChildUuid === uuid
+                ? this._characterJournalChild?.pageId ?? null
+                : null;
+            if (this._characterJournalChild) await this._closeCharacterJournal();
+            if (!this.rendered || this._activePage !== "journal" ||
+                String(this.actor.getFlag("Beyond", CHARACTER_JOURNAL_FLAG) ?? "").trim() !== uuid) return;
+
+            const JournalEntrySheet = foundry.applications.sheets.journal.JournalEntrySheet;
+            if (!JournalEntrySheet) {
+                ui.notifications.error("Foundry's Journal sheet is unavailable.");
+                return;
+            }
+            const child = new InlineCharacterJournalSheet(journal, host, pageId);
+            this._characterJournalChild = child;
+            this._characterJournalChildUuid = uuid;
+            try {
+                await this.renderChild(child, pageId ? {pageId} : {});
+            } catch (error) {
+                this._characterJournalChild = null;
+                this._characterJournalChildUuid = "";
+                console.error("Beyond | Could not render the character Journal inline", error);
+                ui.notifications.error("Could not display the Foundry Journal in the character sheet.");
+            }
+        })();
+
+        try {
+            await this._characterJournalOpening;
+        } finally {
+            this._characterJournalOpening = null;
+        }
+    }
+
+    _onClose(options) {
+        return super._onClose(options);
+    }
+
+    async _onCharacterJournalSelectionChange(event) {
+        if (!this.isEditable) return;
+        const uuid = String(event.currentTarget?.value ?? "").trim();
+        if (uuid) {
+            let journal;
+            try {
+                journal = await fromUuid(uuid);
+            } catch (error) {
+                console.warn("Beyond | Could not validate the selected character Journal", error);
+            }
+            if (!journal || journal.documentName !== "JournalEntry" || !journal.testUserPermission(game.user, "OBSERVER")) {
+                ui.notifications.warn("Choose a Foundry Journal Entry you can access.");
+                event.currentTarget.value = String(this.actor.getFlag("Beyond", CHARACTER_JOURNAL_FLAG) ?? "");
+                return;
+            }
+        }
+
+        this._saveScrollPosition();
+        await this._closeCharacterJournal();
+        try {
+            if (uuid) await this.actor.setFlag("Beyond", CHARACTER_JOURNAL_FLAG, uuid);
+            else await this.actor.unsetFlag("Beyond", CHARACTER_JOURNAL_FLAG);
+            await this.render({force:true});
+        } catch (error) {
+            console.error("Beyond | Could not link the character Journal", error);
+            ui.notifications.error("Could not save the linked Journal Entry.");
+        }
     }
 
     _updateActorWithoutSheetRender(update) {
@@ -724,6 +966,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             return context;
         }
         context.characterCreation = {active:false};
+        const characterJournalUuid = String(this.actor.getFlag("Beyond", CHARACTER_JOURNAL_FLAG) ?? "").trim();
+        const availableCharacterJournals = Array.from(game.journal ?? [])
+            .filter(entry => entry.testUserPermission(game.user, "OBSERVER"))
+            .sort((left, right) => left.name.localeCompare(right.name))
+            .map(entry => ({uuid:entry.uuid, name:entry.name, selected:entry.uuid === characterJournalUuid}));
+        context.characterJournal = {
+            uuid:characterJournalUuid,
+            options:availableCharacterJournals,
+            unavailable:Boolean(characterJournalUuid && !availableCharacterJournals.some(entry => entry.uuid === characterJournalUuid)),
+            unavailableLabel:"Linked Journal unavailable or permission denied"
+        };
         const combatStatus = getCombatTurnStatus(this.actor);
         const combatPosition = getCombatPosition(this.actor);
         const displayMeters = amount => Number.isInteger(amount) ? String(amount) : Number(amount).toFixed(1).replace(/\.0$/, "");
@@ -751,7 +1004,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ? currentVector.description.slice(standardDefenseIndex + standardDefenseMarker.length).trim()
             : "";
         const socialDeterminationTemp = Math.max(0, Math.trunc(Number(context.system.determination?.determination?.temp) || 0));
+        const socialBackgroundRating = background => {
+            const legendary = Math.max(0, Math.trunc(Number(background?.legendary) || 0));
+            return legendary > 0 ? Math.min(10, 5 + legendary) : Math.max(0, Math.trunc(Number(background?.value) || 0));
+        };
         context.socialCombatPage = {
+            barVisible:socialState.active === true,
+            round:Math.max(1, Math.trunc(Number(socialState.round) || 1)),
+            mainActionUsed:socialState.mainActionUsed === true,
+            reactionUsed:socialState.reactionUsed === true,
             composure:{
                 ...composure,
                 boxes:Array.from({length:composure.maximum}, (_, index) => ({value:index + 1, marked:index < composure.strain})),
@@ -770,6 +1031,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ].map(option => ({...option, selected:(socialState.audience ?? "neutral") === option.value})),
             initiativeSuccesses:socialState.initiativeSuccesses,
             hasInitiativeRoll:socialState.initiativeSuccesses !== null && socialState.initiativeSuccesses !== undefined,
+            backgroundModifiers:[
+                {key:"contacts", label:"Contacts backing", rating:socialBackgroundRating(context.system.backgrounds?.contacts), description:"Available to Blackmail when Contacts provide relevant leverage."},
+                {key:"influence", label:"Influence", rating:socialBackgroundRating(context.system.backgrounds?.influence), description:"Reduce a relevant Social Attack’s difficulty by this rating, up to 3."},
+                {key:"resources", label:"Resources", rating:socialBackgroundRating(context.system.backgrounds?.resources), description:"Add this many dice when a material offer or Resources are relevant."},
+                {key:"beyonderOrganization", label:"Beyonder Organization", rating:socialBackgroundRating(context.system.backgrounds?.beyonderOrganization), description:"Add this many dice when acting on behalf of a relevant organization."}
+            ].map(modifier => ({...modifier, checked:socialState.backgroundModifiers?.[modifier.key] === true, available:modifier.rating > 0})).filter(modifier => modifier.available),
             nextDefensePenalty:Math.max(0, Math.trunc(Number(socialState.nextDefensePenalty) || 0)),
             nextAttackDifficultyReduction:Math.max(0, Math.trunc(Number(socialState.nextAttackDifficultyReduction) || 0)),
             hasNextAttackBonus:Boolean(socialState.nextAttackTargetUuid && Number(socialState.nextAttackDifficultyReduction) > 0),
@@ -1443,6 +1710,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             value:index + 1,
             active:context.bleedingLevel >= index + 1
         }));
+        const mentalDamage = Math.max(0, Math.min(6, Math.trunc(Number(context.system.determination?.mentalDamage) || 0)));
+        context.mentalDamage = mentalDamage;
+        context.mentalDamageDots = Array.from({length:6}, (_, index) => ({value:index + 1, active:mentalDamage >= index + 1}));
         context.burning = lastingEffects.burning === true;
         context.burningMystical = lastingEffects.burningMystical === true;
         context.poisoned = lastingEffects.poisoned === true;
@@ -1724,10 +1994,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     equipped:system.equipped === true,
                     equippedLabel:system.equipped === true ? "Unequip" : "Equip",
                     armorTypeLabel:isShield ? "Shield" : "Armor",
+                    armorLayer:system.armorLayer ?? "middle",
+                    armorLayerLabel:({inner:"Inner", middle:"Middle", outer:"Outer"})[system.armorLayer] ?? "Middle",
                     protection:{
                         bashing:Math.max(0, Math.trunc(Number(system.protection?.bashing) || 0)),
                         lethal:Math.max(0, Math.trunc(Number(system.protection?.lethal) || 0)),
-                        aggravated:Math.max(0, Math.trunc(Number(system.protection?.aggravated) || 0))
+                        aggravated:Math.max(0, Math.trunc(Number(system.protection?.aggravated) || 0)),
+                        mental:Math.max(0, Math.trunc(Number(system.protection?.mental) || 0)),
+                        spiritual:Math.max(0, Math.trunc(Number(system.protection?.spiritual) || 0))
                     },
                     defenseDice:Math.max(0, Math.trunc(Number(system.defenseDice) || 0)),
                     minimumStrength:Math.max(0, Math.trunc(Number(system.minimumStrength) || 0)),
@@ -1930,10 +2204,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         const spirituality = context.system.pathway?.spirituality;
 
-        const spiritualityMax = Math.min(
-            20,
-            Math.max(0, Math.trunc(Number(spirituality?.max) || 0))
-        );
+        const spiritualityMax = getSpiritualityMaximum(this.actor);
+        const spiritualityBaseMax = Math.min(20, Math.max(0, Math.trunc(Number(spirituality?.max) || 0)));
+        context.spiritualityLoweredMaximum = Math.min(spiritualityBaseMax, Math.max(0, Math.trunc(Number(spirituality?.loweredMaximum) || 0)));
+        context.spiritualityBaseMaximum = spiritualityBaseMax;
 
         const lockedSpirituality = getMythicalFormLockedSpirituality(this.actor);
         const spiritualityAvailableMax = Math.max(0, spiritualityMax - lockedSpirituality);
@@ -1944,6 +2218,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         context.spirituality = {
             max: spiritualityMax,
+            baseMax:spiritualityBaseMax,
+            loweredMaximum:context.spiritualityLoweredMaximum,
             value: spiritualityValue,
             locked:lockedSpirituality,
             backgroundRating:spiritualityRecovery.rating,
@@ -2005,6 +2281,44 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 checked: i < determinationTemp,
                 disabled: i >= determinationAvailableMax
             }))
+        };
+
+        const interludeXpOptions = getInterludeAdvancementOptions(this.actor);
+        const interludeXpHistory = Array.from(this.actor.getFlag("Beyond", INTERLUDE_XP_HISTORY_FLAG) ?? [])
+            .filter(entry => entry && typeof entry === "object")
+            .slice(-8)
+            .reverse()
+            .map(entry => ({
+                label:String(entry.label ?? "Improvement"),
+                cost:Math.max(0, Math.trunc(Number(entry.cost) || 0)),
+                date:Number(entry.timestamp) > 0 ? new Date(Number(entry.timestamp)).toLocaleString() : ""
+            }));
+        context.interludeProgression = {
+            currentXp:Math.max(0, Math.trunc(Number(context.system.details?.totalExperience) || 0)),
+            editable:context.editable,
+            groups:[
+                {key:"attribute", label:"Attributes"},
+                {key:"ability", label:"Abilities"},
+                {key:"determination", label:"Determination"},
+                {key:"background", label:"Backgrounds"}
+            ]
+                .map(label => ({
+                    key:label.key,
+                    label:label.label,
+                    options:interludeXpOptions.filter(option => option.kind === label.key)
+                })),
+            purchasedAdvantages:Array.from(this.actor.items ?? [])
+                .filter(item => item.type === "Advantage" && item.getFlag("Beyond", "interludeXpPurchaseSourceUuid"))
+                .map(item => ({
+                    id:item.id,
+                    name:item.name,
+                    points:Math.abs(Math.trunc(Number(item.system?.points) || 0)),
+                    xpCost:Math.max(0, Math.trunc(Number(item.getFlag("Beyond", "interludeXpCost")) || 0))
+                })),
+            hasPurchasedAdvantages:Array.from(this.actor.items ?? [])
+                .some(item => item.type === "Advantage" && item.getFlag("Beyond", "interludeXpPurchaseSourceUuid")),
+            history:interludeXpHistory,
+            hasHistory:interludeXpHistory.length > 0
         };
 
 
@@ -2416,11 +2730,16 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
 
         if (!currentlyEquipped && item.system.armorType === "armor") {
-            const armorCount = this.actor.items.filter(candidate =>
+            const equippedArmor = this.actor.items.filter(candidate =>
                 candidate.type === "Armor" && candidate.system?.armorType === "armor" &&
                 candidate.system?.carried !== false && candidate.system?.equipped === true
-            ).length;
-            if (armorCount >= 3) {
+            );
+            const layer = item.system?.armorLayer ?? "middle";
+            if (equippedArmor.some(candidate => (candidate.system?.armorLayer ?? "middle") === layer)) {
+                ui.notifications.warn(`The ${layer} armor layer is already occupied. Unequip it first.`);
+                return;
+            }
+            if (equippedArmor.length >= 3) {
                 ui.notifications.warn("A character can wear up to 3 armor layers.");
                 return;
             }
@@ -5997,7 +6316,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 return;
             }
 
-            const maximum = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+            const maximum = getSpiritualityMaximum(this.actor);
             const locked = getMythicalFormLockedSpirituality(this.actor);
             const availableMaximum = Math.max(0, maximum - locked);
             const current = Math.min(
@@ -6101,6 +6420,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             await this.actor.setFlag("Beyond", CHARACTER_CREATION_DRAFT_FLAG, draft);
             await this.render();
             return item;
+        }
+
+        const interludeAdvantageDrop = event.target?.closest?.("[data-interlude-advantage-drop]");
+        if (interludeAdvantageDrop) {
+            return this._onDropInterludeAdvantage(event, item);
         }
 
         if (item.type === "SealedArtifact" && event.target?.closest?.("[data-sealed-artifact-drop]")) {
@@ -6232,6 +6556,96 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
+    async _onDropInterludeAdvantage(event, item) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable || this._interludeXpPending) return null;
+        if (item?.type !== "Advantage" || item.system?.polarity !== "advantage") {
+            ui.notifications.warn("Drop an Advantage item here. Disadvantages cannot be purchased with XP.");
+            return null;
+        }
+        if (item.parent?.uuid === this.actor.uuid) {
+            ui.notifications.info("This Advantage is already on the character sheet.");
+            return item;
+        }
+
+        const sourceUuid = String(item.uuid ?? "");
+        const alreadyPurchased = Array.from(this.actor.items ?? []).some(owned =>
+            owned.getFlag("Beyond", "interludeXpPurchaseSourceUuid") === sourceUuid
+        );
+        if (alreadyPurchased) {
+            ui.notifications.warn(`${item.name} has already been purchased for this character.`);
+            return null;
+        }
+
+        const pointCost = Math.abs(Math.trunc(Number(item.system?.points) || 0));
+        const cost = pointCost * 2;
+        const availableXp = Math.max(0, Math.trunc(Number(this.actor.system.details?.totalExperience) || 0));
+        if (pointCost < 1 || cost > availableXp) {
+            ui.notifications.warn(pointCost < 1
+                ? "This Advantage needs a point cost of at least 1 before it can be purchased."
+                : `${item.name} costs ${cost} XP, but only ${availableXp} XP is available.`);
+            return null;
+        }
+
+        const safeName = foundry.utils.escapeHTML(item.name);
+        this._interludeXpPending = true;
+        this._saveScrollPosition();
+        let createdItem = null;
+        let xpDeducted = false;
+        try {
+            const confirmed = await foundry.applications.api.DialogV2.confirm({
+                classes:["beyond-progression-dialog"],
+                window:{title:"Purchase Advantage"},
+                content:`<p>Add <strong>${safeName}</strong> to the character for <strong>${cost} XP</strong>?</p><p>The item's ${pointCost} point cost is doubled for XP.</p><p>XP available after purchase: <strong>${availableXp - cost}</strong>.</p>`,
+                rejectClose:false,
+                modal:true
+            });
+            if (!confirmed) return null;
+
+            const duplicateAfterPrompt = Array.from(this.actor.items ?? []).some(owned =>
+                owned.getFlag("Beyond", "interludeXpPurchaseSourceUuid") === sourceUuid
+            );
+            if (duplicateAfterPrompt) {
+                ui.notifications.warn(`${item.name} was already purchased while the confirmation was open.`);
+                return null;
+            }
+            const latestXp = Math.max(0, Math.trunc(Number(this.actor.system.details?.totalExperience) || 0));
+            if (latestXp < cost) {
+                ui.notifications.warn("The character's XP changed before this Advantage could be purchased.");
+                return null;
+            }
+            const data = item.toObject();
+            delete data._id;
+            data.flags ??= {};
+            data.flags.Beyond = {
+                ...(data.flags.Beyond ?? {}),
+                interludeXpPurchaseSourceUuid:sourceUuid,
+                interludeXpCost:cost
+            };
+            [createdItem] = await this.actor.createEmbeddedDocuments("Item", [data]);
+            await this.actor.update({"system.details.totalExperience":latestXp - cost});
+            xpDeducted = true;
+
+            const history = Array.from(this.actor.getFlag("Beyond", INTERLUDE_XP_HISTORY_FLAG) ?? [])
+                .filter(entry => entry && typeof entry === "object");
+            history.push({label:`Advantage: ${item.name}`, cost, timestamp:Date.now()});
+            await this.actor.setFlag("Beyond", INTERLUDE_XP_HISTORY_FLAG, history.slice(-50));
+            ui.notifications.info(`${item.name} added to the character for ${cost} XP.`);
+            return createdItem;
+        } catch (error) {
+            if (createdItem && !xpDeducted) {
+                try { await createdItem.delete(); }
+                catch (rollbackError) { console.error("Beyond | Could not roll back an uncharged Advantage purchase", rollbackError); }
+            }
+            console.error("Beyond | Could not purchase a dragged Advantage", error);
+            ui.notifications.error(`Could not purchase ${item.name}.`);
+            return null;
+        } finally {
+            this._interludeXpPending = false;
+        }
+    }
+
 
     /* ============================================
        2. RENDER AND EVENT HANDLERS
@@ -6262,7 +6676,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             return;
         }
 
-        const maximum = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+        const maximum = getSpiritualityMaximum(this.actor);
         const locked = getMythicalFormLockedSpirituality(this.actor);
         const current = Math.min(
             Math.max(0, maximum - locked),
@@ -6409,6 +6823,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     "Failed Mythical Creature Form activation"
                 );
                 await this.actor.update({"system.conditions.physical.stunned":true});
+                await postConditionReminder(this.actor, "physical.stunned", {source:"Failed Mythical Creature Form activation"});
                 if (damageSummary) {
                     await ChatMessage.create({
                         speaker:ChatMessage.getSpeaker({actor:this.actor}),
@@ -6527,7 +6942,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const forced = answer.forcedExit === true || answer.forcedExit === "true" || answer.forcedExit === "on";
         const multiplier = forced ? 2 : 1;
         const existingLock = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG)) || 0));
-        const maxSpirituality = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+        const maxSpirituality = getSpiritualityMaximum(this.actor);
         const spent = Math.max(0, Math.trunc(Number(form.spiritualitySpent) || 0));
         const recovery = this.actor.getFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG) ?? {};
         const previousPhysicalPenalty = Math.max(0, Math.trunc(Number(recovery.physicalPenalty) || 0));
@@ -6629,7 +7044,17 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             this._saveScrollPosition();
             const form = getMythicalCreatureForm(this.actor);
             if (form) {
-                await this._addTransgressionPoint();
+                const currentTransgression = this.actor.system.determination?.transgressions?.value;
+                const transgressionBeforeScene = currentTransgression === null || currentTransgression === undefined
+                    ? 0
+                    : Math.max(0, Math.trunc(Number(currentTransgression) || 0));
+                const ruptureReminder = transgressionBeforeScene >= 9
+                    ? `<p><strong>Rupture:</strong> after adding the point, reset Transgressions to 0 and reduce Loss of Control by one rung.</p>`
+                    : "";
+                await ChatMessage.create({
+                    speaker:ChatMessage.getSpeaker({actor:this.actor}),
+                    content:`<div class="scene-end-rule-reminder"><h3>${foundry.utils.escapeHTML(this.actor.name)} · Scene End</h3><p>Add 1 Transgression for spending the scene in Mythical Creature Form.</p>${ruptureReminder}</div>`
+                });
                 const sessionPenalty = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG)) || 0));
                 await this.actor.setFlag("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, sessionPenalty + 1);
                 const willState = this.actor.getFlag("Beyond", MYTHICAL_FORM_WILL_FLAG) ?? {};
@@ -6801,7 +7226,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             const maddened = this.actor.system.conditions?.mental?.maddened === true;
             if (formIsActive || recoveryIsActive) {
                 const recorded = await this._onMythicalFormSceneEnd(event);
-                if (recorded && formIsActive) ui.notifications.info("Scene recorded. Mythical Form duration advanced and 1 Transgression added.");
+                if (recorded && formIsActive) ui.notifications.info("Scene recorded. Mythical Form duration advanced; add 1 Transgression from the scene-end reminder.");
                 else if (recorded) ui.notifications.info("Scene recorded. Mythical Form's physical recovery penalty has ended.");
                 if (recorded && maddened && this.isEditable) {
                     if (!isConditionIgnored(this.actor, "mental.maddened")) await this._onStabilityRoll();
@@ -6876,7 +7301,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 "system.determination.stability.value":nextStability
             };
             if (spiritualityRestHours) {
-                update["system.pathway.spirituality.value"] = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+                update["system.pathway.spirituality.value"] = getSpiritualityMaximum(this.actor);
             }
             if (nextStability < 7) update["system.determination.stability.collapseApplied"] = false;
             if (damageChoice.damageType === "aggravated") {
@@ -7067,6 +7492,114 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         await this.actor.setFlag("Beyond", CHARACTER_CREATION_DRAFT_FLAG, this._characterCreationDraft);
     }
 
+    _refreshInterludeXpPreview(section = null) {
+        const sections = section
+            ? [section]
+            : Array.from(this.element?.querySelectorAll("[data-interlude-stat-section]") ?? []);
+        const available = Math.max(0, Math.trunc(Number(this.actor.system.details?.totalExperience) || 0));
+        for (const entry of sections) {
+            const select = entry.querySelector("[data-interlude-upgrade]");
+            const costLabel = entry.querySelector("[data-interlude-xp-cost]");
+            const button = entry.querySelector("[data-interlude-spend]");
+            if (!select || !button) continue;
+            const selected = select.selectedOptions?.[0];
+            const cost = Math.max(0, Math.trunc(Number(selected?.dataset?.xpCost) || 0));
+            if (costLabel) {
+                costLabel.textContent = !selected
+                    ? "Choose an improvement."
+                    : cost > available
+                        ? `Cost: ${cost} XP · ${available} XP available`
+                        : `Cost: ${cost} XP · ${available - cost} XP remaining`;
+            }
+            button.disabled = !this.isEditable || !selected || cost < 1 || cost > available;
+        }
+    }
+
+    async _onSpendInterludeXp(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!this.isEditable || this._interludeXpPending) return;
+
+        const button = event.currentTarget;
+        const section = button.closest("[data-interlude-stat-section]");
+        const select = section?.querySelector("[data-interlude-upgrade]");
+        const selectedValue = String(select?.value ?? "");
+        if (!selectedValue) {
+            ui.notifications.warn("Choose an improvement.");
+            return;
+        }
+
+        const option = getInterludeAdvancementOptions(this.actor).find(entry => entry.value === selectedValue);
+        if (!option || !Number.isInteger(option.current) || !Number.isInteger(option.next) || option.next !== option.current + 1) {
+            ui.notifications.warn("That improvement is no longer available. Reopen the Interlude page and choose again.");
+            return;
+        }
+        const cost = Math.max(0, Math.trunc(Number(option.cost) || 0));
+        const currentXp = Math.max(0, Math.trunc(Number(this.actor.system.details?.totalExperience) || 0));
+        if (cost < 1 || cost > currentXp) {
+            ui.notifications.warn(`This improvement costs ${cost} XP, but only ${currentXp} XP is available.`);
+            return;
+        }
+
+        const [kind, path] = selectedValue.split(":");
+        const update = {};
+        if (kind === "attribute") {
+            update[`system.attributes.${path}.value`] = option.next;
+        } else if (kind === "ability") {
+            update[`system.abilities.${path}.value`] = option.next;
+        } else if (kind === "determination") {
+            update["system.determination.determination.max"] = option.next;
+        } else if (kind === "background") {
+            const backgroundName = path;
+            if (backgroundName === "spirituality") {
+                update["system.backgrounds.spirituality.value"] = option.next;
+            } else if (option.next <= 5) {
+                update[`system.backgrounds.${backgroundName}.value`] = option.next;
+                update[`system.backgrounds.${backgroundName}.legendary`] = 0;
+            } else {
+                update[`system.backgrounds.${backgroundName}.value`] = 5;
+                update[`system.backgrounds.${backgroundName}.legendary`] = option.next - 5;
+            }
+        }
+
+        const label = `${option.group}: ${option.label.replace(/ \([^()]* XP\)$/, "")}`;
+        const safeLabel = foundry.utils.escapeHTML(label);
+        this._interludeXpPending = true;
+        this._saveScrollPosition();
+        try {
+            const confirmed = await foundry.applications.api.DialogV2.confirm({
+                classes:["beyond-progression-dialog"],
+                window:{title:`Improve ${option.group}`},
+                content:`<p>Spend <strong>${cost} XP</strong> on <strong>${safeLabel}</strong>?</p><p>XP available after purchase: <strong>${currentXp - cost}</strong>.</p>`,
+                rejectClose:false,
+                modal:true
+            });
+            if (!confirmed) return;
+
+            const latestOption = getInterludeAdvancementOptions(this.actor).find(entry => entry.value === selectedValue);
+            if (!latestOption || latestOption.current !== option.current || latestOption.cost !== cost) {
+                ui.notifications.warn("That trait changed before this improvement could be purchased. Choose it again from the updated list.");
+                return;
+            }
+            const latestXp = Math.max(0, Math.trunc(Number(this.actor.system.details?.totalExperience) || 0));
+            if (latestXp < cost) {
+                ui.notifications.warn("The character's XP changed before this improvement could be purchased.");
+                return;
+            }
+            await this.actor.update({...update, "system.details.totalExperience":latestXp - cost});
+            const history = Array.from(this.actor.getFlag("Beyond", INTERLUDE_XP_HISTORY_FLAG) ?? [])
+                .filter(entry => entry && typeof entry === "object");
+            history.push({label, cost, timestamp:Date.now()});
+            await this.actor.setFlag("Beyond", INTERLUDE_XP_HISTORY_FLAG, history.slice(-50));
+            ui.notifications.info(`${label} improved. ${cost} XP spent.`);
+        } catch (error) {
+            console.error("Beyond | Could not spend Interlude XP", error);
+            ui.notifications.error("Could not apply this XP improvement.");
+        } finally {
+            this._interludeXpPending = false;
+        }
+    }
+
     async _openInterludePage() {
         if (!this.isEditable) {
             this._showPage("interlude");
@@ -7232,6 +7765,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             return;
         }
 
+        this.element.querySelector("[data-character-journal-select]")?.addEventListener("change", event => {
+            void this._onCharacterJournalSelectionChange(event);
+        });
+        if (activePage === "journal") requestAnimationFrame(() => void this._openCharacterJournal());
+        else if (this._characterJournalChild) void this._closeCharacterJournal();
+
         this.element.querySelectorAll("[data-sheet-action]").forEach(button => {
             button.addEventListener("click", event => void this._onSheetAction(event));
         });
@@ -7344,6 +7883,45 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
         this.element.querySelectorAll("[data-combat-status-toggle]").forEach(checkbox => {
             checkbox.addEventListener("change", event => void this._onCombatTurnStatusToggle(event));
+        });
+        this.element.querySelector("[data-spiritual-combat-toggle]")?.addEventListener("change", async event => {
+            if (!this.isEditable) return;
+            this._saveScrollPosition();
+            await this.actor.update({"system.combatRules.spiritualCombat":event.currentTarget.checked});
+        });
+        this.element.querySelectorAll("[data-social-combat-toggle]").forEach(checkbox => {
+            checkbox.addEventListener("change", async event => {
+                if (!this.isEditable) return;
+                this._saveScrollPosition();
+                await this.actor.update({[`system.socialCombat.${event.currentTarget.dataset.socialCombatToggle}`]:event.currentTarget.checked});
+            });
+        });
+        this.element.querySelectorAll("[data-social-background-toggle]").forEach(checkbox => {
+            checkbox.addEventListener("change", async event => {
+                if (!this.isEditable) return;
+                const key = event.currentTarget.dataset.socialBackgroundToggle;
+                if (!["contacts", "influence", "resources", "beyonderOrganization"].includes(key)) return;
+                this._saveScrollPosition();
+                await this.actor.update({[`system.socialCombat.backgroundModifiers.${key}`]:event.currentTarget.checked});
+            });
+        });
+        this.element.querySelectorAll("[data-social-combat-bar-action]").forEach(button => {
+            button.addEventListener("click", async event => {
+                if (!this.isEditable) return;
+                const action = event.currentTarget.dataset.socialCombatBarAction;
+                this._saveScrollPosition();
+                if (action === "end") {
+                    await this.actor.update({"system.socialCombat.active":false, "system.socialCombat.mainActionUsed":false, "system.socialCombat.reactionUsed":false});
+                    return;
+                }
+                if (action === "advance") {
+                    await this.actor.update({
+                        "system.socialCombat.round":Math.max(1, Math.trunc(Number(this.actor.system.socialCombat?.round) || 1) + 1),
+                        "system.socialCombat.mainActionUsed":false,
+                        "system.socialCombat.reactionUsed":false
+                    });
+                }
+            });
         });
         this.element.querySelectorAll("[data-combat-position]").forEach(select => {
             select.addEventListener("change", event => void this._onCombatPositionChange(event));
@@ -7478,6 +8056,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelectorAll("[data-convergence-roll]").forEach(button => {
             button.addEventListener("click", event => void this._onConvergenceRoll(event));
         });
+        this.element.querySelectorAll("[data-interlude-stat-section]").forEach(section => {
+            section.querySelector("[data-interlude-upgrade]")?.addEventListener("change", () => this._refreshInterludeXpPreview(section));
+            section.querySelector("[data-interlude-spend]")?.addEventListener("click", event => {
+                void this._onSpendInterludeXp(event);
+            });
+        });
+        this._refreshInterludeXpPreview();
         this.element.querySelectorAll("[data-convergence-loose]").forEach(input => {
             input.addEventListener("change", event => void this._onConvergenceLooseChange(event));
         });
@@ -8169,6 +8754,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 }
                 this._saveScrollPosition();
                 await this.actor.update(update);
+                if (event.currentTarget.checked) await postConditionReminder(this.actor, path.replace(/^system\.conditions\./, ""));
             });
         });
 
@@ -8178,6 +8764,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             const nextLevel = event.currentTarget.checked ? Math.max(1, currentLevel) : 0;
             this._saveScrollPosition();
             await this.actor.update({"system.conditions.physical.exhausted":nextLevel});
+            if (nextLevel > currentLevel) await postConditionReminder(this.actor, "physical.exhausted");
         });
 
         this.element.querySelectorAll("[data-exhaustion-level]").forEach(button => {
@@ -8190,6 +8777,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 const nextLevel = selectedLevel === currentLevel ? selectedLevel - 1 : selectedLevel;
                 this._saveScrollPosition();
                 await this.actor.update({"system.conditions.physical.exhausted":nextLevel});
+                if (nextLevel > currentLevel) await postConditionReminder(this.actor, "physical.exhausted");
             });
         });
 
@@ -8199,6 +8787,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             const nextLevel = event.currentTarget.checked ? Math.max(1, currentLevel) : 0;
             this._saveScrollPosition();
             await this.actor.update({"system.conditions.lastingEffects.bleedingLevel":nextLevel});
+            if (nextLevel > currentLevel) await postConditionReminder(this.actor, "lastingEffects.bleeding");
         });
 
         this.element.querySelectorAll("[data-bleeding-level]").forEach(button => {
@@ -8211,6 +8800,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 const nextLevel = selectedLevel === currentLevel ? selectedLevel - 1 : selectedLevel;
                 this._saveScrollPosition();
                 await this.actor.update({"system.conditions.lastingEffects.bleedingLevel":nextLevel});
+                if (nextLevel > currentLevel) await postConditionReminder(this.actor, "lastingEffects.bleeding");
             });
         });
 
@@ -8229,10 +8819,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 const clickedValue = Number(event.currentTarget.dataset.value);
                 const spirituality = this.actor.system.pathway?.spirituality;
 
-                const max = Math.min(
-                    20,
-                    Math.max(0, Math.trunc(Number(spirituality?.max) || 0))
-                );
+                const max = getSpiritualityMaximum(this.actor);
                 const locked = getMythicalFormLockedSpirituality(this.actor);
                 const availableMax = Math.max(0, max - locked);
 
@@ -8270,6 +8857,29 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     console.error("Beyond | Could not remove locked Spirituality", error);
                     ui.notifications.error("Could not remove the locked Spirituality point.");
                 }
+            });
+        });
+
+        this.element.querySelector("[data-spirituality-lowered-maximum]")?.addEventListener("change", async event => {
+            if (!this.isEditable) return;
+            const baseMaximum = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.max) || 0));
+            const loweredMaximum = Math.max(0, Math.min(baseMaximum, Math.trunc(Number(event.currentTarget.value) || 0)));
+            const current = Math.max(0, Math.trunc(Number(this.actor.system.pathway?.spirituality?.value) || 0));
+            this._saveScrollPosition();
+            await this.actor.update({
+                "system.pathway.spirituality.loweredMaximum":loweredMaximum,
+                "system.pathway.spirituality.value":Math.min(current, baseMaximum - loweredMaximum)
+            });
+        });
+
+        this.element.querySelectorAll("[data-mental-damage]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                if (!this.isEditable) return;
+                const selected = Math.max(1, Math.min(6, Number(event.currentTarget.dataset.mentalDamage) || 1));
+                const current = Math.max(0, Math.min(6, Math.trunc(Number(this.actor.system.determination?.mentalDamage) || 0)));
+                this._saveScrollPosition();
+                await this.actor.update({"system.determination.mentalDamage":selected === current ? selected - 1 : selected});
             });
         });
 

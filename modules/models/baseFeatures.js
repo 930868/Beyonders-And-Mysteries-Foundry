@@ -203,6 +203,7 @@ export class DeterminationDM extends foundry.abstract.DataModel {
                 max: new fields.NumberField({required: true, nullable: false, integer: true, initial: 1, min: 0, max: 10}),
                 temp: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0, max: 10})
             }),
+            mentalDamage: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:6}),
             stability: new fields.SchemaField({
                 value: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0, max: 7}),
                 collapseApplied: new fields.BooleanField({required: true, initial: false}),
@@ -356,7 +357,8 @@ export class PathwayDM extends foundry.abstract.DataModel {
 
             spirituality: new fields.SchemaField({
                 max: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0, max: 20}),
-                value: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0})
+                value: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0}),
+                loweredMaximum: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:20})
             })
         };
     }
@@ -365,11 +367,8 @@ export class PathwayDM extends foundry.abstract.DataModel {
 
     if (!spirituality) return;
 
-    if (spirituality.value > spirituality.max) {
-        throw new Error(
-            `Spirituality cannot exceed its current maximum of ${spirituality.max}`
-        );
-    }
+    spirituality.loweredMaximum = Math.min(spirituality.max, Math.max(0, Math.trunc(Number(spirituality.loweredMaximum) || 0)));
+    spirituality.value = Math.min(spirituality.value, Math.max(0, spirituality.max - spirituality.loweredMaximum));
     }
 }
 

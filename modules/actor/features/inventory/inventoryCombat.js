@@ -6,7 +6,7 @@ import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
 } from "../../../models/beyonderPower.js";
-import {getConditionActionBlockReason, getEffectiveDeterminationMax, getIntegrityPenalty, isConditionIgnored} from "../progression/progressionRules.js";
+import {getConditionActionBlockReason, getEffectiveDeterminationMax, getIntegrityPenalty, getUsableSpirituality, isConditionIgnored} from "../progression/progressionRules.js";
 import {getActorRollModifiers} from "../rolls/rollModifiers.js";
 import {escapeHTML as escape, safeCount} from "../../../utils.js";
 import {handleSocialTargetRequest} from "../social/socialCombat.js";
@@ -14,9 +14,10 @@ import {getMythicalCreatureForm} from "../mysticism/mythicalCreatureForm.js";
 import {getCombatTurnStatus, updateCombatTurnStatus} from "../combat/combatTurnStatus.js";
 import {convertSceneDistanceToMeters} from "../combat/movementRuler.js";
 import {getWeaponRangeMeters} from "../../../models/inventoryItems.js";
+import {postConditionReminder} from "../combat/conditionReminders.js";
 
 const INVENTORY_COMBAT_SOCKET = "system.Beyond";
-const DAMAGE_TYPE_LABELS = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated"};
+const DAMAGE_TYPE_LABELS = {bashing:"Bashing", lethal:"Lethal", aggravated:"Aggravated", mental:"Mental", spiritual:"Spiritual"};
 const priorTokenPositions = new WeakMap();
 
 export const COMBAT_MANEUVER_OPTIONS = Object.freeze([
@@ -251,6 +252,7 @@ async function chooseDefense(actor, payload) {
         return {cancelled:false, successes:0, description:"Reaction already spent this round"};
     }
     const isGrapple = payload.kind === "grapple";
+    const spiritualCombat = actor.system?.combatRules?.spiritualCombat === true || payload.damageType === "spiritual";
     const mythicalForm = getMythicalCreatureForm(actor);
     const formRule = mythicalForm ? ({
         4:"Sequence 4: ordinary weapons can harm the form; ordinary Lethal damage becomes Bashing.",
@@ -261,7 +263,7 @@ async function chooseDefense(actor, payload) {
     })[Number(mythicalForm.sequence)] : "";
     const offGuard = actor.system?.conditions?.physical?.offGuard === true && !isConditionIgnored(actor, "physical.offGuard");
     const strength = safeCount(getAttribute(actor, "strength")?.value);
-    const eligibleShields = !isGrapple ? Array.from(actor.items ?? []).filter(item =>
+    const eligibleShields = !isGrapple && !spiritualCombat ? Array.from(actor.items ?? []).filter(item =>
         item.type === "Armor" && item.system?.armorType === "shield" && item.system?.carried !== false &&
         item.system?.equipped === true && strength >= safeCount(item.system?.minimumStrength)
     ) : [];
@@ -274,7 +276,7 @@ async function chooseDefense(actor, payload) {
             <option value="athletics">Strength + Athletics</option>
         `
         : `
-            ${offGuard ? "" : '<option value="dodge">Dodge: Dexterity + Dodge</option>'}
+            ${offGuard ? "" : `<option value="dodge">Dodge: ${spiritualCombat ? "Wisdom" : "Dexterity"} + Dodge</option>`}
             ${eligibleShields.length ? `<option value="shield">Shield Block: Strength + Athletics</option>` : ""}
         `;
     if (offGuard && !eligibleShields.length && !isGrapple) {
@@ -288,7 +290,7 @@ async function chooseDefense(actor, payload) {
         content:`
             <div class="inventory-defense-dialog">
                 <p><strong>${escape(payload.attackerName)}</strong> attacks with <strong>${escape(payload.weaponName)}</strong> and rolled ${safeCount(payload.attackSuccesses)} success${safeCount(payload.attackSuccesses) === 1 ? "" : "es"}.</p>
-                ${isGrapple ? "<p>Choose an opposed defense against the Grapple attempt. This spends your reaction.</p>" : "<p>Choose Dodge or block with an equipped Shield. This spends your reaction. Closing this prompt leaves the attack undefended.</p>"}
+                ${spiritualCombat ? "<p>Spiritual Combat: defend with Wisdom + Dodge; shields do not apply. This spends your reaction.</p>" : isGrapple ? "<p>Choose an opposed defense against the Grapple attempt. This spends your reaction.</p>" : "<p>Choose Dodge or block with an equipped Shield. This spends your reaction. Closing this prompt leaves the attack undefended.</p>"}
                 ${mythicalForm ? `<p><strong>Mythical form defense:</strong> ${escape(formRule ?? "Check whether this attack can affect the form.")}</p><label><input type="checkbox" name="formAffected" ${Number(mythicalForm.sequence) === 4 ? "checked" : ""}> This source meets the form's vulnerability rule</label>${Number(mythicalForm.sequence) === 4 ? '<label><input type="checkbox" name="ordinaryWeapon" checked> The source is an ordinary weapon</label>' : ""}` : ""}
                 <label>Defense
                     <select name="defense">${choices}</select>
@@ -305,7 +307,7 @@ async function chooseDefense(actor, payload) {
 
     const defense = String(response.defense ?? "dodge");
     const abilityKey = defense === "athletics" || defense === "shield" ? "talents.Athletics" : "talents.Dodge";
-    const attributeKey = defense === "athletics" || defense === "shield" ? "strength" : "dexterity";
+    const attributeKey = defense === "athletics" || defense === "shield" ? "strength" : spiritualCombat ? "wisdom" : "dexterity";
     const ability = getAbility(actor, abilityKey);
     const attribute = getAttribute(actor, attributeKey);
     if (!ability || !attribute) return {cancelled:true};
@@ -352,7 +354,7 @@ async function chooseDefense(actor, payload) {
     return {
         cancelled:false,
         successes:safeCount(result.successes),
-        description:shield ? `${shield.name} Block` : defense === "athletics" ? "Strength + Athletics" : "Dexterity + Dodge",
+        description:shield ? `${shield.name} Block` : defense === "athletics" ? "Strength + Athletics" : `${spiritualCombat ? "Wisdom" : "Dexterity"} + Dodge`,
         damageType:mythicalForm && Number(mythicalForm.sequence) === 4 &&
             (response.ordinaryWeapon === true || response.ordinaryWeapon === "true" || response.ordinaryWeapon === "on") &&
             payload.damageType === "lethal" ? "bashing" : payload.damageType
@@ -383,6 +385,31 @@ async function rollStaminaResistance(actor, damageAfterArmor, source) {
     });
     if (!result) return {cancelled:true};
     return {successes:safeCount(result.successes), summary:`Stamina resistance: ${safeCount(result.successes)} success${safeCount(result.successes) === 1 ? "" : "es"}.`};
+}
+
+async function rollDamageResistance(actor, damageAfterArmor, source, damageType) {
+    if (damageType === "bashing" || damageType === "lethal" || damageType === "aggravated") {
+        return rollStaminaResistance(actor, damageAfterArmor, source);
+    }
+    if (!damageAfterArmor) return {successes:0, summary:"Armor stopped all damage."};
+    const mental = damageType === "mental";
+    const pool = mental
+        ? getEffectiveDeterminationMax(actor)
+        : getUsableSpirituality(actor);
+    const result = await rollD10Pool({
+        basePool:pool,
+        difficulty:6,
+        label:`${mental ? "Determination" : "Spirituality"} Resistance (${source})`,
+        baseLabel:mental ? "Effective Determination" : "Current Spirituality",
+        actor,
+        maxPool:100,
+        allowDifficultyEdit:false,
+        allowWhenActionBlocked:true,
+        isDeterminationRoll:mental,
+        rollContext:mental ? "mentalDamageResistance" : "spiritualDamageResistance"
+    });
+    if (!result) return {cancelled:true};
+    return {successes:safeCount(result.successes), summary:`${mental ? "Determination" : "Spirituality"} resistance: ${safeCount(result.successes)} success${safeCount(result.successes) === 1 ? "" : "es"}.`};
 }
 
 async function resolveDamageAtTarget(actor, payload) {
@@ -424,7 +451,7 @@ async function resolveDamageAtTarget(actor, payload) {
         const segmentArmorApplied = Math.max(0, Math.min(3, armorValue) - armorPiercing);
         armorApplied += Math.min(segmentLevels, segmentArmorApplied);
         const afterArmor = Math.max(0, segmentLevels - segmentArmorApplied);
-        const resistance = await rollStaminaResistance(actor, afterArmor, payload.weaponName);
+        const resistance = await rollDamageResistance(actor, afterArmor, payload.weaponName, segmentType);
         if (resistance.cancelled) return {cancelled:true};
         resistanceSuccesses += resistance.successes;
         resistanceSummaries.push(`${DAMAGE_TYPE_LABELS[segmentType]}: ${resistance.summary}`);
@@ -462,6 +489,7 @@ async function resolveDamageAtTarget(actor, payload) {
 
 async function applyGrappledCondition(actor) {
     await actor.update({"system.conditions.physical.grappled":true});
+    await postConditionReminder(actor, "physical.grappled", {source:"Grapple effect"});
     return `${actor.name} is Grappled.`;
 }
 
@@ -495,8 +523,14 @@ async function handleTargetRequest(actor, requestType, payload) {
     if (requestType === "inventory-defense-request") return chooseDefense(actor, payload);
     if (requestType === "mythical-form-witness-request") {
         const sequence = Number(actor.system?.pathway?.sequence?.number);
-        if (!Number.isInteger(sequence) || sequence > 5) {
-            return {automaticFailure:true, catastrophic:false, description:"An ordinary witness automatically fails the check."};
+        if (!Number.isInteger(sequence)) {
+            try {
+                await applyDamage(actor, 2, "mental", "Witnessing a Mythical Creature Form");
+            } catch (error) {
+                console.error("Beyond | Could not apply mental damage from an ordinary witness seeing a Mythical Creature Form", error);
+                ui.notifications.error(`Could not apply the witnessing consequences to ${actor.name}.`);
+            }
+            return {automaticFailure:true, catastrophic:false, description:"An ordinary witness automatically fails and takes 2 Mental damage; madness or death is a Narrator decision."};
         }
         const result = await rollD10Pool({
             basePool:getEffectiveDeterminationMax(actor),
@@ -512,11 +546,20 @@ async function handleTargetRequest(actor, requestType, payload) {
             successDescription:"Two successes are needed to withstand witnessing the form. Ordinary humans automatically fail and go mad or die. A failed Beyonder check causes 2 mental damage and the Pathway characteristic condition; a Catastrophic Failure makes the condition permanent and starts a transformation. A survivor with Occult 3+ gains −2 difficulty and +3 dice on a later extended roll to deduce this Sequence's potion formula."
         });
         if (!result) return {cancelled:true};
+        const survived = safeCount(result.successes) >= 2;
+        if (!survived) {
+            try {
+                await applyDamage(actor, 2, "mental", "Witnessing a Mythical Creature Form");
+            } catch (error) {
+                console.error("Beyond | Could not apply mental damage from witnessing a Mythical Creature Form", error);
+                ui.notifications.error(`Could not apply the witnessing consequences to ${actor.name}.`);
+            }
+        }
         return {
             automaticFailure:false,
             successes:safeCount(result.successes),
             catastrophic:safeCount(result.successes) === 0 && safeCount(result.ones) > 0,
-            description:result.successes >= 2 ? "Withstood the sight; Occult 3+ grants −2 difficulty and +3 dice on a later extended potion-formula deduction roll" : safeCount(result.successes) === 0 && safeCount(result.ones) > 0 ? "Catastrophic failure: permanent Pathway condition and transformation begins" : "Failed: 2 mental damage and the Pathway characteristic condition"
+            description:survived ? "Withstood the sight; Occult 3+ grants −2 difficulty and +3 dice on a later extended potion-formula deduction roll" : safeCount(result.successes) === 0 && safeCount(result.ones) > 0 ? "Catastrophic failure: 2 Mental damage was applied; the permanent Pathway condition and transformation are a Narrator decision" : "Failed: 2 Mental damage was applied; the Pathway characteristic condition is a Narrator decision"
         };
     }
     if (requestType === "inventory-damage-request") return resolveDamageAtTarget(actor, payload);
@@ -544,6 +587,7 @@ async function handleTargetRequest(actor, requestType, payload) {
         const conditionPath = ({grapple:"system.conditions.physical.grappled", prone:"system.conditions.physical.prone", offGuard:"system.conditions.physical.offGuard"})[payload.conditionKey];
         if (!conditionPath) return {cancelled:true};
         await actor.update({[conditionPath]:true});
+        await postConditionReminder(actor, `physical.${payload.conditionKey}`, {source:"Combat maneuver"});
         return {cancelled:false, description:`${actor.name} is ${payload.conditionKey}.`};
     }
     if (requestType === "combat-maneuver-flag-request") {
@@ -820,13 +864,14 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
         return {cancelled:false, attempted:true, summary:`${weapon.name}: no attack successes; the attack misses.`};
     }
 
+    const attackDamageType = attacker.system?.combatRules?.spiritualCombat === true ? "spiritual" : weapon.system.damageType;
     const defense = await resolveDefense(target, {
         attackerUuid:attacker.uuid,
         attackerName:attacker.name,
         weaponName:weapon.name,
         attackSuccesses,
         kind:options.attackEffect,
-        damageType:weapon.system.damageType
+        damageType:attackDamageType
     });
     if (defense?.cancelled) return {cancelled:true, attempted:true};
     if (defense?.immune) return {cancelled:false, attempted:true, summary:`${weapon.name}: ${target.name}'s Mythical Creature Form is unaffected by this source.`};
@@ -871,7 +916,7 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
         attackerName:attacker.name,
         weaponName:weapon.name,
         damageSuccesses,
-        damageType: defense?.damageType ?? weapon.system.damageType,
+        damageType: defense?.damageType ?? attackDamageType,
         piercing:weapon.system.properties?.piercing === true
     });
     if (damage?.cancelled) {

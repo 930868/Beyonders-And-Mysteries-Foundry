@@ -114,6 +114,10 @@
                 <input type="checkbox" data-combat-status-toggle="reactionUsed" {{#if combatTurnStatus.reactionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
                 <span>Reaction</span>
             </label>
+            <label class="combat-turn-status-toggle spiritual-combat-toggle" title="Use the Spiritual Combat rules for applicable rolls and attacks">
+                <input type="checkbox" data-spiritual-combat-toggle {{#if system.combatRules.spiritualCombat}}checked{{/if}} {{#unless editable}}disabled{{/unless}}>
+                <span>Spiritual Combat</span>
+            </label>
             <label class="combat-turn-position-field">Cover
                 <select data-combat-position="cover" {{#unless editable}}disabled{{/unless}}>
                     {{#each combatTurnStatus.coverOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
@@ -138,6 +142,18 @@
                     <button type="button" data-use-combat-maneuver title="Use selected maneuver" aria-label="Use selected maneuver" {{#unless editable}}disabled{{/unless}}>Use</button>
                 </div>
             </div>
+        </section>
+    {{/if}}
+
+    {{#if socialCombatPage.barVisible}}
+        <section class="social-combat-turn-bar" aria-label="Social combat turn status">
+            <strong>Social Combat</strong>
+            <span>Initiative {{socialCombatPage.initiativeSuccesses}}</span>
+            <span>Round {{socialCombatPage.round}}</span>
+            <label><input type="checkbox" data-social-combat-toggle="mainActionUsed" {{#if socialCombatPage.mainActionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}> Maneuver</label>
+            <label><input type="checkbox" data-social-combat-toggle="reactionUsed" {{#if socialCombatPage.reactionUsed}}checked{{/if}} {{#unless editable}}disabled{{/unless}}> Defense</label>
+            <button type="button" data-social-combat-bar-action="advance" {{#unless editable}}disabled{{/unless}}>Next Social Round</button>
+            <button type="button" data-social-combat-bar-action="end" {{#unless editable}}disabled{{/unless}}>End</button>
         </section>
     {{/if}}
 

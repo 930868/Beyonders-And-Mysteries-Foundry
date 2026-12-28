@@ -60,12 +60,12 @@
                 </div>
 
                 <div class="antagonist-resource-card">
-                    <h2>Spirituality</h2>
+                    <h2>Spirituality <label class="spirituality-lowered-maximum">Lowered maximum<input type="number" min="0" max="{{spiritualityBaseMaximum}}" value="{{spiritualityLoweredMaximum}}" data-spirituality-lowered-maximum {{#unless editable}}disabled{{/unless}}></label></h2>
                     <label class="antagonist-resource-field">Maximum
                         <input type="number" data-antagonist-resource-max="spirituality" min="0" max="20" step="1" value="{{system.pathway.spirituality.max}}" {{#unless editable}}disabled{{/unless}}>
                     </label>
                     <label class="antagonist-resource-field">Current
-                        <input type="number" data-antagonist-resource-current="spirituality" min="0" max="20" step="1" value="{{system.pathway.spirituality.value}}" {{#unless editable}}disabled{{/unless}}>
+                        <input type="number" data-antagonist-resource-current="spirituality" min="0" max="{{spirituality.max}}" step="1" value="{{spirituality.value}}" {{#unless editable}}disabled{{/unless}}>
                     </label>
                     <button type="button" class="determination-roll-button antagonist-sequence-roll-button" data-sequence-roll {{#unless editable}}disabled{{/unless}}>Roll Sequence</button>
                 </div>
@@ -151,6 +151,7 @@
                         <div class="lasting-effect" title="+1 difficulty to Loss of Control rolls; attracts mystical attention."><label class="lasting-effect-toggle"><input type="checkbox" data-condition-field="system.conditions.lastingEffects.corrupted" {{#if corrupted}}checked{{/if}} {{#unless editable}}disabled{{/unless}}><span>Corrupted</span></label></div>
                     </div>
                 </section>
+                <section class="mental-damage-track" aria-label="Mental damage"><strong>Mental Damage</strong><span class="mental-damage-track-description">Temporary Determination is lost first.</span><div class="mental-damage-dots">{{#each mentalDamageDots as |dot|}}<button type="button" class="mental-damage-dot {{#if dot.active}}active{{/if}}" data-mental-damage="{{dot.value}}" title="Mental damage {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>{{/each}}<span>{{mentalDamage}} / 6</span></div></section>
                 </div>
             </details>
 

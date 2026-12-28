@@ -78,7 +78,7 @@
                                                 <span class="load-item-summary">{{entry.weaponTypeLabel}} · {{entry.damageTypeLabel}} {{entry.damageModifierLabel}}{{#if entry.isRanged}} · Shots {{entry.shotsRemaining}}/{{entry.shots}}{{#if entry.jammed}} · Jammed{{/if}}{{/if}}</span>
                                             {{/if}}
                                             {{#if entry.isArmorType}}
-                                                <span class="load-item-summary">Armor · B {{entry.protection.bashing}} / L {{entry.protection.lethal}} / A {{entry.protection.aggravated}}</span>
+                                                <span class="load-item-summary">Armor · {{entry.armorLayerLabel}} · B {{entry.protection.bashing}} / L {{entry.protection.lethal}} / A {{entry.protection.aggravated}} / M {{entry.protection.mental}} / S {{entry.protection.spiritual}}</span>
                                             {{/if}}
                                             {{#if entry.isShield}}
                                                 <span class="load-item-summary">Shield · {{entry.defenseDice}} Defense Dice</span>
@@ -104,7 +104,7 @@
                                                 {{/if}}
                                             {{/if}}
                                             {{#if entry.isArmorType}}
-                                                <p><strong>Protection:</strong> {{entry.protection.bashing}} Bashing, {{entry.protection.lethal}} Lethal, {{entry.protection.aggravated}} Aggravated</p>
+                                                <p><strong>Protection:</strong> {{entry.protection.bashing}} Bashing, {{entry.protection.lethal}} Lethal, {{entry.protection.aggravated}} Aggravated, {{entry.protection.mental}} Mental, {{entry.protection.spiritual}} Spiritual</p>
                                                 {{#if entry.restrictionDescription}}<p><strong>Restriction:</strong> {{entry.restrictionDescription}}</p>{{/if}}
                                                 {{#if entry.restrictionAbilities.length}}
                                                     <p><strong>Ability Restrictions:</strong> {{#each entry.restrictionAbilities as |modifier|}}{{modifier.label}} {{modifier.effects}}; {{/each}}</p>
@@ -164,7 +164,7 @@
                                         <summary>
                                             <span class="load-item-name">{{entry.name}}</span>
                                             {{#if entry.isWeapon}}<span class="load-item-summary">{{entry.weaponTypeLabel}} · {{entry.damageTypeLabel}} {{entry.damageModifierLabel}}{{#if entry.isRanged}} · Shots {{entry.shotsRemaining}}/{{entry.shots}}{{#if entry.jammed}} · Jammed{{/if}}{{/if}}</span>{{/if}}
-                                            {{#if entry.isArmorType}}<span class="load-item-summary">Armor · B {{entry.protection.bashing}} / L {{entry.protection.lethal}} / A {{entry.protection.aggravated}}</span>{{/if}}
+                                            {{#if entry.isArmorType}}<span class="load-item-summary">Armor · {{entry.armorLayerLabel}} · B {{entry.protection.bashing}} / L {{entry.protection.lethal}} / A {{entry.protection.aggravated}} / M {{entry.protection.mental}} / S {{entry.protection.spiritual}}</span>{{/if}}
                                             {{#if entry.isShield}}<span class="load-item-summary">Shield · {{entry.defenseDice}} Defense Dice</span>{{/if}}
                                             {{#if entry.isOther}}<span class="load-item-summary">Other item</span>{{/if}}
                                             {{#if entry.isContainer}}<span class="load-item-summary">Container capacity</span>{{/if}}
@@ -178,7 +178,7 @@
                                                 {{#if (eq entry.weaponType "ranged")}}<p><strong>Shots:</strong> {{entry.shotsRemaining}} / {{entry.shots}}</p><p><strong>Reload:</strong> every {{entry.reloadTurns}} turn{{#unless (eq entry.reloadTurns 1)}}s{{/unless}}, {{entry.reloadActions}} {{entry.reloadActionType}} action{{#unless (eq entry.reloadActions 1)}}s{{/unless}}{{#if entry.reloadPeople}} for {{entry.reloadPeople}} people{{/if}}{{#if entry.reloadSingleUse}} · Single use{{/if}}</p>{{/if}}
                                             {{/if}}
                                             {{#if entry.isArmorType}}
-                                                <p><strong>Protection:</strong> {{entry.protection.bashing}} Bashing, {{entry.protection.lethal}} Lethal, {{entry.protection.aggravated}} Aggravated</p>
+                                                <p><strong>Protection:</strong> {{entry.protection.bashing}} Bashing, {{entry.protection.lethal}} Lethal, {{entry.protection.aggravated}} Aggravated, {{entry.protection.mental}} Mental, {{entry.protection.spiritual}} Spiritual</p>
                                                 {{#if entry.restrictionDescription}}<p><strong>Restriction:</strong> {{entry.restrictionDescription}}</p>{{/if}}
                                                 {{#if entry.socialImpactDescription}}<p><strong>Social Impact:</strong> {{entry.socialImpactDescription}}</p>{{/if}}
                                             {{/if}}

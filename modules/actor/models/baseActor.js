@@ -15,9 +15,20 @@ export class BaseActor extends foundry.abstract.TypeDataModel {
             pathway: new fields.EmbeddedDataField(PathwayDM),
             combatRules: new fields.SchemaField({
                 advantageousSequences: new fields.BooleanField({required:true, initial:false}),
+                spiritualCombat: new fields.BooleanField({required:true, initial:false}),
                 averageEnemySequence: new fields.NumberField({required:true, nullable:true, integer:true, initial:null, min:0, max:9})
             }),
             socialCombat: new fields.SchemaField({
+                active: new fields.BooleanField({required:true, initial:false}),
+                round: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:1000000}),
+                mainActionUsed: new fields.BooleanField({required:true, initial:false}),
+                reactionUsed: new fields.BooleanField({required:true, initial:false}),
+                backgroundModifiers: new fields.SchemaField({
+                    contacts:new fields.BooleanField({required:true, initial:false}),
+                    influence:new fields.BooleanField({required:true, initial:false}),
+                    resources:new fields.BooleanField({required:true, initial:false}),
+                    beyonderOrganization:new fields.BooleanField({required:true, initial:false})
+                }),
                 strain: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:20}),
                 ground: new fields.StringField({required:true, initial:"neutral", choices:{home:"home", neutral:"neutral", intruder:"intruder"}}),
                 audience: new fields.StringField({required:true, initial:"neutral", choices:{neutral:"neutral", favorable:"favorable", hostile:"hostile", numerous:"numerous"}}),

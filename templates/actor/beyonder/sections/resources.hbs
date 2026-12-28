@@ -191,9 +191,19 @@
                         </div>
                     </div>
                 </section>
+                <section class="mental-damage-track" aria-label="Mental damage">
+                    <strong>Mental Damage</strong>
+                    <span class="mental-damage-track-description">Temporary Determination is lost first; remaining damage marks this track.</span>
+                    <div class="mental-damage-dots">
+                        {{#each mentalDamageDots as |dot|}}
+                            <button type="button" class="mental-damage-dot {{#if dot.active}}active{{/if}}" data-mental-damage="{{dot.value}}" title="Mental damage {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>
+                        {{/each}}
+                        <span>{{mentalDamage}} / 6</span>
+                    </div>
+                </section>
             </div>
             <div class="spirituality">
-                <h2>Spirituality</h2>
+                <h2>Spirituality <label class="spirituality-lowered-maximum">Lowered maximum<input type="number" min="0" max="{{spiritualityBaseMaximum}}" value="{{spiritualityLoweredMaximum}}" data-spirituality-lowered-maximum {{#unless editable}}disabled{{/unless}}></label></h2>
 
                 <div class="spirituality-count">
                     {{spirituality.value}} / {{spirituality.max}}

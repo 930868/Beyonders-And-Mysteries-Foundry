@@ -12,6 +12,7 @@
                         <label>Ground<select data-social-field="ground" {{#unless editable}}disabled{{/unless}}>{{#each socialCombatPage.groundOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
                         <label>Audience<select data-social-field="audience" {{#unless editable}}disabled{{/unless}}>{{#each socialCombatPage.audienceOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>
                     </div>
+                    <fieldset class="social-background-modifiers"><legend>Background Modifiers</legend>{{#each socialCombatPage.backgroundModifiers as |modifier|}}<label title="{{modifier.description}}"><input type="checkbox" data-social-background-toggle="{{modifier.key}}" {{#if modifier.checked}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}> {{modifier.label}} ({{modifier.rating}})</label>{{/each}}</fieldset>
                     <div class="social-combat-action-row"><button type="button" data-social-initiative-roll {{#unless editable}}disabled{{/unless}}>Roll Social Initiative</button>{{#if socialCombatPage.hasInitiativeRoll}}<span>Initiative successes: <strong>{{socialCombatPage.initiativeSuccesses}}</strong></span>{{/if}}</div>
                 </section>
                 <section class="social-combat-panel social-attack-panel" data-view-state-key="antagonist-social-attacks">

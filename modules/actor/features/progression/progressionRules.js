@@ -294,13 +294,20 @@ export function getConditionActionBlockReason(actor, action = "action") {
 /** Spirituality usable after Exhaustion reduces the available pool. */
 export function getUsableSpirituality(actor) {
     const current = Math.max(0, Math.trunc(Number(actor?.system?.pathway?.spirituality?.value) || 0));
+    const maximum = getSpiritualityMaximum(actor);
     const exhaustion = Math.max(0, Math.min(3, getEffectiveConditionLevel(actor, "physical.exhausted", actor?.system?.conditions?.physical?.exhausted)));
-    return Math.max(0, current - exhaustion);
+    return Math.max(0, Math.min(current, maximum) - exhaustion);
+}
+
+export function getSpiritualityMaximum(actor) {
+    const spirituality = actor?.system?.pathway?.spirituality ?? {};
+    const base = Math.max(0, Math.trunc(Number(spirituality.max) || 0));
+    return Math.max(0, base - Math.min(base, Math.max(0, Math.trunc(Number(spirituality.loweredMaximum) || 0))));
 }
 
 /** Maximum Spirituality a character can invest in a single roll, independent of Pathway profile. */
 export function getSpiritualityInvestmentLimit(actor) {
-    const maximum = Math.max(0, Math.trunc(Number(actor?.system?.pathway?.spirituality?.max) || 0));
+    const maximum = getSpiritualityMaximum(actor);
     return Math.floor(maximum / 2);
 }
 
@@ -341,7 +348,8 @@ export function getEffectiveDeterminationMax(actor, baseMaximum = null, sanityPe
     const maximum = Math.min(10, Math.max(0, Math.trunc(Number(base) || 0)));
     const stability = getStabilityValue(actor);
     const reduction = Math.min(stability, Math.max(0, Math.trunc(Number(sanityPenaltyReduction) || 0)));
-    return Math.max(0, maximum - Math.max(0, stability - reduction));
+    const mentalDamage = Math.max(0, Math.min(6, Math.trunc(Number(actor?.system?.determination?.mentalDamage) || 0)));
+    return Math.max(0, maximum - Math.max(0, stability - reduction) - mentalDamage);
 }
 
 /** Collapse is reached at seven Sanity Penalty or when it reduces a positive maximum to zero. */
