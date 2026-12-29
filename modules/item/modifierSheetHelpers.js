@@ -55,8 +55,8 @@ export function buildModifierGroups(groups, options, settings, {
             selected:true,
             activeByDefault:allSetting.activeByDefault === true,
             modifier:Number(allSetting.modifier) || 0,
-            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(allSetting.difficultyReduction) || 0))),
-            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(allSetting.automaticSuccesses) || 0))),
+            difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(allSetting.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(allSetting.automaticSuccesses) || 0))),
             doubleDice:allSetting.doubleDice === true,
             description:String(allSetting.description ?? ""),
             variations:Array.from(allSetting.variations ?? []).map((variation, index) => ({...variation, index}))
@@ -71,8 +71,8 @@ export function buildModifierGroups(groups, options, settings, {
             selected:true,
             activeByDefault:categorySetting.activeByDefault === true,
             modifier:Number(categorySetting.modifier) || 0,
-            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(categorySetting.difficultyReduction) || 0))),
-            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(categorySetting.automaticSuccesses) || 0))),
+            difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(categorySetting.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(categorySetting.automaticSuccesses) || 0))),
             doubleDice:categorySetting.doubleDice === true,
             description:String(categorySetting.description ?? ""),
             variations:Array.from(categorySetting.variations ?? []).map((variation, index) => ({...variation, index}))
@@ -92,8 +92,8 @@ export function buildModifierGroups(groups, options, settings, {
                     modifier:configured
                         ? Number(setting.modifier) || 0
                         : (selected ? Number(legacyModifier) || 0 : 0),
-                    difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
-                    automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
+                    difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
+                    automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
                     doubleDice:setting.doubleDice === true,
                     description:String(setting.description ?? ""),
                     variations:Array.from(setting.variations ?? []).map((variation, index) => ({...variation, index}))

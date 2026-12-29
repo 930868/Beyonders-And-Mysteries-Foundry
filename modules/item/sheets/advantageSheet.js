@@ -397,11 +397,6 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
                 return;
             }
 
-            if (property === "applicableDuringRoll") {
-                await this.item.update({"system.applicableDuringRoll":field.checked});
-                return;
-            }
-
             if (property === "integrityRecoveryEnabled") {
                 const integrityRecovery = normalizeIntegrityRecovery(this.item.system.integrityRecovery);
                 integrityRecovery.enabled = field.checked;
@@ -484,16 +479,16 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             target.modifier = value;
         } else if (property.endsWith("DifficultyReduction")) {
             value = Number(field.value);
-            if (!Number.isInteger(value) || value < 0 || value > 9) {
-                ui.notifications.warn("Difficulty reduction must be a whole number from 0 to 9.");
+            if (!Number.isInteger(value) || value < -9 || value > 9) {
+                ui.notifications.warn("Difficulty reduction must be a whole number from -9 to 9.");
                 field.value = String(target.difficultyReduction ?? 0);
                 return;
             }
             target.difficultyReduction = value;
         } else if (property.endsWith("AutomaticSuccesses")) {
             value = Number(field.value);
-            if (!Number.isInteger(value) || value < 0 || value > 100) {
-                ui.notifications.warn("Automatic successes must be whole numbers from 0 to 100.");
+            if (!Number.isInteger(value) || value < -100 || value > 100) {
+                ui.notifications.warn("Automatic successes must be whole numbers from -100 to 100.");
                 field.value = String(target.automaticSuccesses ?? 0);
                 return;
             }
@@ -748,7 +743,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
         else {
             value = Number(field.value);
-            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
                 ui.notifications.warn(`Attack modifier must be a whole number from ${minimum} to ${maximum}.`);
                 const current = normalizeAttackModifiers(this.item.system.attackModifiers)[track];
@@ -804,7 +799,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
         else {
             value = Number(field.value);
-            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
                 ui.notifications.warn(`Unspecified Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
                 field.value = String(normalizeUnspecifiedRollModifier(this.item.system.unspecifiedRoll)[property] ?? 0);
@@ -848,7 +843,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
         else {
             value = Number(field.value);
-            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
                 ui.notifications.warn(`Unspecified Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
                 field.value = String(rule[property] ?? 0);
@@ -918,7 +913,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
         else {
             value = Number(field.value);
-            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
                 ui.notifications.warn(`Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
                 const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
@@ -1083,7 +1078,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const field = event.currentTarget;
         const property = field.dataset.advantageOnTheBrink;
         if (!Object.hasOwn({extraDice:1, difficultyReduction:1, automaticSuccesses:1}, property)) return;
-        const ranges = {extraDice:[0, 100], difficultyReduction:[0, 9], automaticSuccesses:[0, 100]};
+        const ranges = {extraDice:[0, 100], difficultyReduction:[-9, 9], automaticSuccesses:[-100, 100]};
         const [minimum, maximum] = ranges[property];
         const value = Number(field.value);
         if (!Number.isInteger(value) || value < minimum || value > maximum) {
@@ -1235,25 +1230,25 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
 
         const numericLimits = {
             minimum:[0, 100], maximum:[0, 100], threshold:[0, 100], modifier:[-100, 100],
-            difficultyReduction:[0, 9], automaticSuccesses:[0, 100],
+            difficultyReduction:[-9, 9], automaticSuccesses:[-100, 100],
             "damagePenaltyReduction.amount":[0, 5],
             "sanityPenaltyReduction.amount":[1, 10],
             digestionTargetReduction:[0, Number.MAX_SAFE_INTEGER],
             "onTheBrinkModifier.extraDice":[0, 100],
-            "onTheBrinkModifier.difficultyReduction":[0, 9],
-            "onTheBrinkModifier.automaticSuccesses":[0, 100],
+            "onTheBrinkModifier.difficultyReduction":[-9, 9],
+            "onTheBrinkModifier.automaticSuccesses":[-100, 100],
             "integrityRecovery.bashing":[0, 100],
             "integrityRecovery.lethal":[0, 100],
             "integrityRecovery.aggravated":[0, 100],
             "attackModifiers.attack.modifier":[-100, 100],
             "attackModifiers.damage.modifier":[-100, 100],
-            "attackModifiers.attack.difficultyReduction":[0, 9],
-            "attackModifiers.damage.difficultyReduction":[0, 9],
-            "attackModifiers.attack.automaticSuccesses":[0, 100],
-            "attackModifiers.damage.automaticSuccesses":[0, 100],
+            "attackModifiers.attack.difficultyReduction":[-9, 9],
+            "attackModifiers.damage.difficultyReduction":[-9, 9],
+            "attackModifiers.attack.automaticSuccesses":[-100, 100],
+            "attackModifiers.damage.automaticSuccesses":[-100, 100],
             "unspecifiedRoll.modifier":[-100, 100],
-            "unspecifiedRoll.difficultyReduction":[0, 9],
-            "unspecifiedRoll.automaticSuccesses":[0, 100]
+            "unspecifiedRoll.difficultyReduction":[-9, 9],
+            "unspecifiedRoll.automaticSuccesses":[-100, 100]
         };
         if (tiedIndex !== null && resource.tiedModifiers[tiedIndex]?.modifierType === "increaseAttributeCap") {
             numericLimits.modifier = [1, 10];

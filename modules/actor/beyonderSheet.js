@@ -1550,7 +1550,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     typeLabel:polarity === "disadvantage" ? "Disadvantage" : "Advantage",
                     points,
                     pointsLabel:`${points > 0 ? "+" : ""}${points}`,
-                    applicableDuringRoll:item.system.applicableDuringRoll === true,
                     abilities:abilities.map(ability => ({
                         label:ability.label,
                         modifierLabel:`${ability.modifier > 0 ? "+" : ""}${ability.modifier}`,
@@ -2565,9 +2564,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         attributeModifiers:getBeyonderPowerAttributeModifiers(item.system, currentSequence)
                     };
                 })
-                .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 ||
+                .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction !== 0 || item.abilityAutomaticSuccesses !== 0 ||
                     item.abilityCategoryChange ||
-                    item.attributeModifiers.some(entry => entry.modifier !== 0 || entry.difficultyReduction > 0 || entry.automaticSuccesses > 0 || entry.doubleDice))
+                    item.attributeModifiers.some(entry => entry.modifier !== 0 || entry.difficultyReduction !== 0 || entry.automaticSuccesses !== 0 || entry.doubleDice))
             : [];
         if (hasAbilityBase || hasAttributeBase) {
             relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
@@ -2960,8 +2959,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     versionSequence:getEffectivePowerSequence(item.system, currentSequence)
                 };
             })
-            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 || item.abilityCategoryChange ||
-                item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
+            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction !== 0 || item.abilityAutomaticSuccesses !== 0 || item.abilityCategoryChange ||
+                item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice));
         relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
             abilityKey:task.abilityKey,
             attributeKey:task.attributeKey
@@ -5572,7 +5571,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     versionSequence:getEffectivePowerSequence(item.system, currentSequence)
                 };
             })
-            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 || item.abilityCategoryChange || item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice))
+            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction !== 0 || item.abilityAutomaticSuccesses !== 0 || item.abilityCategoryChange || item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice))
             : [];
         if (hasAbilityBase || hasAttributeBase) {
             relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
@@ -9115,7 +9114,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                             integrityRecovery:getEffectiveBeyonderPowerVersion(power.system, currentSequence).integrityRecovery,
                             versionSequence:getEffectivePowerSequence(power.system, currentSequence)
                         }))
-                        .filter(power => power.attributeModifiers.some(attribute => attribute.key === attributeKey && (attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice)));
+                        .filter(power => power.attributeModifiers.some(attribute => attribute.key === attributeKey && (attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice)));
                     relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {attributeKey}));
 
                 } else {
@@ -9148,7 +9147,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                                 versionSequence:getEffectivePowerSequence(power.system, currentSequence)
                             };
                         })
-                        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction > 0 || power.abilityAutomaticSuccesses > 0 || power.abilityCategoryChange || power.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
+                        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction !== 0 || power.abilityAutomaticSuccesses !== 0 || power.abilityCategoryChange || power.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice));
                     relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {abilityKey}));
 
                     // Untrained Knowledges fail unless a modifier changes their category.

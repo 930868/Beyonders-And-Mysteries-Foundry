@@ -52,8 +52,8 @@ export function getWeaponRangeMeters(system = {}) {
 const MODIFIER_FIELD = () => new fields.SchemaField({
     enabled:new fields.BooleanField({required:true, initial:false}),
     modifier:new fields.NumberField({required:true, integer:true, min:-100, max:100, initial:0}),
-    difficultyReduction:new fields.NumberField({required:true, integer:true, min:0, max:9, initial:0}),
-    automaticSuccesses:new fields.NumberField({required:true, integer:true, min:0, max:100, initial:0}),
+    difficultyReduction:new fields.NumberField({required:true, integer:true, min:-9, max:9, initial:0}),
+    automaticSuccesses:new fields.NumberField({required:true, integer:true, min:-100, max:100, initial:0}),
     doubleDice:new fields.BooleanField({required:true, initial:false}),
     description:new fields.StringField({required:true, blank:true, initial:""})
 });
@@ -154,7 +154,7 @@ export class SealedArtifactData extends foundry.abstract.TypeDataModel {
     static defineSchema() {
         const createModifierSchema = () => {
             const schema = AdvantageData.defineSchema();
-            for (const key of ["polarity", "points", "description", "applicableDuringRoll"]) delete schema[key];
+            for (const key of ["polarity", "points", "description"]) delete schema[key];
             return schema;
         };
         const attributeChoices = Object.fromEntries(BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => [option.value, option.label]));
@@ -210,8 +210,8 @@ function readModifier(system, key) {
     return {
         key,
         modifier:Math.trunc(Number(setting.modifier) || 0),
-        difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
-        automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
+        difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
+        automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
         doubleDice:setting.doubleDice === true,
         description:String(setting.description ?? "")
     };

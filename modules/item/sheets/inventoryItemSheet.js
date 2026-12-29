@@ -34,8 +34,8 @@ function buildGroups(groups, options, settings) {
                     ...option,
                     selected:setting.enabled === true,
                     modifier:Number(setting.modifier) || 0,
-                    difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
-                    automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
+                    difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
+                    automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
                     doubleDice:setting.doubleDice === true,
                     description:String(setting.description ?? "")
                 };
@@ -228,7 +228,7 @@ export class InventoryItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         else if (property === "description") value = String(field.value ?? "").trim().slice(0, 200);
         else {
             value = Number(field.value);
-            const ranges = {modifier:[-100,100], difficultyReduction:[0,9], automaticSuccesses:[0,100]};
+            const ranges = {modifier:[-100,100], difficultyReduction:[-9,9], automaticSuccesses:[-100,100]};
             const range = ranges[property];
             if (!range || !Number.isSafeInteger(value) || value < range[0] || value > range[1]) {
                 ui.notifications.warn("Enter a valid whole number for this roll modifier.");

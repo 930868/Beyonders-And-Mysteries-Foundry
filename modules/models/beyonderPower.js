@@ -438,8 +438,8 @@ function createNewResourceTiedModifierSchema() {
         abilityKey:new fields.StringField({required:true, initial:BEYONDER_POWER_ABILITY_OPTIONS[0].value, choices:TIED_ABILITY_CHOICES}),
         attributeKey:new fields.StringField({required:true, initial:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value, choices:TIED_ATTRIBUTE_CHOICES}),
         modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         doubleDice:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""}),
         attackModifiers:createAttackModifiersSchema(),
@@ -477,8 +477,8 @@ function normalizeNewResourceTiedModifier(source = null) {
         abilityKey:TIED_ABILITY_CHOICES[source?.abilityKey] ? source.abilityKey : TIED_ABILITY_CHOICES[source?.ability] ? source.ability : defaults.abilityKey,
         attributeKey:TIED_ATTRIBUTE_CHOICES[source?.attributeKey] ? source.attributeKey : TIED_ATTRIBUTE_CHOICES[source?.attribute] ? source.attribute : defaults.attributeKey,
         modifier:Math.max(-100, Math.min(100, Math.trunc(Number(source?.modifier) || 0))),
-        difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(source?.difficultyReduction) || 0))),
-        automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(source?.automaticSuccesses) || 0))),
+        difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(source?.difficultyReduction) || 0))),
+        automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(source?.automaticSuccesses) || 0))),
         doubleDice:source?.doubleDice === true,
         description:String(source?.description ?? "").slice(0, 200),
         attackModifiers:normalizeAttackModifiers(source?.attackModifiers),
@@ -517,8 +517,8 @@ export function createNewResourceSchema() {
         tiedAbility:new fields.StringField({required:true, choices:TIED_ABILITY_CHOICES, initial:BEYONDER_POWER_ABILITY_OPTIONS[0].value}),
         tiedAttribute:new fields.StringField({required:true, choices:TIED_ATTRIBUTE_CHOICES, initial:BEYONDER_POWER_ATTRIBUTE_OPTIONS[0].value}),
         tiedModifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-        tiedDifficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        tiedAutomaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        tiedDifficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        tiedAutomaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         tiedDoubleDice:new fields.BooleanField({required:true, initial:false}),
         tiedDescription:new fields.StringField({required:true, blank:true, initial:""})
     });
@@ -736,8 +736,8 @@ function createModifierField() {
         enabled:new fields.BooleanField({required:true, initial:false}),
         activeByDefault:new fields.BooleanField({required:true, initial:false}),
         modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         doubleDice:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""}),
         variations:new fields.ArrayField(createModifierVariationField(), {initial:() => []})
@@ -747,8 +747,8 @@ function createModifierField() {
 function createModifierVariationField() {
     return new fields.SchemaField({
         modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         doubleDice:new fields.BooleanField({required:true, initial:false}),
         activeByDefault:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""})
@@ -758,8 +758,8 @@ function createModifierVariationField() {
 function createAttackRollModifierField() {
     return new fields.SchemaField({
         modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         activeByDefault:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""})
     });
@@ -768,8 +768,8 @@ function createAttackRollModifierField() {
 export function createAttackModifiersSchema() {
     const createTrackField = () => new fields.SchemaField({
         modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         activeByDefault:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""}),
         variations:new fields.ArrayField(createAttackRollModifierField(), {initial:() => []})
@@ -795,8 +795,8 @@ export function createDefaultAttackModifiers() {
 export function createRollModifierSettingsSchema() {
     return new fields.SchemaField({
         modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         activeByDefault:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""}),
         variations:new fields.ArrayField(createAttackRollModifierField(), {initial:() => []})
@@ -810,14 +810,14 @@ export function createDefaultRollModifierSettings() {
 export function normalizeRollModifierSettings(source = null) {
     return {
         modifier:Math.max(-100, Math.min(100, Math.trunc(Number(source?.modifier) || 0))),
-        difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(source?.difficultyReduction) || 0))),
-        automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(source?.automaticSuccesses) || 0))),
+        difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(source?.difficultyReduction) || 0))),
+        automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(source?.automaticSuccesses) || 0))),
         activeByDefault:source?.activeByDefault === true,
         description:String(source?.description ?? "").slice(0, 200),
         variations:Array.from(source?.variations ?? []).map(variation => ({
             modifier:Math.max(-100, Math.min(100, Math.trunc(Number(variation?.modifier) || 0))),
-            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(variation?.difficultyReduction) || 0))),
-            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(variation?.automaticSuccesses) || 0))),
+            difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(variation?.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(variation?.automaticSuccesses) || 0))),
             activeByDefault:variation?.activeByDefault === true,
             description:String(variation?.description ?? "").slice(0, 200)
         }))
@@ -827,14 +827,14 @@ export function normalizeRollModifierSettings(source = null) {
 export function createUnspecifiedRollModifierSchema() {
     return new fields.SchemaField({
         modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         activeByDefault:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""}),
         additionalRules:new fields.ArrayField(new fields.SchemaField({
             modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
-            difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-            automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+            difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+            automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
             activeByDefault:new fields.BooleanField({required:true, initial:false}),
             description:new fields.StringField({required:true, blank:true, initial:""})
         }), {initial:() => []})
@@ -848,8 +848,8 @@ export function createDefaultUnspecifiedRollModifier() {
 export function normalizeUnspecifiedRollModifier(source = null) {
     const normalizeRule = rule => ({
         modifier:Math.max(-100, Math.min(100, Math.trunc(Number(rule?.modifier) || 0))),
-        difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(rule?.difficultyReduction) || 0))),
-        automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(rule?.automaticSuccesses) || 0))),
+        difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(rule?.difficultyReduction) || 0))),
+        automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(rule?.automaticSuccesses) || 0))),
         activeByDefault:rule?.activeByDefault === true,
         description:String(rule?.description ?? "").slice(0, 200)
     });
@@ -862,8 +862,8 @@ export function normalizeUnspecifiedRollModifier(source = null) {
 export function createOnTheBrinkModifierSchema() {
     return new fields.SchemaField({
         extraDice:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
-        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:0}),
-        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0})
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0})
     });
 }
 
@@ -874,8 +874,8 @@ export function createDefaultOnTheBrinkModifier() {
 export function normalizeOnTheBrinkModifier(source = null) {
     return {
         extraDice:Math.max(0, Math.min(100, Math.trunc(Number(source?.extraDice) || 0))),
-        difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(source?.difficultyReduction) || 0))),
-        automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(source?.automaticSuccesses) || 0)))
+        difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(source?.difficultyReduction) || 0))),
+        automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(source?.automaticSuccesses) || 0)))
     };
 }
 
@@ -894,14 +894,14 @@ export function normalizeAttackModifiers(source = null) {
         const setting = source?.[key] ?? defaults[key];
         return {
             modifier:Math.max(-100, Math.min(100, Math.trunc(Number(setting.modifier) || 0))),
-            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
-            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
+            difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(setting.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
             activeByDefault:setting.activeByDefault === true,
             description:String(setting.description ?? "").slice(0, 200),
             variations:Array.from(setting.variations ?? []).map(variation => ({
                 modifier:Math.max(-100, Math.min(100, Math.trunc(Number(variation?.modifier) || 0))),
-                difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(variation?.difficultyReduction) || 0))),
-                automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(variation?.automaticSuccesses) || 0))),
+                difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(variation?.difficultyReduction) || 0))),
+                automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(variation?.automaticSuccesses) || 0))),
                 activeByDefault:variation?.activeByDefault === true,
                 description:String(variation?.description ?? "").slice(0, 200)
             }))
@@ -1335,10 +1335,10 @@ export function getBeyonderPowerAbilityModifiers(system, currentSequence, resolv
                 label:option.label,
                 activeByDefault:all?.activeByDefault === true || specific?.activeByDefault === true,
                 modifier:Math.trunc(Number(all?.modifier ?? 0) || 0) + Math.trunc(Number(specific?.modifier) || 0),
-                difficultyReduction:Math.max(0, Math.min(9,
+                difficultyReduction:Math.max(-9, Math.min(9,
                     Math.trunc(Number(all?.difficultyReduction) || 0) + Math.trunc(Number(specific?.difficultyReduction) || 0)
                 )),
-                automaticSuccesses:Math.max(0, Math.min(100,
+                automaticSuccesses:Math.max(-100, Math.min(100,
                     Math.trunc(Number(all?.automaticSuccesses) || 0) + Math.trunc(Number(specific?.automaticSuccesses) || 0)
                 )),
                 doubleDice:all?.doubleDice === true || specific?.doubleDice === true,
@@ -1376,10 +1376,10 @@ export function getBeyonderPowerAttributeModifiers(system, currentSequence, reso
                 label:option.label,
                 activeByDefault:applicableSettings.some(setting => setting.activeByDefault === true),
                 modifier:applicableSettings.reduce((total, setting) => total + Math.trunc(Number(setting.modifier) || 0), 0),
-                difficultyReduction:Math.max(0, Math.min(9,
+                difficultyReduction:Math.max(-9, Math.min(9,
                     applicableSettings.reduce((total, setting) => total + Math.trunc(Number(setting.difficultyReduction) || 0), 0)
                 )),
-                automaticSuccesses:Math.max(0, Math.min(100,
+                automaticSuccesses:Math.max(-100, Math.min(100,
                     applicableSettings.reduce((total, setting) => total + Math.trunc(Number(setting.automaticSuccesses) || 0), 0)
                 )),
                 doubleDice:applicableSettings.some(setting => setting.doubleDice === true),

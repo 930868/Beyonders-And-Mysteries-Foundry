@@ -76,8 +76,8 @@ function migrateBaseSettings(system) {
         enabled:all.enabled === true,
         activeByDefault:all.activeByDefault === true,
         modifier:Number(all.modifier) || 0,
-        difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(all.difficultyReduction) || 0))),
-        automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(all.automaticSuccesses) || 0))),
+        difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(all.difficultyReduction) || 0))),
+        automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(all.automaticSuccesses) || 0))),
         doubleDice:all.doubleDice === true,
         description:String(all.description ?? ""),
         variations:Array.from(all.variations ?? [])
@@ -89,8 +89,8 @@ function migrateBaseSettings(system) {
             enabled:existing?.enabled === true,
             activeByDefault:existing?.activeByDefault === true,
             modifier:Number(existing?.modifier) || 0,
-            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(existing?.difficultyReduction) || 0))),
-            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(existing?.automaticSuccesses) || 0))),
+            difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(existing?.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(existing?.automaticSuccesses) || 0))),
             doubleDice:existing?.doubleDice === true,
             description:String(existing?.description ?? ""),
             variations:Array.from(existing?.variations ?? [])
@@ -123,8 +123,8 @@ function migrateBaseAttributeSettings(system) {
         enabled:all.enabled === true,
         activeByDefault:all.activeByDefault === true,
         modifier:Number(all.modifier) || 0,
-        difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(all.difficultyReduction) || 0))),
-        automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(all.automaticSuccesses) || 0))),
+        difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(all.difficultyReduction) || 0))),
+        automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(all.automaticSuccesses) || 0))),
         doubleDice:all.doubleDice === true,
         description:String(all.description ?? ""),
         variations:Array.from(all.variations ?? [])
@@ -136,8 +136,8 @@ function migrateBaseAttributeSettings(system) {
             enabled:existing?.enabled === true,
             activeByDefault:existing?.activeByDefault === true,
             modifier:Number(existing?.modifier) || 0,
-            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(existing?.difficultyReduction) || 0))),
-            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(existing?.automaticSuccesses) || 0))),
+            difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(existing?.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(existing?.automaticSuccesses) || 0))),
             doubleDice:existing?.doubleDice === true,
             description:String(existing?.description ?? ""),
             variations:Array.from(existing?.variations ?? [])
@@ -150,8 +150,8 @@ function migrateBaseAttributeSettings(system) {
             enabled:existing?.enabled === true,
             activeByDefault:existing?.activeByDefault === true,
             modifier:Number(existing?.modifier) || 0,
-            difficultyReduction:Math.max(0, Math.min(9, Math.trunc(Number(existing?.difficultyReduction) || 0))),
-            automaticSuccesses:Math.max(0, Math.min(100, Math.trunc(Number(existing?.automaticSuccesses) || 0))),
+            difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(existing?.difficultyReduction) || 0))),
+            automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(existing?.automaticSuccesses) || 0))),
             doubleDice:existing?.doubleDice === true,
             description:String(existing?.description ?? "")
         };
@@ -1735,26 +1735,26 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     maximum:[0, 100],
                     threshold:[0, 100],
                     modifier:[-100, 100],
-                    difficultyReduction:[0, 9],
-                    automaticSuccesses:[0, 100],
+                    difficultyReduction:[-9, 9],
+                    automaticSuccesses:[-100, 100],
                     "integrityRecovery.bashing":[0, 100],
                     "integrityRecovery.lethal":[0, 100],
                     "integrityRecovery.aggravated":[0, 100],
                     "attackModifiers.attack.modifier":[-100, 100],
                     "attackModifiers.damage.modifier":[-100, 100],
-                    "attackModifiers.attack.difficultyReduction":[0, 9],
-                    "attackModifiers.damage.difficultyReduction":[0, 9],
-                    "attackModifiers.attack.automaticSuccesses":[0, 100],
-                    "attackModifiers.damage.automaticSuccesses":[0, 100],
+                    "attackModifiers.attack.difficultyReduction":[-9, 9],
+                    "attackModifiers.damage.difficultyReduction":[-9, 9],
+                    "attackModifiers.attack.automaticSuccesses":[-100, 100],
+                    "attackModifiers.damage.automaticSuccesses":[-100, 100],
                     "unspecifiedRoll.modifier":[-100, 100],
-                    "unspecifiedRoll.difficultyReduction":[0, 9],
-                    "unspecifiedRoll.automaticSuccesses":[0, 100],
+                    "unspecifiedRoll.difficultyReduction":[-9, 9],
+                    "unspecifiedRoll.automaticSuccesses":[-100, 100],
                     "damagePenaltyReduction.amount":[0, 5],
                     "sanityPenaltyReduction.amount":[1, 10],
                     digestionTargetReduction:[0, Number.MAX_SAFE_INTEGER],
                     "onTheBrinkModifier.extraDice":[0, 100],
-                    "onTheBrinkModifier.difficultyReduction":[0, 9],
-                    "onTheBrinkModifier.automaticSuccesses":[0, 100]
+                    "onTheBrinkModifier.difficultyReduction":[-9, 9],
+                    "onTheBrinkModifier.automaticSuccesses":[-100, 100]
                 };
                 if (isTiedProperty && currentTied.modifierType === "increaseAttributeCap") {
                     numericLimits.modifier = [1, 10];
@@ -1857,7 +1857,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     value = Number(field.value);
                     const [minimum, maximum] = attackModifierProperty === "modifier"
                         ? [-100, 100]
-                        : attackModifierProperty === "difficultyReduction" ? [0, 9] : [0, 100];
+                        : attackModifierProperty === "difficultyReduction" ? [-9, 9] : [-100, 100];
                     if (!Number.isInteger(value) || value < minimum || value > maximum) {
                         ui.notifications.warn(`Attack modifier must be a whole number from ${minimum} to ${maximum}.`);
                         const upgrade = this.item.system.upgrades?.[Number(version)];
@@ -1888,7 +1888,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     value = Number(field.value);
                     const [minimum, maximum] = unspecifiedRollProperty === "modifier"
                         ? [-100, 100]
-                        : unspecifiedRollProperty === "difficultyReduction" ? [0, 9] : [0, 100];
+                        : unspecifiedRollProperty === "difficultyReduction" ? [-9, 9] : [-100, 100];
                     if (!Number.isInteger(value) || value < minimum || value > maximum) {
                         ui.notifications.warn(`Unspecified Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
                         const settings = version === "base"
@@ -1959,7 +1959,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 onTheBrinkAutomaticSuccesses:"automaticSuccesses"
             }[property];
             if (Object.hasOwn({extraDice:1, difficultyReduction:1, automaticSuccesses:1}, onTheBrinkProperty)) {
-                const ranges = {extraDice:[0, 100], difficultyReduction:[0, 9], automaticSuccesses:[0, 100]};
+                const ranges = {extraDice:[0, 100], difficultyReduction:[-9, 9], automaticSuccesses:[-100, 100]};
                 const [minimum, maximum] = ranges[onTheBrinkProperty];
                 const value = Number(field.value);
                 if (!Number.isInteger(value) || value < minimum || value > maximum) {
@@ -2174,12 +2174,12 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             ui.notifications.warn("Power modifiers must be whole numbers between -100 and 100.");
             return;
         }
-        if (property.endsWith("DifficultyReduction") && (!Number.isInteger(value) || value < 0 || value > 9)) {
-            ui.notifications.warn("Difficulty reduction must be a whole number from 0 to 9.");
+        if (property.endsWith("DifficultyReduction") && (!Number.isInteger(value) || value < -9 || value > 9)) {
+            ui.notifications.warn("Difficulty reduction must be a whole number from -9 to 9.");
             return;
         }
-        if (property.endsWith("AutomaticSuccesses") && (!Number.isInteger(value) || value < 0 || value > 100)) {
-            ui.notifications.warn("Automatic successes must be a whole number from 0 to 100.");
+        if (property.endsWith("AutomaticSuccesses") && (!Number.isInteger(value) || value < -100 || value > 100)) {
+            ui.notifications.warn("Automatic successes must be a whole number from -100 to 100.");
             return;
         }
         if (property.endsWith("DoubleDice") && typeof value !== "boolean") return;
@@ -2578,7 +2578,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
         else {
             value = Number(field.value);
-            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
                 ui.notifications.warn(`Unspecified Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
                 field.value = String(rule[property] ?? 0);
@@ -2641,7 +2641,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
         else {
             value = Number(field.value);
-            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [0, 9] : [0, 100];
+            const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
                 ui.notifications.warn(`Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
                 const tiedIndex = field.dataset.powerTiedIndex === undefined ? null : Number(field.dataset.powerTiedIndex);

@@ -121,9 +121,9 @@ function getBrinkModifiers(actor) {
                 versionSequence:effectiveVersion.sequence
             };
         })
-        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction > 0 || power.abilityAutomaticSuccesses > 0 || power.abilityCategoryChange ||
+        .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction !== 0 || power.abilityAutomaticSuccesses !== 0 || power.abilityCategoryChange ||
             power.attributeModifiers.some(attribute => attribute.key === attributeKey &&
-                (attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice)));
+                (attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice)));
     powers.push(...getApplicableAdvantageRollModifiers(actor.items, {abilityKey, attributeKey}));
     for (const modifier of getActorOnTheBrinkRollModifiers(actor)) {
         const existing = powers.find(power => String(power.id) === String(modifier.id));

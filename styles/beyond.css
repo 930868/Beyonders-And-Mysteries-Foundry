@@ -10337,35 +10337,11 @@ h3 {
     background:#25232c;
 }
 
-.advantage-item-editor .advantage-points-note,
-.advantage-item-editor .advantage-roll-help {
+.advantage-item-editor .advantage-points-note {
     margin-top:-8px;
     color:#a0896f;
     font-family:"BeyondBase";
     font-size:12px;
-}
-
-.advantage-item-editor .advantage-roll-toggle {
-    display:flex;
-    flex-direction:row;
-    align-items:center;
-    gap:9px;
-    color:#c3a067;
-    cursor:pointer;
-}
-
-.advantage-item-editor .advantage-roll-toggle input[type="checkbox"] {
-    width:16px;
-    min-width:16px;
-    height:16px;
-    margin:0;
-    accent-color:#c3a067;
-}
-
-.advantage-item-editor .advantage-roll-toggle span {
-    color:#ece3d3;
-    font-family:"BeyondBase";
-    font-size:14px;
 }
 
 .pathway-traits-grid {
@@ -10443,8 +10419,7 @@ h3 {
     font-weight:normal;
 }
 
-.pathway-trait-card > summary small,
-.pathway-trait-roll-status {
+.pathway-trait-card > summary small {
     color:#a0896f;
     font-family:"BeyondBase";
     font-size:11px;

@@ -108,11 +108,11 @@ export function getSealedArtifactModifierSources(items) {
         ]);
 }
 
-/** Make enabled Advantages and Disadvantages available as optional roll modifiers. */
+/** Make configured Advantage, Disadvantage, Transgression, and Derangement roll modifiers available when they match a roll. */
 export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null, rollType = null, rollCategory = null} = {}) {
     const itemList = Array.from(items ?? []);
     const applicableItems = itemList
-        .filter(item => ["Advantage", "Transgression", "Derangement"].includes(item.type) && item.system?.applicableDuringRoll === true)
+        .filter(item => ["Advantage", "Transgression", "Derangement"].includes(item.type))
         .concat(getSealedArtifactModifierSources(itemList).map(effect => ({...effect, type:"SealedArtifactEffect"})));
 
     return applicableItems.flatMap(item => {
@@ -311,14 +311,14 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
             })));
             return [primary, ...variations, ...targetedRollVariations, ...abilityVariations, ...attributeVariations];
         })
-        .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction > 0 || item.abilityAutomaticSuccesses > 0 || item.abilityCategoryChange ||
+        .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction !== 0 || item.abilityAutomaticSuccesses !== 0 || item.abilityCategoryChange ||
             item.integrityRecovery.enabled === true ||
-            item.attackModifier !== 0 || item.attackDifficultyReduction > 0 || item.attackAutomaticSuccesses > 0 ||
-            item.unspecifiedRoll.modifier !== 0 || item.unspecifiedRoll.difficultyReduction > 0 || item.unspecifiedRoll.automaticSuccesses > 0 ||
-            item.unspecifiedRoll.additionalRules.some(rule => rule.modifier !== 0 || rule.difficultyReduction > 0 || rule.automaticSuccesses > 0) ||
+            item.attackModifier !== 0 || item.attackDifficultyReduction !== 0 || item.attackAutomaticSuccesses !== 0 ||
+            item.unspecifiedRoll.modifier !== 0 || item.unspecifiedRoll.difficultyReduction !== 0 || item.unspecifiedRoll.automaticSuccesses !== 0 ||
+            item.unspecifiedRoll.additionalRules.some(rule => rule.modifier !== 0 || rule.difficultyReduction !== 0 || rule.automaticSuccesses !== 0) ||
             item.targetedRoll?.modifier || item.targetedRoll?.difficultyReduction || item.targetedRoll?.automaticSuccesses ||
             item.damagePenaltyReduction > 0 ||
-            item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
+            item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice));
 }
 
 export class AdvantageData extends foundry.abstract.TypeDataModel {
@@ -327,7 +327,6 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             polarity:new fields.StringField({required:true, choices:ADVANTAGE_POLARITIES, initial:"advantage"}),
             points:new fields.NumberField({required:true, nullable:false, integer:true, initial:1}),
             description:new fields.StringField({required:true, blank:true, initial:""}),
-            applicableDuringRoll:new fields.BooleanField({required:true, initial:false}),
             integrityRecovery:createIntegrityRecoveryField(),
             integrityRecoveryConfigured:new fields.BooleanField({required:true, initial:false}),
             damageImmunities:new fields.SchemaField(createDamageImmunitySchema()),
@@ -375,7 +374,6 @@ export class TransgressionData extends AdvantageData {
         const schema = super.defineSchema();
         delete schema.polarity;
         delete schema.points;
-        schema.applicableDuringRoll = new fields.BooleanField({required:true, initial:true});
         return schema;
     }
 }

@@ -42,11 +42,11 @@ function getInitiativeModifiers(actor) {
         })
         .filter(power =>
             power.abilityModifier !== 0 ||
-            power.abilityDifficultyReduction > 0 ||
-            power.abilityAutomaticSuccesses > 0 ||
+            power.abilityDifficultyReduction !== 0 ||
+            power.abilityAutomaticSuccesses !== 0 ||
             power.abilityCategoryChange ||
             power.attributeModifiers.some(attribute =>
-                attribute.key === attributeKey && (attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice)
+                attribute.key === attributeKey && (attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice)
             )
         );
 

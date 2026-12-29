@@ -468,10 +468,10 @@ export async function rollD10Pool({
                 ? Math.trunc(Number(power.abilityModifier ?? (!hasStructuredModifiers ? power.modifier : 0)) || 0)
                 : 0;
             const abilityDifficultyReduction = isAbilityRoll
-                ? Math.max(0, Math.min(9, Math.trunc(Number(power.abilityDifficultyReduction) || 0)))
+                ? Math.max(-9, Math.min(9, Math.trunc(Number(power.abilityDifficultyReduction) || 0)))
                 : 0;
             const abilityAutomaticSuccesses = isAbilityRoll
-                ? Math.max(0, Math.min(100, Math.trunc(Number(power.abilityAutomaticSuccesses) || 0)))
+                ? Math.max(-100, Math.min(100, Math.trunc(Number(power.abilityAutomaticSuccesses) || 0)))
                 : 0;
             const abilityCategoryChange = isAbilityRoll && power.abilityCategoryChange?.abilityKey === selectedAbilityKey
                 ? power.abilityCategoryChange
@@ -485,15 +485,15 @@ export async function rollD10Pool({
                 : 0;
             const attributeSetting = power.attributeModifiers?.find(attribute => attribute.key === selectedKey);
             const selectedAttributeModifier = Math.trunc(Number(attributeSetting?.modifier) || 0);
-            const selectedAttributeDifficultyReduction = Math.max(0, Math.min(9, Math.trunc(Number(attributeSetting?.difficultyReduction) || 0)));
-            const selectedAttributeAutomaticSuccesses = Math.max(0, Math.min(100, Math.trunc(Number(attributeSetting?.automaticSuccesses) || 0)));
+            const selectedAttributeDifficultyReduction = Math.max(-9, Math.min(9, Math.trunc(Number(attributeSetting?.difficultyReduction) || 0)));
+            const selectedAttributeAutomaticSuccesses = Math.max(-100, Math.min(100, Math.trunc(Number(attributeSetting?.automaticSuccesses) || 0)));
             const doubleDice = attributeSetting?.doubleDice === true;
             const attackModifier = attackRollType ? Math.trunc(Number(power.attackModifier) || 0) : 0;
             const attackDifficultyReduction = attackRollType
-                ? Math.max(0, Math.min(9, Math.trunc(Number(power.attackDifficultyReduction) || 0)))
+                ? Math.max(-9, Math.min(9, Math.trunc(Number(power.attackDifficultyReduction) || 0)))
                 : 0;
             const attackAutomaticSuccesses = attackRollType
-                ? Math.max(0, Math.min(100, Math.trunc(Number(power.attackAutomaticSuccesses) || 0)))
+                ? Math.max(-100, Math.min(100, Math.trunc(Number(power.attackAutomaticSuccesses) || 0)))
                 : 0;
             const unspecifiedRoll = normalizeUnspecifiedRollModifier(power.unspecifiedRoll);
             const unspecifiedRollRules = [unspecifiedRoll, ...unspecifiedRoll.additionalRules];
@@ -522,7 +522,7 @@ export async function rollD10Pool({
                 unspecifiedRollActiveByDefault ||
                 targetedRoll.activeByDefault ||
                 (damagePenaltyReduction > 0 && power.damagePenaltyReductionActiveByDefault === true) ||
-                (rollContext === "onTheBrink" && (onTheBrinkModifier.extraDice > 0 || onTheBrinkModifier.difficultyReduction > 0 || onTheBrinkModifier.automaticSuccesses > 0));
+                (rollContext === "onTheBrink" && (onTheBrinkModifier.extraDice > 0 || onTheBrinkModifier.difficultyReduction !== 0 || onTheBrinkModifier.automaticSuccesses !== 0));
             const selectedAttributeScore = isAbilityRoll
                 ? Math.max(0, Math.trunc(Number(attributeOptions.find(option => option.value === selectedKey)?.attributeValue) || 0))
                 : Math.max(0, Math.trunc(Number(basePool ?? pool) || 0));
@@ -530,7 +530,7 @@ export async function rollD10Pool({
             const modifier = abilityModifier + abilityCategoryAdjustment + selectedAttributeModifier + doubledDice + attackModifier + onTheBrinkModifier.extraDice + unspecifiedRollModifier + targetedRoll.modifier;
             const difficultyReduction = abilityDifficultyReduction + selectedAttributeDifficultyReduction + attackDifficultyReduction + onTheBrinkModifier.difficultyReduction + unspecifiedRollDifficultyReduction + targetedRoll.difficultyReduction;
             const automaticSuccesses = abilityAutomaticSuccesses + selectedAttributeAutomaticSuccesses + attackAutomaticSuccesses + onTheBrinkModifier.automaticSuccesses + unspecifiedRollAutomaticSuccesses + targetedRoll.automaticSuccesses;
-            const hasApplicableModifier = modifier !== 0 || difficultyReduction > 0 || automaticSuccesses > 0;
+            const hasApplicableModifier = modifier !== 0 || difficultyReduction !== 0 || automaticSuccesses !== 0;
             const integrityRecovery = power.integrityRecovery?.enabled === true &&
                 (hasApplicableModifier || power.allowStandaloneIntegrityRecovery === true)
                 ? normalizeIntegrityRecovery(power.integrityRecovery)
@@ -539,9 +539,9 @@ export async function rollD10Pool({
             const difficultySources = [];
             const applicabilityDescriptions = [];
             if (rollContext === "onTheBrink" && onTheBrinkModifier.extraDice > 0) sources.push(`On the Brink adds ${onTheBrinkModifier.extraDice} dice`);
-            if (rollContext === "onTheBrink" && onTheBrinkModifier.difficultyReduction > 0) difficultySources.push(`On the Brink reduces difficulty by ${onTheBrinkModifier.difficultyReduction}`);
-            if (rollContext === "onTheBrink" && onTheBrinkModifier.automaticSuccesses > 0) sources.push(`On the Brink grants ${onTheBrinkModifier.automaticSuccesses} automatic success${onTheBrinkModifier.automaticSuccesses === 1 ? "" : "es"}`);
-            if ((abilityModifier !== 0 || abilityDifficultyReduction > 0 || abilityAutomaticSuccesses > 0) && power.abilityDescription) {
+            if (rollContext === "onTheBrink" && onTheBrinkModifier.difficultyReduction !== 0) difficultySources.push(`On the Brink ${onTheBrinkModifier.difficultyReduction > 0 ? `reduces difficulty by ${onTheBrinkModifier.difficultyReduction}` : `increases difficulty by ${Math.abs(onTheBrinkModifier.difficultyReduction)}`}`);
+            if (rollContext === "onTheBrink" && onTheBrinkModifier.automaticSuccesses !== 0) sources.push(`On the Brink ${onTheBrinkModifier.automaticSuccesses > 0 ? `grants ${onTheBrinkModifier.automaticSuccesses} automatic success${onTheBrinkModifier.automaticSuccesses === 1 ? "" : "es"}` : `removes ${Math.abs(onTheBrinkModifier.automaticSuccesses)} success${onTheBrinkModifier.automaticSuccesses === -1 ? "" : "es"}`}`);
+            if ((abilityModifier !== 0 || abilityDifficultyReduction !== 0 || abilityAutomaticSuccesses !== 0) && power.abilityDescription) {
                 sources.push(`Ability applies when: ${power.abilityDescription}`);
                 applicabilityDescriptions.push(power.abilityDescription);
             }
@@ -558,31 +558,31 @@ export async function rollD10Pool({
                     applicabilityDescriptions.push(power.abilityCategoryChangeDescription);
                 }
             }
-            if ((selectedAttributeModifier !== 0 || selectedAttributeDifficultyReduction > 0 || selectedAttributeAutomaticSuccesses > 0 || doubleDice) && attributeSetting?.description) {
+            if ((selectedAttributeModifier !== 0 || selectedAttributeDifficultyReduction !== 0 || selectedAttributeAutomaticSuccesses !== 0 || doubleDice) && attributeSetting?.description) {
                 sources.push(`${attributeSetting.label} applies when: ${attributeSetting.description}`);
                 applicabilityDescriptions.push(attributeSetting.description);
             }
-            if (abilityDifficultyReduction > 0) difficultySources.push(`Ability reduces difficulty by ${abilityDifficultyReduction}`);
-            if (selectedAttributeDifficultyReduction > 0) difficultySources.push(`${attributeSetting.label} reduces difficulty by ${selectedAttributeDifficultyReduction}`);
-            if (abilityAutomaticSuccesses > 0) sources.push(`Ability grants ${abilityAutomaticSuccesses} automatic success${abilityAutomaticSuccesses === 1 ? "" : "es"}`);
-            if (selectedAttributeAutomaticSuccesses > 0) sources.push(`${attributeSetting.label} grants ${selectedAttributeAutomaticSuccesses} automatic success${selectedAttributeAutomaticSuccesses === 1 ? "" : "es"}`);
-            if (attackModifier !== 0 || attackDifficultyReduction > 0 || attackAutomaticSuccesses > 0) {
+            if (abilityDifficultyReduction !== 0) difficultySources.push(`Ability ${abilityDifficultyReduction > 0 ? `reduces difficulty by ${abilityDifficultyReduction}` : `increases difficulty by ${Math.abs(abilityDifficultyReduction)}`}`);
+            if (selectedAttributeDifficultyReduction !== 0) difficultySources.push(`${attributeSetting.label} ${selectedAttributeDifficultyReduction > 0 ? `reduces difficulty by ${selectedAttributeDifficultyReduction}` : `increases difficulty by ${Math.abs(selectedAttributeDifficultyReduction)}`}`);
+            if (abilityAutomaticSuccesses !== 0) sources.push(`Ability ${abilityAutomaticSuccesses > 0 ? `grants ${abilityAutomaticSuccesses} automatic success${abilityAutomaticSuccesses === 1 ? "" : "es"}` : `removes ${Math.abs(abilityAutomaticSuccesses)} success${abilityAutomaticSuccesses === -1 ? "" : "es"}`}`);
+            if (selectedAttributeAutomaticSuccesses !== 0) sources.push(`${attributeSetting.label} ${selectedAttributeAutomaticSuccesses > 0 ? `grants ${selectedAttributeAutomaticSuccesses} automatic success${selectedAttributeAutomaticSuccesses === 1 ? "" : "es"}` : `removes ${Math.abs(selectedAttributeAutomaticSuccesses)} success${selectedAttributeAutomaticSuccesses === -1 ? "" : "es"}`}`);
+            if (attackModifier !== 0 || attackDifficultyReduction !== 0 || attackAutomaticSuccesses !== 0) {
                 if (power.attackDescription) {
                     sources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} applies when: ${power.attackDescription}`);
                     applicabilityDescriptions.push(power.attackDescription);
                 }
                 if (attackModifier !== 0) sources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} ${attackModifier < 0 ? "−" : "+"}${Math.abs(attackModifier)} dice`);
-                if (attackDifficultyReduction > 0) difficultySources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} reduces difficulty by ${attackDifficultyReduction}`);
-                if (attackAutomaticSuccesses > 0) sources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} grants ${attackAutomaticSuccesses} automatic success${attackAutomaticSuccesses === 1 ? "" : "es"}`);
+                if (attackDifficultyReduction !== 0) difficultySources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} ${attackDifficultyReduction > 0 ? `reduces difficulty by ${attackDifficultyReduction}` : `increases difficulty by ${Math.abs(attackDifficultyReduction)}`}`);
+                if (attackAutomaticSuccesses !== 0) sources.push(`${attackRollType === "attack" ? "Attack" : "Damage"} ${attackAutomaticSuccesses > 0 ? `grants ${attackAutomaticSuccesses} automatic success${attackAutomaticSuccesses === 1 ? "" : "es"}` : `removes ${Math.abs(attackAutomaticSuccesses)} success${attackAutomaticSuccesses === -1 ? "" : "es"}`}`);
             }
-            if (unspecifiedRoll.modifier !== 0 || unspecifiedRoll.difficultyReduction > 0 || unspecifiedRoll.automaticSuccesses > 0) {
+            if (unspecifiedRoll.modifier !== 0 || unspecifiedRoll.difficultyReduction !== 0 || unspecifiedRoll.automaticSuccesses !== 0) {
                 if (unspecifiedRoll.description) {
                     sources.push(`Unspecified Roll applies when: ${unspecifiedRoll.description}`);
                     applicabilityDescriptions.push(unspecifiedRoll.description);
                 }
                 if (unspecifiedRoll.modifier !== 0) sources.push(`Unspecified Roll ${unspecifiedRoll.modifier < 0 ? "−" : "+"}${Math.abs(unspecifiedRoll.modifier)} dice`);
-                if (unspecifiedRoll.difficultyReduction > 0) difficultySources.push(`Unspecified Roll reduces difficulty by ${unspecifiedRoll.difficultyReduction}`);
-                if (unspecifiedRoll.automaticSuccesses > 0) sources.push(`Unspecified Roll grants ${unspecifiedRoll.automaticSuccesses} automatic success${unspecifiedRoll.automaticSuccesses === 1 ? "" : "es"}`);
+                if (unspecifiedRoll.difficultyReduction !== 0) difficultySources.push(`Unspecified Roll ${unspecifiedRoll.difficultyReduction > 0 ? `reduces difficulty by ${unspecifiedRoll.difficultyReduction}` : `increases difficulty by ${Math.abs(unspecifiedRoll.difficultyReduction)}`}`);
+                if (unspecifiedRoll.automaticSuccesses !== 0) sources.push(`Unspecified Roll ${unspecifiedRoll.automaticSuccesses > 0 ? `grants ${unspecifiedRoll.automaticSuccesses} automatic success${unspecifiedRoll.automaticSuccesses === 1 ? "" : "es"}` : `removes ${Math.abs(unspecifiedRoll.automaticSuccesses)} success${unspecifiedRoll.automaticSuccesses === -1 ? "" : "es"}`}`);
             }
             for (const [index, rule] of unspecifiedRoll.additionalRules.entries()) {
                 if (rule.description) {
@@ -590,17 +590,17 @@ export async function rollD10Pool({
                     applicabilityDescriptions.push(rule.description);
                 }
                 if (rule.modifier !== 0) sources.push(`Unspecified Roll ${index + 2} ${rule.modifier < 0 ? "−" : "+"}${Math.abs(rule.modifier)} dice`);
-                if (rule.difficultyReduction > 0) difficultySources.push(`Unspecified Roll ${index + 2} reduces difficulty by ${rule.difficultyReduction}`);
-                if (rule.automaticSuccesses > 0) sources.push(`Unspecified Roll ${index + 2} grants ${rule.automaticSuccesses} automatic success${rule.automaticSuccesses === 1 ? "" : "es"}`);
+                if (rule.difficultyReduction !== 0) difficultySources.push(`Unspecified Roll ${index + 2} ${rule.difficultyReduction > 0 ? `reduces difficulty by ${rule.difficultyReduction}` : `increases difficulty by ${Math.abs(rule.difficultyReduction)}`}`);
+                if (rule.automaticSuccesses !== 0) sources.push(`Unspecified Roll ${index + 2} ${rule.automaticSuccesses > 0 ? `grants ${rule.automaticSuccesses} automatic success${rule.automaticSuccesses === 1 ? "" : "es"}` : `removes ${Math.abs(rule.automaticSuccesses)} success${rule.automaticSuccesses === -1 ? "" : "es"}`}`);
             }
-            if (targetedRoll.modifier || targetedRoll.difficultyReduction || targetedRoll.automaticSuccesses) {
+            if (targetedRoll.modifier || targetedRoll.difficultyReduction !== 0 || targetedRoll.automaticSuccesses !== 0) {
                 if (targetedRoll.description) {
                     sources.push(`${targetedRollLabel} applies when: ${targetedRoll.description}`);
                     applicabilityDescriptions.push(targetedRoll.description);
                 }
                 if (targetedRoll.modifier) sources.push(`${targetedRollLabel} ${targetedRoll.modifier < 0 ? "−" : "+"}${Math.abs(targetedRoll.modifier)} dice`);
-                if (targetedRoll.difficultyReduction) difficultySources.push(`${targetedRollLabel} reduces difficulty by ${targetedRoll.difficultyReduction}`);
-                if (targetedRoll.automaticSuccesses) sources.push(`${targetedRollLabel} grants ${targetedRoll.automaticSuccesses} automatic success${targetedRoll.automaticSuccesses === 1 ? "" : "es"}`);
+                if (targetedRoll.difficultyReduction) difficultySources.push(`${targetedRollLabel} ${targetedRoll.difficultyReduction > 0 ? `reduces difficulty by ${targetedRoll.difficultyReduction}` : `increases difficulty by ${Math.abs(targetedRoll.difficultyReduction)}`}`);
+                if (targetedRoll.automaticSuccesses) sources.push(`${targetedRollLabel} ${targetedRoll.automaticSuccesses > 0 ? `grants ${targetedRoll.automaticSuccesses} automatic success${targetedRoll.automaticSuccesses === 1 ? "" : "es"}` : `removes ${Math.abs(targetedRoll.automaticSuccesses)} success${targetedRoll.automaticSuccesses === -1 ? "" : "es"}`}`);
             }
             if (damagePenaltyReduction > 0) {
                 sources.push(`Reduces wound penalty by ${damagePenaltyReduction} dice`);
@@ -635,7 +635,7 @@ export async function rollD10Pool({
                 applicabilityDescription:applicabilityDescriptions.join("; "),
                 sourceDescription:[...sources, ...difficultySources].join("; ")
             };
-        }).filter(power => power.modifier !== 0 || power.difficultyReduction > 0 || power.automaticSuccesses > 0 ||
+        }).filter(power => power.modifier !== 0 || power.difficultyReduction !== 0 || power.automaticSuccesses !== 0 ||
             power.damagePenaltyReduction > 0 || power.integrityRecovery.enabled || power.abilityCategoryChange);
     };
 
@@ -966,10 +966,10 @@ export async function rollD10Pool({
             if (power.modifier !== 0) {
                 details.push((power.modifier < 0 ? "−" : "+") + Math.abs(power.modifier) + " dice");
             }
-            if (power.difficultyReduction > 0) details.push("−" + power.difficultyReduction + " difficulty");
-            if (power.automaticSuccesses > 0) {
-                details.push("+" + power.automaticSuccesses + " automatic success" + (power.automaticSuccesses === 1 ? "" : "es"));
-            }
+            if (power.difficultyReduction > 0) details.push("-" + power.difficultyReduction + " difficulty");
+            else if (power.difficultyReduction < 0) details.push("+" + Math.abs(power.difficultyReduction) + " difficulty");
+            if (power.automaticSuccesses > 0) details.push("+" + power.automaticSuccesses + " automatic success" + (power.automaticSuccesses === 1 ? "" : "es"));
+            else if (power.automaticSuccesses < 0) details.push("-" + Math.abs(power.automaticSuccesses) + " success" + (power.automaticSuccesses === -1 ? "" : "es"));
             if (power.damagePenaltyReduction > 0) details.push(`reduces wound penalty by ${power.damagePenaltyReduction} dice`);
             if (power.integrityRecovery.enabled) {
                 details.push("Integrity recovery: " + formatIntegrityRecoverySummary(power.integrityRecovery));
@@ -1088,16 +1088,17 @@ export async function rollD10Pool({
         if (trainingIsActive) otherReduction += 1;
         otherReduction += mythicProficiencyReduction;
         const rollPenalty = Math.trunc(Number(rollDifficultyPenalty) || 0);
+        const signedPowerAdjustment = Math.trunc(Number(powerReduction) || 0);
         const uncappedReduction = Math.max(0, -rollPenalty) +
             Math.max(0, -additionalPenalty) +
             Math.max(0, -situationalDifficultyValue) +
-            Math.max(0, Math.trunc(Number(powerReduction) || 0)) +
+            Math.max(0, signedPowerAdjustment) +
             (investmentOnlySpirituality ? 0 : spiritualitySpent) +
             otherReduction +
             conditionModifiers.difficultyReduction +
             (reposeDeterminationBonusActive ? 1 : 0);
         const positivePenalty = Math.max(0, rollPenalty) + Math.max(0, additionalPenalty) +
-            Math.max(0, situationalDifficultyValue) + conditionModifiers.difficultyPenalty + targetPositionDifficulty;
+            Math.max(0, situationalDifficultyValue) + Math.max(0, -signedPowerAdjustment) + conditionModifiers.difficultyPenalty + targetPositionDifficulty;
         const appliedReduction = Math.min(MAXIMUM_TOTAL_DIFFICULTY_REDUCTION, uncappedReduction);
         const finalDifficulty = Math.min(
             difficultyCeiling,
@@ -1167,8 +1168,8 @@ export async function rollD10Pool({
                     ${power.applicabilityDescription ? `<small>${foundry.utils.escapeHTML(power.applicabilityDescription)}</small>` : ""}
                 </span>
                 <span class="beyond-roll-power-effects">
-                    ${power.difficultyReduction > 0 ? `<em class="beyond-roll-power-difficulty">-${power.difficultyReduction} difficulty</em>` : ""}
-                    ${power.automaticSuccesses > 0 ? `<em class="beyond-roll-power-successes">+${power.automaticSuccesses} automatic success${power.automaticSuccesses === 1 ? "" : "es"}</em>` : ""}
+                    ${power.difficultyReduction > 0 ? `<em class="beyond-roll-power-difficulty">-${power.difficultyReduction} difficulty</em>` : power.difficultyReduction < 0 ? `<em class="beyond-roll-power-difficulty">+${Math.abs(power.difficultyReduction)} difficulty</em>` : ""}
+                    ${power.automaticSuccesses > 0 ? `<em class="beyond-roll-power-successes">+${power.automaticSuccesses} automatic success${power.automaticSuccesses === 1 ? "" : "es"}</em>` : power.automaticSuccesses < 0 ? `<em class="beyond-roll-power-successes">-${Math.abs(power.automaticSuccesses)} success${power.automaticSuccesses === -1 ? "" : "es"}</em>` : ""}
                     ${power.damagePenaltyReduction > 0 ? `<em class="beyond-roll-power-damage-penalty">Reduce wound penalty ${power.damagePenaltyReduction}d</em>` : ""}
                     ${power.doubledDice > 0 ? `<em class="beyond-roll-power-double-dice">Double dice +${power.doubledDice}d</em>` : ""}
                     ${power.integrityRecovery.enabled ? `<em class="beyond-roll-power-recovery">Heals ${formatIntegrityRecoverySummary(power.integrityRecovery, true)}</em>` : ""}
@@ -1844,8 +1845,12 @@ export async function rollD10Pool({
                     if (selectedPowerCountOutput) {
                         selectedPowerCountOutput.textContent = `${selectedCheckboxes.length} selected`;
                     }
-                    if (powerDifficultyReductionOutput) powerDifficultyReductionOutput.textContent = `-${selectedPowerDifficultyReduction}`;
-                    if (powerAutomaticSuccessesOutput) powerAutomaticSuccessesOutput.textContent = `+${selectedPowerAutomaticSuccesses}`;
+                    if (powerDifficultyReductionOutput) powerDifficultyReductionOutput.textContent = selectedPowerDifficultyReduction > 0
+                        ? `-${selectedPowerDifficultyReduction}`
+                        : selectedPowerDifficultyReduction < 0 ? `+${Math.abs(selectedPowerDifficultyReduction)}` : "0";
+                    if (powerAutomaticSuccessesOutput) powerAutomaticSuccessesOutput.textContent = selectedPowerAutomaticSuccesses > 0
+                        ? `+${selectedPowerAutomaticSuccesses}`
+                        : selectedPowerAutomaticSuccesses < 0 ? `-${Math.abs(selectedPowerAutomaticSuccesses)}` : "0";
                     const categoryAdjustment = powerOptions.filter(power => selectedPowerIds.has(power.id)).reduce((total, power) => total + power.abilityCategoryAdjustment, 0);
                     const baseUntrainedPenalty = abilityKeyText.startsWith("skills.") && initialAbilityValue === 0 ? -1 : 0;
                     showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll && baseUntrainedPenalty + categoryAdjustment < 0;
@@ -2518,7 +2523,7 @@ export async function rollD10Pool({
         }
         const totalSuccesses = automaticFailureReason
             ? 0
-            : result.successes + determinationDeclared + mythicalAutomaticSuccesses + effectMakerBonusSuccesses + selectedPowerAutomaticSuccesses + advantageousSequenceSuccesses;
+            : Math.max(0, result.successes + determinationDeclared + mythicalAutomaticSuccesses + effectMakerBonusSuccesses + selectedPowerAutomaticSuccesses + advantageousSequenceSuccesses);
 
         let extendedRollProgress = null;
         if (extendedRollRequest && actor) {
@@ -2779,8 +2784,8 @@ export async function rollD10Pool({
                             </div>
                             <strong>${[
                                 power.modifier !== 0 ? `${formatModifier(power.modifier)}d` : "",
-                                power.difficultyReduction > 0 ? `-${power.difficultyReduction} difficulty` : "",
-                                power.automaticSuccesses > 0 ? `+${power.automaticSuccesses} success${power.automaticSuccesses === 1 ? "" : "es"}` : "",
+                                power.difficultyReduction > 0 ? `-${power.difficultyReduction} difficulty` : power.difficultyReduction < 0 ? `+${Math.abs(power.difficultyReduction)} difficulty` : "",
+                                power.automaticSuccesses > 0 ? `+${power.automaticSuccesses} success${power.automaticSuccesses === 1 ? "" : "es"}` : power.automaticSuccesses < 0 ? `-${Math.abs(power.automaticSuccesses)} success${power.automaticSuccesses === -1 ? "" : "es"}` : "",
                                 power.damagePenaltyReduction > 0 ? `reduces wound penalty by ${power.damagePenaltyReduction} dice` : ""
                             ].filter(Boolean).join(" / ")}</strong>
                         </div>
@@ -2884,10 +2889,10 @@ export async function rollD10Pool({
                             </div>
                         ` : ""}
 
-                        ${selectedPowerAutomaticSuccesses > 0 ? `
+                        ${selectedPowerAutomaticSuccesses !== 0 ? `
                             <div>
-                                <span>Power / Advantage Automatic Successes</span>
-                                <strong>+${selectedPowerAutomaticSuccesses}</strong>
+                                <span>Power / Advantage Success Modifier</span>
+                                <strong>${selectedPowerAutomaticSuccesses > 0 ? `+${selectedPowerAutomaticSuccesses} automatic successes` : `-${Math.abs(selectedPowerAutomaticSuccesses)} successes`}</strong>
                             </div>
                         ` : ""}
 
