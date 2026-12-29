@@ -132,7 +132,9 @@ export function buildAbilityCategoryChangeOptions(entries) {
         index,
         abilityLabel:ABILITY_CATEGORY_ABILITY_OPTIONS.find(option => option.value === entry.abilityKey)?.label ?? entry.abilityKey,
         abilityOptions:ABILITY_CATEGORY_ABILITY_OPTIONS.map(option => ({...option, selected:option.value === entry.abilityKey})),
-        categoryOptions:Object.entries(ABILITY_CATEGORY_OPTIONS).map(([value, label]) => ({value, label, selected:value === entry.category}))
+        categoryOptions:Object.entries(ABILITY_CATEGORY_OPTIONS)
+            .filter(([value]) => value !== String(entry.abilityKey).split(".")[0] || value === entry.category)
+            .map(([value, label]) => ({value, label, selected:value === entry.category}))
     }));
     const selectedKeys = new Set(selected.map(entry => entry.abilityKey));
     return {

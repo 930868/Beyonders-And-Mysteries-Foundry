@@ -136,7 +136,7 @@ export const ABILITY_CATEGORY_OPTIONS = Object.freeze({
     knowledges:"Knowledge"
 });
 
-export const ABILITY_CATEGORY_ABILITY_OPTIONS = Object.freeze(BEYONDER_POWER_ABILITY_OPTIONS.filter(option => option.value.startsWith("skills.")));
+export const ABILITY_CATEGORY_ABILITY_OPTIONS = Object.freeze([...BEYONDER_POWER_ABILITY_OPTIONS]);
 const ABILITY_CATEGORY_ABILITY_CHOICES = Object.fromEntries(ABILITY_CATEGORY_ABILITY_OPTIONS.map(option => [option.value, option.label]));
 const ABILITY_CATEGORY_CHOICES = {...ABILITY_CATEGORY_OPTIONS};
 

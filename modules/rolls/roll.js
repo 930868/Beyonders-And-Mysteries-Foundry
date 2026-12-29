@@ -304,7 +304,7 @@ export async function rollD10Pool({
         ? (selectedAbilityOption?.abilityValue ?? Math.max(0, Math.trunc(Number(abilityValue) || 0)))
         : null;
     let showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll &&
-        (selectedAbilityOption?.untrained === true || untrained || initialAbilityValue === 0);
+        abilityKeyText.startsWith("skills.") && initialAbilityValue === 0;
     let mythicProficiencyReduction = isAbilityRoll
         ? getMythicProficiencyDifficultyReduction(actor, abilityKeyText)
         : 0;
@@ -476,8 +476,12 @@ export async function rollD10Pool({
             const abilityCategoryChange = isAbilityRoll && power.abilityCategoryChange?.abilityKey === selectedAbilityKey
                 ? power.abilityCategoryChange
                 : null;
-            const abilityCategoryRelief = abilityCategoryChange && initialAbilityValue === 0 && abilityKeyText.startsWith("skills.") && abilityCategoryChange.category !== "skills"
-                ? 1
+            const abilityCategoryAdjustment = abilityCategoryChange && initialAbilityValue === 0
+                ? (abilityKeyText.startsWith("skills.") && abilityCategoryChange.category !== "skills"
+                    ? 1
+                    : !abilityKeyText.startsWith("skills.") && abilityCategoryChange.category === "skills"
+                        ? -1
+                        : 0)
                 : 0;
             const attributeSetting = power.attributeModifiers?.find(attribute => attribute.key === selectedKey);
             const selectedAttributeModifier = Math.trunc(Number(attributeSetting?.modifier) || 0);
@@ -512,7 +516,7 @@ export async function rollD10Pool({
                 ? normalizeOnTheBrinkModifier(power.onTheBrinkModifier)
                 : {extraDice:0, difficultyReduction:0, automaticSuccesses:0};
             const activeByDefault = power.modifierActiveByDefault === true ||
-                abilityCategoryRelief > 0 ||
+                abilityCategoryChange !== null ||
                 (isAbilityRoll && power.abilityActiveByDefault === true) || attributeSetting?.activeByDefault === true ||
                 (attackRollType !== null && power.attackActiveByDefault === true) ||
                 unspecifiedRollActiveByDefault ||
@@ -523,7 +527,7 @@ export async function rollD10Pool({
                 ? Math.max(0, Math.trunc(Number(attributeOptions.find(option => option.value === selectedKey)?.attributeValue) || 0))
                 : Math.max(0, Math.trunc(Number(basePool ?? pool) || 0));
             const doubledDice = doubleDice ? selectedAttributeScore : 0;
-            const modifier = abilityModifier + abilityCategoryRelief + selectedAttributeModifier + doubledDice + attackModifier + onTheBrinkModifier.extraDice + unspecifiedRollModifier + targetedRoll.modifier;
+            const modifier = abilityModifier + abilityCategoryAdjustment + selectedAttributeModifier + doubledDice + attackModifier + onTheBrinkModifier.extraDice + unspecifiedRollModifier + targetedRoll.modifier;
             const difficultyReduction = abilityDifficultyReduction + selectedAttributeDifficultyReduction + attackDifficultyReduction + onTheBrinkModifier.difficultyReduction + unspecifiedRollDifficultyReduction + targetedRoll.difficultyReduction;
             const automaticSuccesses = abilityAutomaticSuccesses + selectedAttributeAutomaticSuccesses + attackAutomaticSuccesses + onTheBrinkModifier.automaticSuccesses + unspecifiedRollAutomaticSuccesses + targetedRoll.automaticSuccesses;
             const hasApplicableModifier = modifier !== 0 || difficultyReduction > 0 || automaticSuccesses > 0;
@@ -543,7 +547,12 @@ export async function rollD10Pool({
             }
             if (abilityCategoryChange) {
                 const categoryLabel = {talents:"Talent", skills:"Skill", knowledges:"Knowledge"}[abilityCategoryChange.category] ?? abilityCategoryChange.category;
-                sources.push(`Counts as ${categoryLabel}${abilityCategoryRelief ? "; removes the untrained Skill penalty (+1 die)" : ""}`);
+                const categoryAdjustmentText = abilityCategoryAdjustment > 0
+                    ? "; removes the untrained Skill penalty (+1 die)"
+                    : abilityCategoryAdjustment < 0
+                        ? "; applies the untrained Skill penalty (−1 die)"
+                        : "";
+                sources.push(`Counts as ${categoryLabel}${categoryAdjustmentText}`);
                 if (power.abilityCategoryChangeDescription) {
                     sources.push(`Applies when: ${power.abilityCategoryChangeDescription}`);
                     applicabilityDescriptions.push(power.abilityCategoryChangeDescription);
@@ -622,7 +631,7 @@ export async function rollD10Pool({
                 activeByDefault,
                 integrityRecovery,
                 abilityCategoryChange,
-                abilityCategoryRelief,
+                abilityCategoryAdjustment,
                 applicabilityDescription:applicabilityDescriptions.join("; "),
                 sourceDescription:[...sources, ...difficultySources].join("; ")
             };
@@ -852,7 +861,7 @@ export async function rollD10Pool({
             });
         }
 
-        if (isAbilityRoll && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0 && !ignoreUntrainedSkillPenalty && showUntrained) {
+        if (isAbilityRoll && showUntrained) {
             effects.push({source:"Untrained Skill", description:"−1 die for using a Skill without points."});
         }
 
@@ -1837,9 +1846,9 @@ export async function rollD10Pool({
                     }
                     if (powerDifficultyReductionOutput) powerDifficultyReductionOutput.textContent = `-${selectedPowerDifficultyReduction}`;
                     if (powerAutomaticSuccessesOutput) powerAutomaticSuccessesOutput.textContent = `+${selectedPowerAutomaticSuccesses}`;
-                    const categoryRelief = powerOptions.filter(power => selectedPowerIds.has(power.id)).reduce((total, power) => total + power.abilityCategoryRelief, 0);
-                    showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll &&
-                        (selectedAbilityOption?.untrained === true || untrained || (abilityKeyText.startsWith("skills.") && initialAbilityValue === 0)) && categoryRelief === 0;
+                    const categoryAdjustment = powerOptions.filter(power => selectedPowerIds.has(power.id)).reduce((total, power) => total + power.abilityCategoryAdjustment, 0);
+                    const baseUntrainedPenalty = abilityKeyText.startsWith("skills.") && initialAbilityValue === 0 ? -1 : 0;
+                    showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll && baseUntrainedPenalty + categoryAdjustment < 0;
                     const untrainedLabel = root.querySelector("[data-untrained-label]");
                     if (untrainedLabel) untrainedLabel.hidden = !showUntrained;
                     updateDifficultyTotal();
@@ -1989,8 +1998,7 @@ export async function rollD10Pool({
                     selectedAbilityOption = selected;
                     abilityKeyText = selected.value;
                     initialAbilityValue = selected.abilityValue;
-                    showUntrained = !ignoreUntrainedSkillPenalty &&
-                        (selected.untrained || (abilityKeyText.startsWith("skills.") && initialAbilityValue === 0));
+                    showUntrained = !ignoreUntrainedSkillPenalty && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0;
                     mythicProficiencyReduction = getMythicProficiencyDifficultyReduction(actor, abilityKeyText);
                     isSkillOrKnowledgeRoll = abilityKeyText.startsWith("skills.") || abilityKeyText.startsWith("knowledges.");
                     reposeSkillBonusActive = Boolean(eatingBonusPending && isSkillOrKnowledgeRoll && isOutsideCombat);

@@ -177,6 +177,21 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
     return powers;
 }
 
+/** Whether an owned, currently applicable modifier changes this Ability's category. */
+export function hasAbilityCategoryChange(actor, abilityKey, attributeKey = null) {
+    const key = String(abilityKey ?? "");
+    const sourceCategory = key.split(".")[0];
+    if (!key || !sourceCategory) return false;
+    const modifiers = [
+        ...getActorRollModifiers(actor, key, attributeKey),
+        ...getActorTiedResourceRollModifiers(actor, key, attributeKey)
+    ];
+    return modifiers.some(modifier =>
+        modifier.abilityCategoryChange?.abilityKey === key &&
+        modifier.abilityCategoryChange.category !== sourceCategory
+    );
+}
+
 /** Return resource-gated roll modifiers whose resource is currently above its threshold. */
 export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attributeKey = null, rollContext = null, rollCategory = null) {
     const rollType = rollContext === "meleeAttack" || rollContext === "rangedAttack"

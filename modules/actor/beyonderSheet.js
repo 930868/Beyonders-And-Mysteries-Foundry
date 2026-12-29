@@ -77,7 +77,7 @@ import {
     getSealedArtifactFlaws,
     SEALED_ARTIFACT_ACTIVE_POOL_TYPES
 } from "../models/sealedArtifacts.js";
-import {getActorRollModifiers, getDigestionTarget} from "./features/rolls/rollModifiers.js";
+import {getActorRollModifiers, hasAbilityCategoryChange, getDigestionTarget} from "./features/rolls/rollModifiers.js";
 import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./features/integrity/integrityRecovery.js";
 import {applyDamage, withIntegrityUpdateLock} from "./features/integrity/damageApplication.js";
 import {
@@ -2926,7 +2926,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             return;
         }
         const abilityValue = Math.max(0, Math.trunc(Number(abilityRecord.value) || 0));
-        if (abilityCategory === "knowledges" && abilityValue === 0) {
+        if (abilityCategory === "knowledges" && abilityValue === 0 && !hasAbilityCategoryChange(this.actor, task.abilityKey, task.attributeKey)) {
             ui.notifications.warn("An untrained Knowledge cannot be used for a crafting or repair roll.");
             return;
         }
@@ -5487,7 +5487,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     : "Sequence Points";
         const rollLabel = `${power.name}: ${premadeRoll.name || poolSummary}`;
 
-        if (hasAbilityBase && abilityCategory === "knowledges" && untrained) {
+        if (hasAbilityBase && abilityCategory === "knowledges" && untrained &&
+            !hasAbilityCategoryChange(this.actor, premadeRoll.ability, attributeOption?.key)) {
             let shouldSpendPowerCost = spiritualityCost > 0;
             if (spiritualityCost > 0) {
                 const availableSpirituality = getUsableSpirituality(this.actor);
@@ -7340,7 +7341,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 return;
             }
             const abilityValue = Math.max(0, Math.trunc(Number(ability.value) || 0));
-            if (abilityValue === 0 && abilityPath[0] === "knowledges") {
+            const cookingAbilityKey = abilityPath.join(".");
+            const cookingRollModifiers = getActorRollModifiers(this.actor, cookingAbilityKey, attributeKey);
+            if (abilityValue === 0 && abilityPath[0] === "knowledges" &&
+                !hasAbilityCategoryChange(this.actor, cookingAbilityKey, attributeKey)) {
                 ui.notifications.warn("Cooking with an untrained Knowledge automatically fails.");
                 return;
             }
@@ -7356,6 +7360,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 allowDifficultyEdit:true,
                 baseLabel:"Ability",
                 bonusLabel:"Ability Bonus",
+                abilityKey:cookingAbilityKey,
+                relevantPowers:cookingRollModifiers,
                 attributeSelector:{
                     selected:attributeKey,
                     options:[{
@@ -9145,8 +9151,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction > 0 || power.abilityAutomaticSuccesses > 0 || power.abilityCategoryChange || power.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction > 0 || attribute.automaticSuccesses > 0 || attribute.doubleDice));
                     relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {abilityKey}));
 
-                    // Untrained Knowledges automatically fail.
-                    if (category === "knowledges" && untrained) {
+                    // Untrained Knowledges fail unless a modifier changes their category.
+                    if (category === "knowledges" && untrained && !hasAbilityCategoryChange(this.actor, abilityKey, attributeKey)) {
                         this._saveScrollPosition();
 
                         await ChatMessage.create({

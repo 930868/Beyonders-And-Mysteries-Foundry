@@ -7230,7 +7230,12 @@ h3 {
 .beyonder-sheet .power-toggle-grid {
     display:grid;
     grid-template-columns:repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    grid-auto-rows:66px;
+    max-height:140px;
     gap:8px;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scrollbar-gutter:stable;
 }
 
 .beyonder-sheet .power-toggle-entry {
@@ -7238,6 +7243,9 @@ h3 {
     align-items:center;
     gap:9px;
     min-width:0;
+    height:66px;
+    box-sizing:border-box;
+    overflow:hidden;
     padding:8px 10px;
     border:1px solid #806c4d;
     background:#25232c;
@@ -7264,11 +7272,20 @@ h3 {
 }
 
 .beyonder-sheet .power-toggle-copy strong {
+    overflow:hidden;
     color:#e7d6b8;
+    line-height:18px;
+    text-overflow:ellipsis;
+    white-space:nowrap;
 }
 
 .beyonder-sheet .power-toggle-copy small {
+    display:-webkit-box;
+    overflow:hidden;
     color:#a0896f;
+    line-height:14px;
+    -webkit-box-orient:vertical;
+    -webkit-line-clamp:2;
 }
 
 .beyonder-power-editor .power-toggle-editor,
