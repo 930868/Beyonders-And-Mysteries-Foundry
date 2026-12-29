@@ -13,9 +13,14 @@ import {
     getEffectiveBeyonderPowerVersion,
     normalizeBeyonderPowerTags,
     createDefaultAttackModifiers,
+    createDefaultAttackModifierVariation,
     normalizeAttackModifiers,
     createDefaultRollModifierSettings,
+    createDefaultTargetedRollModifierSettings,
     normalizeRollModifierSettings,
+    normalizeTargetedRollModifierSettings,
+    RITUALISTIC_MAGIC_ROLL_TARGETS,
+    DIVINATION_ROLL_TARGETS,
     createDefaultUnspecifiedRollModifier,
     normalizeUnspecifiedRollModifier,
     createDefaultSanityPenaltyReduction,
@@ -24,6 +29,10 @@ import {
     normalizeOnTheBrinkModifier,
     createDefaultDamagePenaltyReduction,
     normalizeDamagePenaltyReduction,
+    createDefaultMovementSpeedIncrease,
+    createDefaultTiedItem,
+    normalizeMovementSpeedIncrease,
+    normalizeTiedItem,
     normalizeIntegrityRecovery,
     createDefaultIntegrityRecoveryEntry,
     createDefaultAbilityModifiers,
@@ -61,15 +70,47 @@ import {
     setIgnoreConditionLevel,
     buildIgnoreConditionOptions as buildIgnoreConditionContext,
     makeNewResourceContext,
+    makeAttackModifierTrackContext,
     makePowerToggleContext,
     makeIntegrityRecoveryContext,
     makeAttributeCapIncreaseContext,
+    makeTiedItemContext,
     bindModifierTypeSearch,
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
+import {promptTiedItemConfiguration} from "../tiedItemDialog.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ItemSheetV2} = foundry.applications.sheets;
+
+function normalizeSpecialRollSettings(modifierKey, source) {
+    if (modifierKey === "ritualisticMagicRollModifier") return normalizeTargetedRollModifierSettings(source, RITUALISTIC_MAGIC_ROLL_TARGETS);
+    if (modifierKey === "divinationRollModifier") return normalizeTargetedRollModifierSettings(source, DIVINATION_ROLL_TARGETS);
+    return normalizeRollModifierSettings(source);
+}
+
+function createDefaultSpecialRollSettings(modifierKey) {
+    return ["ritualisticMagicRollModifier", "divinationRollModifier"].includes(modifierKey)
+        ? createDefaultTargetedRollModifierSettings()
+        : createDefaultRollModifierSettings();
+}
+
+function isSpecialRollModifierKey(modifierKey) {
+    return Object.hasOwn({
+        lossOfControlRollModifier:1,
+        stabilityRollModifier:1,
+        determinationRollModifier:1,
+        sequenceRollModifier:1,
+        ritualisticMagicRollModifier:1,
+        divinationRollModifier:1
+    }, modifierKey);
+}
+
+function getSpecialRollTargetChoices(modifierKey) {
+    return modifierKey === "ritualisticMagicRollModifier"
+        ? RITUALISTIC_MAGIC_ROLL_TARGETS
+        : modifierKey === "divinationRollModifier" ? DIVINATION_ROLL_TARGETS : null;
+}
 
 function migrateBaseSettings(system) {
     const settings = createDefaultAbilityModifiers();
@@ -155,7 +196,8 @@ function migrateBaseAttributeSettings(system) {
             difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(existing?.difficultyReduction) || 0))),
             automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(existing?.automaticSuccesses) || 0))),
             doubleDice:existing?.doubleDice === true,
-            description:String(existing?.description ?? "")
+            description:String(existing?.description ?? ""),
+            variations:Array.from(existing?.variations ?? [])
         };
     }
 
@@ -168,13 +210,16 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
     const effectiveVersion = resolvedVersion ?? getEffectiveBeyonderPowerVersion(system, Number(upgrade?.sequence ?? system?.sequence));
     const types = new Set(Array.from(source?.modifierTypes ?? []));
     for (const [type, property] of [
+        ["lossOfControlRoll", "lossOfControlRollModifier"],
         ["stabilityRoll", "stabilityRollModifier"],
         ["determinationRoll", "determinationRollModifier"],
-        ["sequenceRoll", "sequenceRollModifier"]
+        ["sequenceRoll", "sequenceRollModifier"],
+        ["ritualisticMagicRoll", "ritualisticMagicRollModifier"],
+        ["divinationRoll", "divinationRollModifier"]
     ]) {
-        const setting = normalizeRollModifierSettings(source?.[property]);
-        if (setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description ||
-            setting.variations.some(variation => variation.modifier || variation.difficultyReduction || variation.automaticSuccesses || variation.description)) types.add(type);
+        const setting = normalizeSpecialRollSettings(property, source?.[property]);
+        if (setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.activeByDefault || setting.description ||
+            setting.variations.some(variation => variation.modifier || variation.difficultyReduction || variation.automaticSuccesses || variation.activeByDefault || variation.description)) types.add(type);
     }
     const reduceSanityPenalty = effectiveVersion.reduceSanityPenalty;
     if (reduceSanityPenalty) types.add("reduceSanityPenalty");
@@ -184,6 +229,11 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
         types.add("reduceDigestionTarget");
     }
     if (Number(effectiveVersion.mentalDamageBuffer) > 0) types.add("mentalDamageBuffer");
+    const movementSpeedIncrease = normalizeMovementSpeedIncrease(effectiveVersion.movementSpeedIncrease);
+    if (movementSpeedIncrease.flat > 0 || movementSpeedIncrease.percent > 0) {
+        types.add("movementSpeedIncrease");
+    }
+    if (effectiveVersion.tiedItemConfigured === true || String(effectiveVersion.tiedItem?.name ?? "").trim()) types.add("tiedItem");
     if (configured) {
         const unspecifiedRoll = normalizeUnspecifiedRollModifier(source?.unspecifiedRoll);
         if (unspecifiedRoll.modifier || unspecifiedRoll.difficultyReduction || unspecifiedRoll.automaticSuccesses || unspecifiedRoll.description ||
@@ -264,6 +314,9 @@ function makeModifierSnapshot(system, upgrade = null) {
         attackModifiers:normalizeAttackModifiers(upgrade
             ? effectiveVersion.attackModifiers
             : system.attackModifiers),
+        lossOfControlRollModifier:normalizeRollModifierSettings(upgrade
+            ? effectiveVersion.lossOfControlRollModifier
+            : system.lossOfControlRollModifier),
         stabilityRollModifier:normalizeRollModifierSettings(upgrade
             ? effectiveVersion.stabilityRollModifier
             : system.stabilityRollModifier),
@@ -273,6 +326,12 @@ function makeModifierSnapshot(system, upgrade = null) {
         sequenceRollModifier:normalizeRollModifierSettings(upgrade
             ? effectiveVersion.sequenceRollModifier
             : system.sequenceRollModifier),
+        ritualisticMagicRollModifier:normalizeTargetedRollModifierSettings(upgrade
+            ? effectiveVersion.ritualisticMagicRollModifier
+            : system.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS),
+        divinationRollModifier:normalizeTargetedRollModifierSettings(upgrade
+            ? effectiveVersion.divinationRollModifier
+            : system.divinationRollModifier, DIVINATION_ROLL_TARGETS),
         unspecifiedRoll:normalizeUnspecifiedRollModifier(upgrade
             ? effectiveVersion.unspecifiedRoll
             : system.unspecifiedRoll),
@@ -282,6 +341,13 @@ function makeModifierSnapshot(system, upgrade = null) {
         damagePenaltyReduction:normalizeDamagePenaltyReduction(upgrade
             ? effectiveVersion.damagePenaltyReduction
             : system.damagePenaltyReduction),
+        movementSpeedIncrease:normalizeMovementSpeedIncrease(upgrade
+            ? effectiveVersion.movementSpeedIncrease
+            : system.movementSpeedIncrease),
+        tiedItem:normalizeTiedItem(upgrade ? effectiveVersion.tiedItem : system.tiedItem),
+        tiedItemConfigured:upgrade
+            ? effectiveVersion.tiedItemConfigured === true
+            : system.tiedItemConfigured === true,
         mentalDamageBuffer:Math.max(0, Math.min(100, Math.trunc(Number(upgrade
             ? effectiveVersion.mentalDamageBuffer
             : system.mentalDamageBuffer) || 0))),
@@ -356,9 +422,12 @@ function propagateModifierChangesToLowerVersions(systemBefore, systemAfter, sour
             ["abilityModifiers", "abilityModifiers", "abilityModifiersConfigured", createDefaultAbilityModifiers],
             ["attributeModifiers", "attributeModifiers", "attributeModifiersConfigured", createDefaultAttributeModifiers],
             ["attackModifiers", "attackModifiers", "attackModifiersConfigured", createDefaultAttackModifiers],
+            ["lossOfControlRollModifier", "lossOfControlRollModifier", "lossOfControlRollModifierConfigured", createDefaultRollModifierSettings],
             ["stabilityRollModifier", "stabilityRollModifier", "stabilityRollModifierConfigured", createDefaultRollModifierSettings],
             ["determinationRollModifier", "determinationRollModifier", "determinationRollModifierConfigured", createDefaultRollModifierSettings],
-            ["sequenceRollModifier", "sequenceRollModifier", "sequenceRollModifierConfigured", createDefaultRollModifierSettings]
+            ["sequenceRollModifier", "sequenceRollModifier", "sequenceRollModifierConfigured", createDefaultRollModifierSettings],
+            ["ritualisticMagicRollModifier", "ritualisticMagicRollModifier", "ritualisticMagicRollModifierConfigured", createDefaultTargetedRollModifierSettings],
+            ["divinationRollModifier", "divinationRollModifier", "divinationRollModifierConfigured", createDefaultTargetedRollModifierSettings]
         ]) {
             const targetSettings = cloneData(targetAfter[settingsKey] ?? createDefaults());
             let settingsChanged = false;
@@ -414,6 +483,7 @@ function propagateModifierChangesToLowerVersions(systemBefore, systemAfter, sour
             ["attributeCapIncreases", "attributeCapIncreasesConfigured"],
             ["attackModifiers", "attackModifiersConfigured"],
             ["damagePenaltyReduction", "damagePenaltyReductionConfigured"],
+            ["movementSpeedIncrease", "movementSpeedIncreaseConfigured"],
             ["digestionTargetReduction", "digestionTargetReductionConfigured"],
             ["onTheBrinkModifier", "onTheBrinkModifierConfigured"],
             ["sanityPenaltyReduction", "sanityPenaltyReductionConfigured"],
@@ -427,6 +497,12 @@ function propagateModifierChangesToLowerVersions(systemBefore, systemAfter, sour
             if (sameModifierValue(beforeSource[key], afterSource[key]) || !sameModifierValue(beforeSource[key], beforeTarget[key])) continue;
             targetAfter[key] = cloneData(afterSource[key]);
             targetAfter[configuredKey] = true;
+        }
+
+        if (!sameModifierValue(beforeSource.toggles, afterSource.toggles) &&
+            sameModifierValue(beforeSource.toggles, beforeTarget.toggles)) {
+            targetAfter.toggles = cloneData(afterSource.toggles);
+            targetAfter.togglesConfigured = true;
         }
     }
 
@@ -562,9 +638,12 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
     const onTheBrinkModifier = getOnTheBrinkModifierForUpgrade(upgrade, allUpgrades, system.onTheBrinkModifier);
     const endOfRoundCard = effectiveVersion.endOfRoundCard;
     const attackModifiers = effectiveVersion.attackModifiers;
+    const lossOfControlRollModifier = effectiveVersion.lossOfControlRollModifier;
     const stabilityRollModifier = effectiveVersion.stabilityRollModifier;
     const determinationRollModifier = effectiveVersion.determinationRollModifier;
     const sequenceRollModifier = effectiveVersion.sequenceRollModifier;
+    const ritualisticMagicRollModifier = effectiveVersion.ritualisticMagicRollModifier;
+    const divinationRollModifier = effectiveVersion.divinationRollModifier;
     const unspecifiedRoll = effectiveVersion.unspecifiedRoll;
     const sanityPenaltyReduction = effectiveVersion.sanityPenaltyReduction;
     const damagePenaltyReduction = effectiveVersion.damagePenaltyReduction;
@@ -577,11 +656,15 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
     );
     const modifierTypes = [...getPowerModifierTypes(system, upgrade, effectiveVersion)];
     for (const [type, setting] of [
+        ["lossOfControlRoll", lossOfControlRollModifier],
         ["stabilityRoll", stabilityRollModifier],
         ["determinationRoll", determinationRollModifier],
-        ["sequenceRoll", sequenceRollModifier]
+        ["sequenceRoll", sequenceRollModifier],
+        ["ritualisticMagicRoll", ritualisticMagicRollModifier],
+        ["divinationRoll", divinationRollModifier]
     ]) {
-        if ((setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description) && !modifierTypes.includes(type)) {
+        if ((setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.activeByDefault || setting.description ||
+            setting.variations?.some(variation => variation.modifier || variation.difficultyReduction || variation.automaticSuccesses || variation.activeByDefault || variation.description)) && !modifierTypes.includes(type)) {
             modifierTypes.push(type);
         }
     }
@@ -591,7 +674,6 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
         modifierTypes.push("endOfRoundCard");
     }
     const modifierSections = makeModifierSectionContext(modifierTypes);
-    modifierSections.toggle = false;
     const ignoreConditionContext = buildIgnoreConditionContext(ignoreConditions);
     const abilitySettings = upgrade.abilityModifiers ?? {};
     const attributeSettings = upgrade.attributeModifiers ?? {};
@@ -602,17 +684,24 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
         description:String(upgrade.description ?? ""),
         modifierSections,
         availableModifierTypes:Object.entries(BEYONDER_MODIFIER_TYPES)
-            .filter(([type]) => type !== "toggle" && !modifierSections[type])
+            .filter(([type]) => !modifierSections[type])
             .map(([value, label]) => ({value, label})),
         availableAbilities:makeAvailableModifierOptions(BEYONDER_POWER_ABILITY_OPTIONS, abilitySettings, "All Abilities"),
         availableAttributes:makeAvailableModifierOptions(BEYONDER_POWER_ATTRIBUTE_OPTIONS, attributeSettings, "All Attributes", ATTRIBUTE_GROUPS),
-        attackModifiers:normalizeAttackModifiers(attackModifiers),
+        attackModifiers:makeAttackModifierTrackContext(normalizeAttackModifiers(attackModifiers)),
+        lossOfControlRollModifier:normalizeRollModifierSettings(lossOfControlRollModifier),
         stabilityRollModifier:normalizeRollModifierSettings(stabilityRollModifier),
         determinationRollModifier:normalizeRollModifierSettings(determinationRollModifier),
         sequenceRollModifier:normalizeRollModifierSettings(sequenceRollModifier),
+        ritualisticMagicRollModifier:normalizeTargetedRollModifierSettings(ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS),
+        divinationRollModifier:normalizeTargetedRollModifierSettings(divinationRollModifier, DIVINATION_ROLL_TARGETS),
+        ritualisticMagicTargetOptions:Object.entries(RITUALISTIC_MAGIC_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:ritualisticMagicRollModifier.target === value})),
+        divinationTargetOptions:Object.entries(DIVINATION_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:divinationRollModifier.target === value})),
         unspecifiedRoll:normalizeUnspecifiedRollModifier(unspecifiedRoll),
         sanityPenaltyReduction:normalizeSanityPenaltyReduction(sanityPenaltyReduction),
         damagePenaltyReduction:normalizeDamagePenaltyReduction(damagePenaltyReduction),
+        movementSpeedIncrease:normalizeMovementSpeedIncrease(effectiveVersion.movementSpeedIncrease),
+        tiedItem:makeTiedItemContext(effectiveVersion.tiedItem),
         mentalDamageBuffer:Math.max(0, Math.min(100, Math.trunc(Number(effectiveVersion.mentalDamageBuffer) || 0))),
         digestionTargetReduction:effectiveVersion.digestionTargetReduction,
         onTheBrinkModifier,
@@ -697,13 +786,20 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         context.powerTagsText = normalizeBeyonderPowerTags(system.tags).join(", ");
         context.editable = this.isEditable;
         context.baseIntegrityRecovery = normalizeIntegrityRecovery(system.integrityRecovery);
-        context.baseAttackModifiers = normalizeAttackModifiers(system.attackModifiers);
+        context.baseAttackModifiers = makeAttackModifierTrackContext(normalizeAttackModifiers(system.attackModifiers));
+        context.baseLossOfControlRollModifier = normalizeRollModifierSettings(system.lossOfControlRollModifier);
         context.baseStabilityRollModifier = normalizeRollModifierSettings(system.stabilityRollModifier);
         context.baseDeterminationRollModifier = normalizeRollModifierSettings(system.determinationRollModifier);
         context.baseSequenceRollModifier = normalizeRollModifierSettings(system.sequenceRollModifier);
+        context.baseRitualisticMagicRollModifier = normalizeTargetedRollModifierSettings(system.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS);
+        context.baseDivinationRollModifier = normalizeTargetedRollModifierSettings(system.divinationRollModifier, DIVINATION_ROLL_TARGETS);
+        context.baseRitualisticMagicTargetOptions = Object.entries(RITUALISTIC_MAGIC_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:context.baseRitualisticMagicRollModifier.target === value}));
+        context.baseDivinationTargetOptions = Object.entries(DIVINATION_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:context.baseDivinationRollModifier.target === value}));
         context.baseUnspecifiedRoll = normalizeUnspecifiedRollModifier(system.unspecifiedRoll);
         context.baseSanityPenaltyReduction = normalizeSanityPenaltyReduction(system.sanityPenaltyReduction);
         context.baseDamagePenaltyReduction = normalizeDamagePenaltyReduction(system.damagePenaltyReduction);
+        context.baseMovementSpeedIncrease = normalizeMovementSpeedIncrease(system.movementSpeedIncrease);
+        context.baseTiedItem = makeTiedItemContext(system.tiedItem);
         context.baseMentalDamageBuffer = Math.max(0, Math.min(100, Math.trunc(Number(system.mentalDamageBuffer) || 0)));
         context.baseDigestionTargetReduction = Math.max(0, Math.trunc(Number(system.digestionTargetReduction) || 0));
         context.baseOnTheBrinkModifier = normalizeOnTheBrinkModifier(system.onTheBrinkModifier);
@@ -809,6 +905,16 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
 
         this.element.querySelectorAll("[data-power-field]").forEach(field => {
             field.addEventListener("change", event => this._onFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-power-tied-item-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onTiedItemFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-power-tied-item-configure]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onTiedItemConfigure(event);
+            });
         });
         this.element.querySelectorAll("[data-power-integrity-recovery-action]").forEach(button => {
             button.addEventListener("click", event => {
@@ -1117,6 +1223,16 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             else if (action === "remove-modifier") {
                 if (!Number.isInteger(tiedIndex) || !toggle.tiedModifiers[tiedIndex]) return;
                 toggle.tiedModifiers.splice(tiedIndex, 1);
+            } else if (action === "add-special-roll-variation" || action === "remove-special-roll-variation") {
+                const modifier = toggle.tiedModifiers[tiedIndex];
+                const modifierKey = button.dataset.powerToggleSpecialRoll;
+                if (!modifier || !isSpecialRollModifierKey(modifierKey)) return;
+                const settings = normalizeSpecialRollSettings(modifierKey, modifier[modifierKey]);
+                const variationIndex = Number(button.dataset.powerToggleVariationIndex);
+                if (action === "add-special-roll-variation") settings.variations.push(createDefaultRollModifierSettings());
+                else if (Number.isInteger(variationIndex) && settings.variations[variationIndex]) settings.variations.splice(variationIndex, 1);
+                else return;
+                modifier[modifierKey] = settings;
             } else if (action === "add-immunity-rule" || action === "remove-immunity-rule") {
                 const modifier = toggle.tiedModifiers[tiedIndex];
                 if (!modifier) return;
@@ -1212,7 +1328,6 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const upgradeIndex = version === "base" ? -1 : Number(version);
         const upgrade = upgradeIndex >= 0 ? upgrades[upgradeIndex] : null;
         if (upgradeIndex >= 0 && !upgrade) return;
-        if (type === "toggle" && upgrade) return;
         const effectiveVersion = upgrade
             ? getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence))
             : null;
@@ -1251,13 +1366,13 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     : normalizeAttackModifiers(originalSystem.attackModifiers);
             setVersionValue("attackModifiers", settings);
             setVersionValue("attackModifiersConfigured", true);
-        } else if (Object.hasOwn({stabilityRoll:1, determinationRoll:1, sequenceRoll:1}, type)) {
+        } else if (Object.hasOwn({lossOfControlRoll:1, stabilityRoll:1, determinationRoll:1, sequenceRoll:1, ritualisticMagicRoll:1, divinationRoll:1}, type)) {
             const property = `${type}Modifier`;
             const settings = action === "remove"
-                ? createDefaultRollModifierSettings()
+                ? createDefaultSpecialRollSettings(property)
                 : upgrade
                     ? effectiveVersion[property]
-                    : normalizeRollModifierSettings(originalSystem[property]);
+                    : normalizeSpecialRollSettings(property, originalSystem[property]);
             setVersionValue(property, settings);
             setVersionValue(`${property}Configured`, true);
         } else if (type === "unspecifiedRoll") {
@@ -1284,6 +1399,22 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     : normalizeDamagePenaltyReduction(originalSystem.damagePenaltyReduction);
             setVersionValue("damagePenaltyReduction", settings);
             setVersionValue("damagePenaltyReductionConfigured", true);
+        } else if (type === "movementSpeedIncrease") {
+            const settings = action === "remove"
+                ? createDefaultMovementSpeedIncrease()
+                : upgrade
+                    ? effectiveVersion.movementSpeedIncrease
+                    : normalizeMovementSpeedIncrease(originalSystem.movementSpeedIncrease);
+            setVersionValue("movementSpeedIncrease", settings);
+            setVersionValue("movementSpeedIncreaseConfigured", true);
+        } else if (type === "tiedItem") {
+            const settings = action === "remove"
+                ? createDefaultTiedItem()
+                : normalizeTiedItem(upgrade
+                    ? effectiveVersion?.tiedItem ?? originalSystem.tiedItem
+                    : originalSystem.tiedItem);
+            setVersionValue("tiedItem", settings);
+            setVersionValue("tiedItemConfigured", action !== "remove");
         } else if (type === "mentalDamageBuffer") {
             setVersionValue("mentalDamageBuffer", action === "remove" ? 0 : Math.max(1, Math.trunc(Number(effectiveVersion?.mentalDamageBuffer ?? originalSystem.mentalDamageBuffer) || 0)));
             setVersionValue("mentalDamageBufferConfigured", true);
@@ -1654,6 +1785,20 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             : null;
 
         try {
+            const movementProperty = {
+                movementSpeedIncreaseFlat:"flat",
+                movementSpeedIncreasePercent:"percent"
+            }[property];
+            if (movementProperty) {
+                const value = Number(field.value);
+                if (!Number.isInteger(value) || value < 0 || value > 10000) {
+                    ui.notifications.warn("Movement speed increase must be a whole number from 0 to 10,000.");
+                    field.value = String(normalizeMovementSpeedIncrease(resolvedVersion?.movementSpeedIncrease ?? this.item.system.movementSpeedIncrease)[movementProperty]);
+                    return;
+                }
+                await this._updateMovementSpeedIncrease(version, movementProperty, value);
+                return;
+            }
             if (property === "ignoreConditionLevels") {
                 const index = Number(field.dataset.powerIgnoreConditionIndex);
                 const tiedIndex = field.dataset.powerTiedIndex === undefined ? null : Number(field.dataset.powerTiedIndex);
@@ -1679,6 +1824,8 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 newResourceTiedAttackAutomaticSuccesses:"attackModifiers",
                 newResourceTiedAttackActiveByDefault:"attackModifiers",
                 newResourceTiedAttackDescription:"attackModifiers",
+                newResourceTiedAttackDamageMode:"attackModifiers",
+                newResourceTiedAttackDamageLevel:"attackModifiers",
                 newResourceTiedUnspecifiedRollModifier:"unspecifiedRoll",
                 newResourceTiedUnspecifiedRollDifficultyReduction:"unspecifiedRoll",
                 newResourceTiedUnspecifiedRollAutomaticSuccesses:"unspecifiedRoll",
@@ -1686,6 +1833,24 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 newResourceTiedUnspecifiedRollDescription:"unspecifiedRoll",
                 newResourceTiedDamagePenaltyReductionAmount:"damagePenaltyReduction",
                 newResourceTiedDamagePenaltyReductionDescription:"damagePenaltyReduction",
+                newResourceTiedMovementSpeedIncreaseFlat:"movementSpeedIncrease.flat",
+                newResourceTiedMovementSpeedIncreasePercent:"movementSpeedIncrease.percent",
+                newResourceTiedItemType:"tiedItem.itemType",
+                newResourceTiedItemName:"tiedItem.name",
+                newResourceTiedItemSlots:"tiedItem.slots",
+                newResourceTiedItemDescription:"tiedItem.description",
+                newResourceTiedItemWeaponType:"tiedItem.weaponType",
+                newResourceTiedItemMeleeAttribute:"tiedItem.meleeAttribute",
+                newResourceTiedItemMinimumRange:"tiedItem.minimumRange",
+                newResourceTiedItemMaximumRange:"tiedItem.maximumRange",
+                newResourceTiedItemDamageModifier:"tiedItem.damageModifier",
+                newResourceTiedItemDamageType:"tiedItem.damageType",
+                newResourceTiedItemShots:"tiedItem.shots",
+                newResourceTiedItemArmorLayer:"tiedItem.armorLayer",
+                newResourceTiedItemDefenseDice:"tiedItem.defenseDice",
+                newResourceTiedItemMinimumStrength:"tiedItem.minimumStrength",
+                newResourceTiedItemProtection:"tiedItem.protection",
+                newResourceTiedItemProperty:"tiedItem.properties",
                 newResourceTiedMentalDamageBuffer:"mentalDamageBuffer",
                 newResourceTiedSanityPenaltyReductionAmount:"sanityPenaltyReduction",
                 newResourceTiedDigestionTargetReduction:"digestionTargetReduction",
@@ -1713,10 +1878,25 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                         newResourceTiedAttackDifficultyReduction:"difficultyReduction",
                         newResourceTiedAttackAutomaticSuccesses:"automaticSuccesses",
                         newResourceTiedAttackActiveByDefault:"activeByDefault",
-                        newResourceTiedAttackDescription:"description"
+                        newResourceTiedAttackDescription:"description",
+                        newResourceTiedAttackDamageMode:"damageMode",
+                        newResourceTiedAttackDamageLevel:`damageLevels.${field.dataset.powerDamageType ?? ""}`
                     }[property];
                     if (!Object.hasOwn({attack:1, damage:1}, track) || !attackProperty || !isTiedProperty) return;
+                    if (property === "newResourceTiedAttackDamageMode" && track !== "damage") return;
+                    if (property === "newResourceTiedAttackDamageLevel" &&
+                        (track !== "damage" || !DAMAGE_TYPE_OPTIONS.some(option => option.value === field.dataset.powerDamageType))) return;
                     key = `attackModifiers.${track}.${attackProperty}`;
+                }
+                if (key === "tiedItem.protection") {
+                    const damageType = String(field.dataset.powerDamageType ?? "");
+                    if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return;
+                    key = `tiedItem.protection.${damageType}`;
+                }
+                if (key === "tiedItem.properties") {
+                    const propertyKey = String(field.dataset.powerProperty ?? "");
+                    if (!Object.hasOwn({fast:1, piercing:1, concealable:1, throwable:1, nonlethal:1, entangling:1, twoHanded:1, improvised:1}, propertyKey)) return;
+                    key = `tiedItem.properties.${propertyKey}`;
                 }
                 if (key === "unspecifiedRoll") {
                     const unspecifiedRollProperty = {
@@ -1745,7 +1925,9 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 if (field.type === "checkbox") value = field.checked;
                 else if (field.type === "number") {
                     const raw = String(field.value ?? "").trim();
-                    value = isTiedProperty && key.startsWith("integrityRecovery.") && raw === "" ? null : Number(raw);
+                    value = isTiedProperty && key.startsWith("integrityRecovery.") && raw === ""
+                        ? null
+                        : key === "tiedItem.maximumRange" && raw === "" ? null : Number(raw);
                 }
                 else value = String(field.value ?? "");
 
@@ -1769,6 +1951,8 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     "unspecifiedRoll.difficultyReduction":[-9, 9],
                     "unspecifiedRoll.automaticSuccesses":[-100, 100],
                     "damagePenaltyReduction.amount":[0, 5],
+                    "movementSpeedIncrease.flat":[0, 10000],
+                    "movementSpeedIncrease.percent":[0, 10000],
                     mentalDamageBuffer:[1, 100],
                     "sanityPenaltyReduction.amount":[1, 10],
                     digestionTargetReduction:[0, Number.MAX_SAFE_INTEGER],
@@ -1779,6 +1963,8 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 if (isTiedProperty && currentTied.modifierType === "increaseAttributeCap") {
                     numericLimits.modifier = [1, 10];
                 }
+                if (key.startsWith("attackModifiers.damage.damageLevels.")) numericLimits[key] = [0, 100];
+                if (key.endsWith(".damageMode") && !["roll", "level"].includes(value)) return;
                 if (Object.hasOwn(numericLimits, key) && value !== null) {
                     const [minimum, maximum] = numericLimits[key];
                     if (!Number.isInteger(value) || value < minimum || value > maximum) {
@@ -1788,6 +1974,8 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                             : key.startsWith("attackModifiers.")
                                 ? foundry.utils.getProperty(currentTied, key)
                             : key.startsWith("damagePenaltyReduction.")
+                                ? foundry.utils.getProperty(currentTied, key)
+                            : key.startsWith("movementSpeedIncrease.")
                                 ? foundry.utils.getProperty(currentTied, key)
                             : key.startsWith("sanityPenaltyReduction.")
                                 ? foundry.utils.getProperty(currentTied, key)
@@ -1804,6 +1992,8 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 if (key === "description" || key.endsWith(".description")) value = value.slice(0, 200);
                 if (key === "endOfRoundCard") value = value.slice(0, 2000);
                 if (key === "modifierType" && !Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, value)) return;
+                if (key === "tiedItem.itemType" && !["weapon", "armor", "shield", "container", "other"].includes(value)) return;
+                if (key === "tiedItem.damageType" && !DAMAGE_TYPE_OPTIONS.some(option => option.value === value)) return;
                 if (key === "abilityKey" && value !== "all" && !BEYONDER_POWER_ABILITY_OPTIONS.some(option => option.value === value)) return;
                 if (key === "attributeKey" && !isValidAttributeModifierTarget(value)) return;
 
@@ -1828,6 +2018,11 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                             foundry.utils.setProperty(damagePenaltyReduction, key.slice("damagePenaltyReduction.".length), value);
                             return {...modifier, damagePenaltyReduction};
                         }
+                        if (key.startsWith("movementSpeedIncrease.")) {
+                            const movementSpeedIncrease = normalizeMovementSpeedIncrease(modifier.movementSpeedIncrease);
+                            foundry.utils.setProperty(movementSpeedIncrease, key.slice("movementSpeedIncrease.".length), value);
+                            return {...modifier, movementSpeedIncrease};
+                        }
                         if (key.startsWith("sanityPenaltyReduction.")) {
                             const sanityPenaltyReduction = normalizeSanityPenaltyReduction(modifier.sanityPenaltyReduction);
                             foundry.utils.setProperty(sanityPenaltyReduction, key.slice("sanityPenaltyReduction.".length), value);
@@ -1842,6 +2037,11 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                             const unspecifiedRoll = normalizeUnspecifiedRollModifier(modifier.unspecifiedRoll);
                             foundry.utils.setProperty(unspecifiedRoll, key.slice("unspecifiedRoll.".length), value);
                             return {...modifier, unspecifiedRoll};
+                        }
+                        if (key.startsWith("tiedItem.")) {
+                            const tiedItem = normalizeTiedItem(modifier.tiedItem);
+                            foundry.utils.setProperty(tiedItem, key.slice("tiedItem.".length), value);
+                            return {...modifier, tiedItem:normalizeTiedItem(tiedItem)};
                         }
                         return {...modifier, [key]:value};
                     })}
@@ -1861,7 +2061,9 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 attackModifierDifficultyReduction:"difficultyReduction",
                 attackModifierAutomaticSuccesses:"automaticSuccesses",
                 attackModifierActiveByDefault:"activeByDefault",
-                attackModifierDescription:"description"
+                attackModifierDescription:"description",
+                attackModifierDamageMode:"damageMode",
+                attackModifierDamageLevel:"damageLevel"
             }[property];
             if (attackModifierProperty) {
                 const track = field.dataset.powerAttackTrack;
@@ -1873,6 +2075,18 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 let value;
                 if (attackModifierProperty === "activeByDefault") value = field.checked;
                 else if (attackModifierProperty === "description") value = String(field.value ?? "").slice(0, 200);
+                else if (attackModifierProperty === "damageMode") {
+                    if (track !== "damage" || !["roll", "level"].includes(field.value)) return;
+                    value = field.value;
+                }
+                else if (attackModifierProperty === "damageLevel") {
+                    const damageType = field.dataset.powerDamageType;
+                    value = Number(field.value);
+                    if (track !== "damage" || !DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType) ||
+                        !Number.isInteger(value) || value < 0 || value > 100) return;
+                    await this._updateAttackModifier(version, track, `damageLevels.${damageType}`, value, variationIndex);
+                    return;
+                }
                 else {
                     value = Number(field.value);
                     const [minimum, maximum] = attackModifierProperty === "modifier"
@@ -2457,13 +2671,14 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
 
     async _updateAttackModifier(version, track, property, value, variationIndex = null) {
         if (!Object.hasOwn({attack:1, damage:1}, track) ||
-            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1, damageMode:1}, property) &&
+            !/^damageLevels\.(bashing|lethal|aggravated|mental|spiritual)$/.test(property)) return;
         if (version === "base") {
             const originalSystem = this.item.system;
             const settings = normalizeAttackModifiers(originalSystem.attackModifiers);
             const target = variationIndex === null ? settings[track] : settings[track].variations[variationIndex];
             if (!target) return;
-            target[property] = value;
+            foundry.utils.setProperty(target, property, value);
             const systemAfter = cloneData(originalSystem);
             systemAfter.attackModifiers = settings;
             systemAfter.attackModifiersConfigured = true;
@@ -2488,7 +2703,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const settings = getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence)).attackModifiers;
         const target = variationIndex === null ? settings[track] : settings[track].variations[variationIndex];
         if (!target) return;
-        target[property] = value;
+        foundry.utils.setProperty(target, property, value);
         upgrade.attackModifiers = settings;
         upgrade.attackModifiersConfigured = true;
         const systemAfter = cloneData(originalSystem);
@@ -2517,7 +2732,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const settings = upgradeIndex < 0
             ? normalizeAttackModifiers(originalSystem.attackModifiers)
             : getEffectiveBeyonderPowerVersion(originalSystem, Number(sourceUpgrade.sequence)).attackModifiers;
-        if (action === "add") settings[track].variations.push(createDefaultRollModifierSettings());
+        if (action === "add") settings[track].variations.push(createDefaultAttackModifierVariation(track));
         else if (action === "remove" && Number.isInteger(index) && settings[track].variations[index]) settings[track].variations.splice(index, 1);
         else return;
 
@@ -2669,22 +2884,30 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const variationIndex = field.dataset.powerSpecialRollVariationIndex === undefined
             ? null
             : Number(field.dataset.powerSpecialRollVariationIndex);
-        if (!Object.hasOwn({stabilityRollModifier:1, determinationRollModifier:1, sequenceRollModifier:1}, modifierKey) ||
-            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+        if (!isSpecialRollModifierKey(modifierKey) ||
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1, target:1}, property)) return;
 
         let value;
         if (property === "activeByDefault") value = field.checked;
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else if (property === "target") {
+            value = String(field.value ?? "");
+            const choices = getSpecialRollTargetChoices(modifierKey);
+            if (!choices || !Object.hasOwn(choices, value)) return;
+        }
         else {
             value = Number(field.value);
             const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
             if (!Number.isInteger(value) || value < minimum || value > maximum) {
                 ui.notifications.warn(`Roll modifier must be a whole number from ${minimum} to ${maximum}.`);
                 const tiedIndex = field.dataset.powerTiedIndex === undefined ? null : Number(field.dataset.powerTiedIndex);
+                const toggleIndex = field.dataset.powerToggleIndex === undefined ? null : Number(field.dataset.powerToggleIndex);
+                const toggleTiedIndex = field.dataset.powerToggleTiedIndex === undefined ? null : Number(field.dataset.powerToggleTiedIndex);
                 const resource = tiedIndex === null ? null : this._getNewResourceForVersion(version);
                 const tied = tiedIndex === null ? null : resource?.tiedModifiers?.[tiedIndex];
+                const toggle = toggleIndex === null ? null : this._getTogglesForVersion(version)?.[toggleIndex]?.tiedModifiers?.[toggleTiedIndex];
                 const upgrade = this.item.system.upgrades?.[Number(version)];
-                const settings = normalizeRollModifierSettings(tied?.[modifierKey] ?? (version === "base"
+                const settings = normalizeSpecialRollSettings(modifierKey, tied?.[modifierKey] ?? toggle?.[modifierKey] ?? (version === "base"
                     ? this.item.system[modifierKey]
                     : getEffectiveBeyonderPowerVersion(this.item.system, Number(upgrade?.sequence))[modifierKey]));
                 const current = variationIndex === null ? settings : settings.variations[variationIndex];
@@ -2695,11 +2918,13 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
 
         this._saveScrollPosition();
         const tiedIndex = field.dataset.powerTiedIndex === undefined ? null : Number(field.dataset.powerTiedIndex);
+        const toggleIndex = field.dataset.powerToggleIndex === undefined ? null : Number(field.dataset.powerToggleIndex);
+        const toggleTiedIndex = field.dataset.powerToggleTiedIndex === undefined ? null : Number(field.dataset.powerToggleTiedIndex);
         if (tiedIndex !== null) {
             const resource = this._getNewResourceForVersion(version);
             const tied = resource.tiedModifiers[tiedIndex];
             if (!tied) return;
-            const settings = normalizeRollModifierSettings(tied[modifierKey]);
+            const settings = normalizeSpecialRollSettings(modifierKey, tied[modifierKey]);
             const target = variationIndex === null ? settings : settings.variations[variationIndex];
             if (!target) return;
             target[property] = value;
@@ -2707,16 +2932,28 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             await this._updateNewResource(version, resource);
             return;
         }
+        if (toggleIndex !== null) {
+            const toggles = this._getTogglesForVersion(version);
+            const tied = toggles?.[toggleIndex]?.tiedModifiers?.[toggleTiedIndex];
+            if (!tied) return;
+            const settings = normalizeSpecialRollSettings(modifierKey, tied[modifierKey]);
+            const target = variationIndex === null ? settings : settings.variations[variationIndex];
+            if (!target) return;
+            target[property] = value;
+            tied[modifierKey] = settings;
+            await this._saveTogglesForVersion(version, toggles);
+            return;
+        }
         await this._updateSpecialRollModifier(version, modifierKey, property, value, variationIndex);
     }
 
     async _updateSpecialRollModifier(version, modifierKey, property, value, variationIndex = null) {
-        if (!Object.hasOwn({stabilityRollModifier:1, determinationRollModifier:1, sequenceRollModifier:1}, modifierKey) ||
-            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+        if (!isSpecialRollModifierKey(modifierKey) ||
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1, target:1}, property)) return;
         this._saveScrollPosition();
         if (version === "base") {
             const originalSystem = this.item.system;
-            const settings = normalizeRollModifierSettings(originalSystem[modifierKey]);
+            const settings = normalizeSpecialRollSettings(modifierKey, originalSystem[modifierKey]);
             const target = variationIndex === null ? settings : settings.variations[variationIndex];
             if (!target) return;
             target[property] = value;
@@ -2737,7 +2974,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const index = Number(version);
         const upgrade = upgrades[index];
         if (!upgrade) return;
-        const settings = normalizeRollModifierSettings(getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence))[modifierKey]);
+        const settings = normalizeSpecialRollSettings(modifierKey, getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence))[modifierKey]);
         const target = variationIndex === null ? settings : settings.variations[variationIndex];
         if (!target) return;
         target[property] = value;
@@ -2757,14 +2994,42 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const version = button.dataset.powerVersion ?? "base";
         const action = button.dataset.powerSpecialRollAction;
         const index = Number(button.dataset.powerSpecialRollVariationIndex);
-        if (!Object.hasOwn({stabilityRollModifier:1, determinationRollModifier:1, sequenceRollModifier:1}, modifierKey)) return;
+        if (!isSpecialRollModifierKey(modifierKey)) return;
         const originalSystem = this.item.system;
+        const tiedIndex = button.dataset.powerTiedIndex === undefined ? null : Number(button.dataset.powerTiedIndex);
+        if (tiedIndex !== null) {
+            const resource = this._getNewResourceForVersion(version);
+            const tied = resource?.tiedModifiers?.[tiedIndex];
+            if (!tied) return;
+            const settings = normalizeSpecialRollSettings(modifierKey, tied[modifierKey]);
+            if (action === "add") settings.variations.push(createDefaultRollModifierSettings());
+            else if (action === "remove" && Number.isInteger(index) && settings.variations[index]) settings.variations.splice(index, 1);
+            else return;
+            tied[modifierKey] = settings;
+            this._saveScrollPosition();
+            await this._updateNewResource(version, resource);
+            return;
+        }
+        const toggleIndex = button.dataset.powerToggleIndex === undefined ? null : Number(button.dataset.powerToggleIndex);
+        if (toggleIndex !== null) {
+            const toggles = this._getTogglesForVersion(version);
+            const tied = toggles?.[toggleIndex]?.tiedModifiers?.[Number(button.dataset.powerToggleTiedIndex)];
+            if (!tied) return;
+            const settings = normalizeSpecialRollSettings(modifierKey, tied[modifierKey]);
+            if (action === "add") settings.variations.push(createDefaultRollModifierSettings());
+            else if (action === "remove" && Number.isInteger(index) && settings.variations[index]) settings.variations.splice(index, 1);
+            else return;
+            tied[modifierKey] = settings;
+            this._saveScrollPosition();
+            await this._saveTogglesForVersion(version, toggles);
+            return;
+        }
         const upgradeIndex = version === "base" ? -1 : Number(version);
         const sourceUpgrade = upgradeIndex >= 0 ? originalSystem.upgrades?.[upgradeIndex] : null;
         if (upgradeIndex >= 0 && !sourceUpgrade) return;
         const settings = upgradeIndex < 0
-            ? normalizeRollModifierSettings(originalSystem[modifierKey])
-            : normalizeRollModifierSettings(getEffectiveBeyonderPowerVersion(originalSystem, Number(sourceUpgrade.sequence))[modifierKey]);
+            ? normalizeSpecialRollSettings(modifierKey, originalSystem[modifierKey])
+            : normalizeSpecialRollSettings(modifierKey, getEffectiveBeyonderPowerVersion(originalSystem, Number(sourceUpgrade.sequence))[modifierKey]);
         if (action === "add") settings.variations.push(createDefaultRollModifierSettings());
         else if (action === "remove" && Number.isInteger(index) && settings.variations[index]) settings.variations.splice(index, 1);
         else return;
@@ -2830,6 +3095,158 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 systemAfter,
                 Number(upgrade.sequence)
             )
+        });
+    }
+
+    async _updateMovementSpeedIncrease(version, property, value) {
+        if (!Object.hasOwn({flat:1, percent:1}, property) || !Number.isInteger(value) || value < 0 || value > 10000) return;
+        const originalSystem = this.item.system;
+        if (version === "base") {
+            const settings = normalizeMovementSpeedIncrease(originalSystem.movementSpeedIncrease);
+            settings[property] = value;
+            const systemAfter = cloneData(originalSystem);
+            systemAfter.movementSpeedIncrease = settings;
+            systemAfter.movementSpeedIncreaseConfigured = true;
+            systemAfter.upgrades = propagateModifierChangesToLowerVersions(
+                originalSystem,
+                systemAfter,
+                Number(originalSystem.sequence)
+            );
+            await this.item.update({
+                "system.movementSpeedIncrease":settings,
+                "system.movementSpeedIncreaseConfigured":true,
+                "system.upgrades":systemAfter.upgrades
+            });
+            return;
+        }
+
+        const upgrades = cloneData(originalSystem.upgrades);
+        const index = Number(version);
+        const upgrade = upgrades[index];
+        if (!upgrade) return;
+        const settings = normalizeMovementSpeedIncrease(
+            getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence)).movementSpeedIncrease
+        );
+        settings[property] = value;
+        upgrade.movementSpeedIncrease = settings;
+        upgrade.movementSpeedIncreaseConfigured = true;
+        const systemAfter = cloneData(originalSystem);
+        systemAfter.upgrades = upgrades;
+        await this.item.update({
+            "system.upgrades":propagateModifierChangesToLowerVersions(
+                originalSystem,
+                systemAfter,
+                Number(upgrade.sequence)
+            )
+        });
+    }
+
+    async _onTiedItemFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const path = String(field.dataset.powerTiedItemField ?? "");
+        const version = field.dataset.powerVersion ?? "base";
+        if (!path || path.split(".").some(part => !/^(?:[a-zA-Z][a-zA-Z0-9]*|\d+)$/.test(part))) return;
+        let value;
+        if (field.type === "checkbox") value = field.checked;
+        else if (field.type === "number") {
+            const raw = String(field.value ?? "").trim();
+            value = path === "maximumRange" && raw === "" ? null : Number(raw);
+            if (value !== null && !Number.isFinite(value)) return;
+        } else value = String(field.value ?? "");
+        if (path === "itemType" && !["weapon", "armor", "shield", "container", "other"].includes(value)) return;
+        if (path === "damageType" && !DAMAGE_TYPE_OPTIONS.some(option => option.value === value)) return;
+
+        const originalSystem = this.item.system;
+        const updateItem = source => {
+            const settings = normalizeTiedItem(source);
+            foundry.utils.setProperty(settings, path, value);
+            return normalizeTiedItem(settings);
+        };
+        if (version === "base") {
+            const settings = updateItem(originalSystem.tiedItem);
+            const systemAfter = cloneData(originalSystem);
+            systemAfter.tiedItem = settings;
+            systemAfter.tiedItemConfigured = true;
+            systemAfter.upgrades = propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(originalSystem.sequence));
+            this._saveScrollPosition();
+            await this.item.update({
+                "system.tiedItem":settings,
+                "system.tiedItemConfigured":true,
+                "system.upgrades":systemAfter.upgrades
+            });
+            return;
+        }
+        const upgrades = cloneData(originalSystem.upgrades);
+        const index = Number(version);
+        const upgrade = upgrades[index];
+        if (!upgrade) return;
+        const settings = updateItem(getEffectiveBeyonderPowerVersion(originalSystem, Number(upgrade.sequence)).tiedItem);
+        upgrade.tiedItem = settings;
+        upgrade.tiedItemConfigured = true;
+        const systemAfter = cloneData(originalSystem);
+        systemAfter.upgrades = upgrades;
+        this._saveScrollPosition();
+        await this.item.update({
+            "system.upgrades":propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(upgrade.sequence))
+        });
+    }
+
+    async _onTiedItemConfigure(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const kind = button.dataset.powerTiedItemKind;
+        const version = button.dataset.powerVersion ?? "base";
+        const resource = kind === "resource" ? this._getNewResourceForVersion(version) : null;
+        const tiedModifiers = resource?.tiedModifiers ?? [];
+        const toggles = kind === "toggle" ? this._getTogglesForVersion(version) : [];
+        const toggle = kind === "toggle" ? toggles[Number(button.dataset.powerToggleIndex)] : null;
+        const tiedIndex = Number(button.dataset.powerTiedIndex);
+        const tied = kind === "resource"
+            ? tiedModifiers[tiedIndex]
+            : kind === "toggle" ? toggle?.tiedModifiers?.[tiedIndex] : null;
+        const current = kind === "direct"
+            ? getEffectiveBeyonderPowerVersion(this.item.system, version === "base" ? null : Number(this.item.system.upgrades?.[Number(version)]?.sequence)).tiedItem
+            : tied?.tiedItem;
+        if (kind !== "direct" && !tied) return;
+        const configured = await promptTiedItemConfiguration(current, "Configure Tied Item");
+        if (!configured) return;
+        this._saveScrollPosition();
+        if (kind === "direct") {
+            await this._saveTiedItemForVersion(version, configured);
+        } else if (kind === "resource") {
+            tiedModifiers[tiedIndex] = {...tied, tiedItem:configured};
+            await this._updateNewResource(version, {tiedModifiers});
+        } else if (kind === "toggle") {
+            tied.tiedItem = configured;
+            await this._saveTogglesForVersion(version, toggles);
+        }
+    }
+
+    async _saveTiedItemForVersion(version, settings) {
+        const originalSystem = this.item.system;
+        const tiedItem = normalizeTiedItem(settings);
+        if (version === "base") {
+            const systemAfter = cloneData(originalSystem);
+            systemAfter.tiedItem = tiedItem;
+            systemAfter.tiedItemConfigured = true;
+            systemAfter.upgrades = propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(originalSystem.sequence));
+            await this.item.update({
+                "system.tiedItem":tiedItem,
+                "system.tiedItemConfigured":true,
+                "system.upgrades":systemAfter.upgrades
+            });
+            return;
+        }
+        const upgrades = cloneData(originalSystem.upgrades);
+        const upgrade = upgrades[Number(version)];
+        if (!upgrade) return;
+        upgrade.tiedItem = tiedItem;
+        upgrade.tiedItemConfigured = true;
+        const systemAfter = cloneData(originalSystem);
+        systemAfter.upgrades = upgrades;
+        await this.item.update({
+            "system.upgrades":propagateModifierChangesToLowerVersions(originalSystem, systemAfter, Number(upgrade.sequence))
         });
     }
 
@@ -3252,7 +3669,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             poolType:"ability",
             attribute:"strength",
             ability:"talents.Initiative",
-            difficulty:6,
+            difficulty:null,
             successEffect:""
         });
         this._saveScrollPosition();
@@ -3293,10 +3710,11 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
 
         let value = field.value;
         if (property === "difficulty") {
-            value = Number(value);
-            if (!Number.isInteger(value) || value < 3 || value > 10) {
+            const rawDifficulty = String(value ?? "").trim();
+            value = rawDifficulty === "" ? null : Number(rawDifficulty);
+            if (value !== null && (!Number.isInteger(value) || value < 3 || value > 10)) {
                 ui.notifications.warn("Premade roll difficulty must be a whole number from 3 to 10.");
-                field.value = String(roll.difficulty ?? 6);
+                field.value = String(roll.difficulty ?? "");
                 return;
             }
         } else if (property === "poolType") {
@@ -3340,48 +3758,34 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             return;
         }
 
-        const previousUpgrade = upgrades
+        const inheritedVersion = getEffectiveBeyonderPowerVersion(system, sequence);
+        const inheritedUpgrade = upgrades
             .filter(upgrade => Number(upgrade.sequence) > sequence)
             .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
-        const inheritedVersion = getEffectiveBeyonderPowerVersion(system, sequence);
-        const inheritedModifierTypes = [...getPowerModifierTypes(system, previousUpgrade, inheritedVersion)];
-        const inheritedEndOfRoundCard = inheritedVersion.endOfRoundCard;
-        const inheritedIgnoreConditions = inheritedVersion.ignoreConditions;
-        const inheritedOnTheBrinkModifier = inheritedVersion.onTheBrinkModifier;
-        const inheritedNewResource = inheritedVersion.newResource;
+        const inheritedModifierTypes = [...getPowerModifierTypes(system, inheritedUpgrade, inheritedVersion)];
+        const inheritedIgnoreConditions = cloneData(inheritedVersion.ignoreConditions);
+        const inheritedOnTheBrinkModifier = cloneData(inheritedVersion.onTheBrinkModifier);
+        const inheritedEndOfRoundCard = String(inheritedVersion.endOfRoundCard ?? "");
+        const inheritedNewResource = cloneData(inheritedVersion.newResource);
+        const inheritedToggles = cloneData(inheritedVersion.toggles);
+        if (inheritedToggles.length && !inheritedModifierTypes.includes("toggle")) inheritedModifierTypes.push("toggle");
         if (inheritedIgnoreConditions.length && !inheritedModifierTypes.includes("ignoreConditions")) inheritedModifierTypes.push("ignoreConditions");
         if ((inheritedOnTheBrinkModifier.extraDice || inheritedOnTheBrinkModifier.difficultyReduction || inheritedOnTheBrinkModifier.automaticSuccesses) && !inheritedModifierTypes.includes("onTheBrink")) inheritedModifierTypes.push("onTheBrink");
         if (String(inheritedEndOfRoundCard ?? "").trim() && !inheritedModifierTypes.includes("endOfRoundCard")) {
             inheritedModifierTypes.push("endOfRoundCard");
         }
 
-        const inheritedAbilitySettings = previousUpgrade
-            ? cloneData(previousUpgrade.abilityModifiers)
+        const inheritedAbilitySettings = inheritedUpgrade
+            ? cloneData(inheritedUpgrade.abilityModifiers ?? createDefaultAbilityModifiers())
             : migrateBaseSettings(system);
-        const inheritedAttributeSettings = previousUpgrade
-            ? cloneData(previousUpgrade.attributeModifiers ?? createDefaultAttributeModifiers())
+        const inheritedAttributeSettings = inheritedUpgrade
+            ? cloneData(inheritedUpgrade.attributeModifiers ?? createDefaultAttributeModifiers())
             : migrateBaseAttributeSettings(system);
-        const inheritedRollVersion = upgrades
-            .filter(upgrade => Number(upgrade.sequence) > sequence && upgrade.preMadeRollsConfigured === true)
-            .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
-        const inheritedPremadeRolls = cloneData(inheritedRollVersion?.preMadeRolls ?? system.preMadeRolls ?? []);
-        const inheritedIntegrityVersion = upgrades
-            .filter(upgrade => Number(upgrade.sequence) > sequence && upgrade.integrityRecoveryConfigured === true)
-            .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
-        const inheritedIntegrityRecovery = inheritedIntegrityVersion
-            ? normalizeIntegrityRecovery(inheritedIntegrityVersion.integrityRecovery)
-            : normalizeIntegrityRecovery(system.integrityRecovery);
-        const inheritedDamageImmunityVersion = upgrades
-            .filter(upgrade => Number(upgrade.sequence) > sequence && upgrade.damageImmunitiesConfigured === true)
-            .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
-        const inheritedDamageImmunities = cloneData(inheritedDamageImmunityVersion?.damageImmunities ?? system.damageImmunities ?? createDefaultDamageImmunities());
-        const inheritedAttackModifiers = inheritedVersion.attackModifiers;
-        const inheritedDamagePenaltyReduction = inheritedVersion.damagePenaltyReduction;
         upgrades.push({
             sequence,
             description:"",
-            spiritualityCostModifier:Math.trunc(Number(previousUpgrade?.spiritualityCostModifier) || 0),
-            preMadeRolls:inheritedPremadeRolls,
+            spiritualityCostModifier:Math.trunc(Number(inheritedUpgrade?.spiritualityCostModifier) || 0),
+            preMadeRolls:cloneData(inheritedVersion.preMadeRolls),
             preMadeRollsConfigured:true,
             abilityModifiers:inheritedAbilitySettings,
             abilityModifiersConfigured:true,
@@ -3389,22 +3793,52 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
             attributeModifiersConfigured:true,
             modifierTypes:inheritedModifierTypes,
             modifierTypesConfigured:true,
-            attackModifiers:inheritedAttackModifiers,
+            attackModifiers:cloneData(inheritedVersion.attackModifiers),
             attackModifiersConfigured:true,
-            damagePenaltyReduction:inheritedDamagePenaltyReduction,
+            stabilityRollModifier:cloneData(inheritedVersion.stabilityRollModifier),
+            stabilityRollModifierConfigured:true,
+            determinationRollModifier:cloneData(inheritedVersion.determinationRollModifier),
+            determinationRollModifierConfigured:true,
+            sequenceRollModifier:cloneData(inheritedVersion.sequenceRollModifier),
+            sequenceRollModifierConfigured:true,
+            ritualisticMagicRollModifier:cloneData(inheritedVersion.ritualisticMagicRollModifier),
+            ritualisticMagicRollModifierConfigured:true,
+            divinationRollModifier:cloneData(inheritedVersion.divinationRollModifier),
+            divinationRollModifierConfigured:true,
+            unspecifiedRoll:cloneData(inheritedVersion.unspecifiedRoll),
+            unspecifiedRollConfigured:true,
+            sanityPenaltyReduction:cloneData(inheritedVersion.sanityPenaltyReduction),
+            sanityPenaltyReductionConfigured:true,
+            damagePenaltyReduction:cloneData(inheritedVersion.damagePenaltyReduction),
             damagePenaltyReductionConfigured:true,
+            movementSpeedIncrease:cloneData(inheritedVersion.movementSpeedIncrease),
+            movementSpeedIncreaseConfigured:true,
+            tiedItem:cloneData(inheritedVersion.tiedItem),
+            tiedItemConfigured:inheritedVersion.tiedItemConfigured === true,
+            mentalDamageBuffer:Math.max(0, Math.trunc(Number(inheritedVersion.mentalDamageBuffer) || 0)),
+            mentalDamageBufferConfigured:true,
+            digestionTargetReduction:Math.max(0, Math.trunc(Number(inheritedVersion.digestionTargetReduction) || 0)),
+            digestionTargetReductionConfigured:true,
             onTheBrinkModifier:inheritedOnTheBrinkModifier,
             onTheBrinkModifierConfigured:true,
-            integrityRecovery:inheritedIntegrityRecovery,
+            integrityRecovery:normalizeIntegrityRecovery(inheritedVersion.integrityRecovery),
             integrityRecoveryConfigured:true,
-            damageImmunities:inheritedDamageImmunities,
+            damageImmunities:cloneData(inheritedVersion.damageImmunities),
             damageImmunitiesConfigured:true,
+            damageLevelConversions:cloneData(inheritedVersion.damageLevelConversions),
+            damageLevelConversionsConfigured:true,
+            abilityCategoryChanges:cloneData(inheritedVersion.abilityCategoryChanges),
+            abilityCategoryChangesConfigured:true,
             ignoreConditions:inheritedIgnoreConditions,
             ignoreConditionsConfigured:true,
+            attributeCapIncreases:cloneData(inheritedVersion.attributeCapIncreases),
+            attributeCapIncreasesConfigured:true,
             endOfRoundCard:String(inheritedEndOfRoundCard ?? ""),
-            endOfRoundCardConfigured:false,
+            endOfRoundCardConfigured:true,
             newResource:inheritedNewResource,
-            newResourceConfigured:false
+            newResourceConfigured:true,
+            toggles:inheritedToggles,
+            togglesConfigured:true
         });
 
         upgrades.sort((a, b) => Number(b.sequence) - Number(a.sequence));

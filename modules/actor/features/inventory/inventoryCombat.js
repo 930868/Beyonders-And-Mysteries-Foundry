@@ -7,7 +7,7 @@ import {
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
 } from "../../../models/beyonderPower.js";
 import {getConditionActionBlockReason, getEffectiveDeterminationMax, getIntegrityPenalty, getUsableSpirituality, isConditionIgnored} from "../progression/progressionRules.js";
-import {getActorRollModifiers} from "../rolls/rollModifiers.js";
+import {getActorRollModifiers, getActorTiedResourceRollModifiers} from "../rolls/rollModifiers.js";
 import {escapeHTML as escape, safeCount} from "../../../utils.js";
 import {handleSocialTargetRequest} from "../social/socialCombat.js";
 import {getMythicalCreatureForm} from "../mysticism/mythicalCreatureForm.js";
@@ -413,18 +413,41 @@ async function rollDamageResistance(actor, damageAfterArmor, source, damageType)
 }
 
 async function resolveDamageAtTarget(actor, payload) {
-    const rawLevels = safeCount(payload.damageSuccesses);
-    const originalType = Object.hasOwn(DAMAGE_TYPE_LABELS, payload.damageType) ? payload.damageType : "bashing";
+    const rawInputSegments = Array.isArray(payload.damageSegments)
+        ? payload.damageSegments
+        : [{levels:payload.damageSuccesses, damageType:payload.damageType}];
+    const inputByType = new Map();
+    for (const segment of rawInputSegments) {
+        const damageType = Object.hasOwn(DAMAGE_TYPE_LABELS, segment?.damageType) ? segment.damageType : "bashing";
+        const levels = safeCount(segment?.levels);
+        if (levels > 0) inputByType.set(damageType, (inputByType.get(damageType) ?? 0) + levels);
+    }
+    const inputSegments = [...inputByType].map(([damageType, levels]) => ({damageType, levels}));
+    const rawLevels = inputSegments.reduce((total, segment) => total + segment.levels, 0);
+    const originalType = Object.hasOwn(DAMAGE_TYPE_LABELS, payload.damageType) ? payload.damageType : inputSegments[0]?.damageType ?? "bashing";
     const source = `${payload.attackerName} (${payload.weaponName})`;
-    const preparedDamage = await prepareWeaponDamage(actor, rawLevels, originalType, source);
-    if (preparedDamage.cancelled) return {cancelled:true};
-    const damageType = preparedDamage.damageType;
-    const immunitySummary = preparedDamage.selected?.length
-        ? `Damage Immunities: ${preparedDamage.selected.map(rule => `${rule.name}: ${rule.effectLabel}`).join(", ")}. `
+    const preparedParts = [];
+    for (const segment of inputSegments) {
+        const prepared = await prepareWeaponDamage(actor, segment.levels, segment.damageType, source);
+        if (prepared.cancelled) return {cancelled:true};
+        preparedParts.push(prepared);
+    }
+    const selectedImmunities = preparedParts.flatMap(prepared => prepared.selected ?? []);
+    const preparedSegments = preparedParts.flatMap(prepared =>
+        Array.isArray(prepared.segments) && prepared.segments.length
+            ? prepared.segments
+            : [{levels:safeCount(prepared.levels), damageType:prepared.damageType}]
+    ).filter(segment => safeCount(segment.levels) > 0);
+    const damageType = preparedSegments[0]?.damageType ?? originalType;
+    const preparedDamage = {
+        damageType,
+        levels:preparedSegments.reduce((total, segment) => total + safeCount(segment.levels), 0),
+        segments:preparedSegments,
+        selected:selectedImmunities
+    };
+    const immunitySummary = selectedImmunities.length
+        ? `Damage Immunities: ${selectedImmunities.map(rule => `${rule.name}: ${rule.effectLabel}`).join(", ")}. `
         : "";
-    const preparedSegments = Array.isArray(preparedDamage.segments) && preparedDamage.segments.length
-        ? preparedDamage.segments
-        : [{levels:safeCount(preparedDamage.levels), damageType}];
     const adjustedLevels = preparedSegments.reduce((total, segment) => total + safeCount(segment.levels), 0);
     if (!adjustedLevels) {
         return {
@@ -889,7 +912,15 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
     const twoHandedBonus = weapon.system.properties?.twoHanded === true && !isRanged ? 1 : 0;
     const damageModifier = Math.trunc(Number(weapon.system.damageModifier) || 0);
     const damageBasePool = netSuccesses + twoHandedBonus + damageAttribute;
-    if (Math.max(0, damageBasePool + damageModifier) <= 0) {
+    const possibleDamageModifiers = [
+        ...getActorRollModifiers(attacker, null, null, "damage"),
+        ...getActorTiedResourceRollModifiers(attacker, null, null, "weaponDamage")
+    ];
+    const hasPossibleDamageModifier = possibleDamageModifiers.some(modifier =>
+        Number(modifier.attackModifier) !== 0 ||
+        Object.values(modifier.attackDamageLevels ?? {}).some(levels => Number(levels) > 0)
+    );
+    if (Math.max(0, damageBasePool + damageModifier) <= 0 && !hasPossibleDamageModifier) {
         return {cancelled:false, attempted:true, summary:`${weapon.name}: the hit had no damage dice after the Weapon Modifier.`};
     }
 
@@ -910,13 +941,21 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
     });
     if (!damageRoll) return {cancelled:true, attempted:true};
     const damageSuccesses = safeCount(damageRoll.successes);
-    if (!damageSuccesses) return {cancelled:false, attempted:true, summary:`${weapon.name}: hit, but the damage roll caused no damage successes.`};
+    const baseDamageType = defense?.damageType ?? attackDamageType;
+    const damageSegments = [];
+    if (damageSuccesses > 0) damageSegments.push({levels:damageSuccesses, damageType:baseDamageType});
+    for (const [damageType, levels] of Object.entries(damageRoll.attackDamageLevelBonuses ?? {})) {
+        const amount = safeCount(levels);
+        if (amount > 0 && Object.hasOwn(DAMAGE_TYPE_LABELS, damageType)) damageSegments.push({levels:amount, damageType});
+    }
+    if (!damageSegments.length) return {cancelled:false, attempted:true, summary:`${weapon.name}: hit, but the damage roll caused no damage successes.`};
 
     const damage = await requestTargetOwner(target, "inventory-damage-request", {
         attackerName:attacker.name,
         weaponName:weapon.name,
-        damageSuccesses,
-        damageType: defense?.damageType ?? attackDamageType,
+        damageSuccesses:damageSegments.reduce((total, segment) => total + segment.levels, 0),
+        damageSegments,
+        damageType:baseDamageType,
         piercing:weapon.system.properties?.piercing === true
     });
     if (damage?.cancelled) {

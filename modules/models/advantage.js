@@ -4,6 +4,9 @@ import {
     BEYONDER_MODIFIER_TYPES,
     createAttackModifiersSchema,
     createRollModifierSettingsSchema,
+    createTargetedRollModifierSettingsSchema,
+    RITUALISTIC_MAGIC_ROLL_TARGETS,
+    DIVINATION_ROLL_TARGETS,
     createUnspecifiedRollModifierSchema,
     createModifierSchema,
     createDamageImmunitySchema,
@@ -12,13 +15,16 @@ import {
     createIgnoreConditionsSchema,
     createAttributeCapIncreaseSchema,
     createDamagePenaltyReductionSchema,
+    createMovementSpeedIncreaseSchema,
     createSanityPenaltyReductionSchema,
     createOnTheBrinkModifierSchema,
     createIntegrityRecoveryField,
     createNewResourceSchema,
     createPowerToggleSchema,
+    createTiedItemSchema,
     normalizeAttackModifiers,
     normalizeRollModifierSettings,
+    normalizeTargetedRollModifierSettings,
     normalizeUnspecifiedRollModifier,
     normalizeDamagePenaltyReduction,
     normalizeSanityPenaltyReduction,
@@ -109,7 +115,7 @@ export function getSealedArtifactModifierSources(items) {
 }
 
 /** Make configured Advantage, Disadvantage, Transgression, and Derangement roll modifiers available when they match a roll. */
-export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null, rollType = null, rollCategory = null} = {}) {
+export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, attributeKey = null, rollType = null, rollCategory = null, rollSubtype = null} = {}) {
     const itemList = Array.from(items ?? []);
     const applicableItems = itemList
         .filter(item => ["Advantage", "Transgression", "Derangement"].includes(item.type))
@@ -136,9 +142,15 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
             const attackSetting = rollType ? normalizeAttackModifiers(version.attackModifiers)?.[rollType] : null;
             const unspecifiedRoll = normalizeUnspecifiedRollModifier(version.unspecifiedRoll);
             const fullTargetedRoll = rollCategory
-                ? normalizeRollModifierSettings(version[`${rollCategory}RollModifier`])
+                ? (rollCategory === "ritualisticMagic"
+                    ? normalizeTargetedRollModifierSettings(version.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS)
+                    : rollCategory === "divination"
+                        ? normalizeTargetedRollModifierSettings(version.divinationRollModifier, DIVINATION_ROLL_TARGETS)
+                        : normalizeRollModifierSettings(version[`${rollCategory}RollModifier`]))
                 : null;
-            const targetedRoll = fullTargetedRoll ? {...fullTargetedRoll, variations:[]} : null;
+            const hasMatchingSubtype = !["ritualisticMagic", "divination"].includes(rollCategory) ||
+                fullTargetedRoll?.target === "all" || fullTargetedRoll?.target === rollSubtype;
+            const targetedRoll = fullTargetedRoll && hasMatchingSubtype ? {...fullTargetedRoll, variations:[]} : null;
             const damagePenaltyReduction = normalizeDamagePenaltyReduction(version.damagePenaltyReduction);
 
             const primary = {
@@ -163,12 +175,18 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 attackAutomaticSuccesses:attackSetting?.automaticSuccesses ?? 0,
                 attackActiveByDefault:attackSetting?.activeByDefault === true,
                 attackDescription:attackSetting?.description ?? "",
+                attackDamageMode:attackSetting?.damageMode === "level" ? "level" : "roll",
+                attackDamageLevels:attackSetting?.damageMode === "level" ? {...attackSetting.damageLevels} : {},
                 unspecifiedRoll,
                 targetedRoll,
                 damagePenaltyReduction:damagePenaltyReduction.amount,
                 damagePenaltyReductionActiveByDefault:damagePenaltyReduction.activeByDefault,
                 damagePenaltyReductionDescription:damagePenaltyReduction.description,
                 integrityRecovery:normalizeIntegrityRecovery(version.integrityRecovery),
+                tiedItem:String(version.tiedItem?.name ?? "").trim()
+                    ? version.tiedItem
+                    : null,
+                modifierActiveByDefault:String(version.tiedItem?.name ?? "").trim() !== "",
                 allowStandaloneIntegrityRecovery:true,
                 sanityPenaltyReduction:normalizeSanityPenaltyReduction(version.sanityPenaltyReduction),
                 digestionTargetReduction:Math.max(0, Math.trunc(Number(version.digestionTargetReduction) || 0)),
@@ -195,6 +213,8 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 attackAutomaticSuccesses:setting.automaticSuccesses,
                 attackActiveByDefault:setting.activeByDefault === true,
                 attackDescription:setting.description,
+                attackDamageMode:rollType === "damage" && attackSetting?.damageMode === "level" ? "level" : "roll",
+                attackDamageLevels:rollType === "damage" && attackSetting?.damageMode === "level" ? {...setting.damageLevels} : {},
                 unspecifiedRoll:normalizeUnspecifiedRollModifier(null),
                 targetedRoll:null,
                 damagePenaltyReduction:0,
@@ -210,7 +230,7 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
                 endOfRoundCard:"",
                 newResource:normalizeNewResource(null)
             }));
-            const targetedRollVariations = (fullTargetedRoll?.variations ?? []).map((setting, index) => ({
+            const targetedRollVariations = (hasMatchingSubtype ? (fullTargetedRoll?.variations ?? []) : []).map((setting, index) => ({
                 id:`${item.id}:${rollCategory}-roll-variation-${index}`,
                 name:`${item.name} · ${rollCategory[0].toUpperCase()}${rollCategory.slice(1)} Roll variation ${index + 1}`,
                 sourceCategory:primary.sourceCategory,
@@ -314,10 +334,12 @@ export function getApplicableAdvantageRollModifiers(items, {abilityKey = null, a
         .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction !== 0 || item.abilityAutomaticSuccesses !== 0 || item.abilityCategoryChange ||
             item.integrityRecovery.enabled === true ||
             item.attackModifier !== 0 || item.attackDifficultyReduction !== 0 || item.attackAutomaticSuccesses !== 0 ||
+            Object.values(item.attackDamageLevels ?? {}).some(levels => Number(levels) > 0) ||
             item.unspecifiedRoll.modifier !== 0 || item.unspecifiedRoll.difficultyReduction !== 0 || item.unspecifiedRoll.automaticSuccesses !== 0 ||
             item.unspecifiedRoll.additionalRules.some(rule => rule.modifier !== 0 || rule.difficultyReduction !== 0 || rule.automaticSuccesses !== 0) ||
             item.targetedRoll?.modifier || item.targetedRoll?.difficultyReduction || item.targetedRoll?.automaticSuccesses ||
             item.damagePenaltyReduction > 0 ||
+            Boolean(item.tiedItem?.name) ||
             item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice));
 }
 
@@ -347,9 +369,12 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             attributeModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
             attackModifiers:createAttackModifiersSchema(),
             attackModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
+            lossOfControlRollModifier:createRollModifierSettingsSchema(),
             stabilityRollModifier:createRollModifierSettingsSchema(),
             determinationRollModifier:createRollModifierSettingsSchema(),
             sequenceRollModifier:createRollModifierSettingsSchema(),
+            ritualisticMagicRollModifier:createTargetedRollModifierSettingsSchema(RITUALISTIC_MAGIC_ROLL_TARGETS),
+            divinationRollModifier:createTargetedRollModifierSettingsSchema(DIVINATION_ROLL_TARGETS),
             sanityPenaltyReduction:createSanityPenaltyReductionSchema(),
             sanityPenaltyReductionConfigured:new fields.BooleanField({required:true, initial:false}),
             unspecifiedRoll:createUnspecifiedRollModifierSchema(),
@@ -358,6 +383,10 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             onTheBrinkModifierConfigured:new fields.BooleanField({required:true, initial:false}),
             damagePenaltyReduction:createDamagePenaltyReductionSchema(),
             damagePenaltyReductionConfigured:new fields.BooleanField({required:true, initial:false}),
+            movementSpeedIncrease:createMovementSpeedIncreaseSchema(),
+            movementSpeedIncreaseConfigured:new fields.BooleanField({required:true, initial:false}),
+            tiedItem:createTiedItemSchema(),
+            tiedItemConfigured:new fields.BooleanField({required:true, initial:false}),
             mentalDamageBuffer:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
             mentalDamageBufferConfigured:new fields.BooleanField({required:true, initial:false}),
             digestionTargetReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, initial:0}),

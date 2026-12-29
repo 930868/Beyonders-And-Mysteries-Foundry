@@ -105,6 +105,7 @@ import {
 } from "./features/combat/combatPosition.js";
 import {requestTargetOwner} from "./features/combat/targetOwnerRequests.js";
 import {COMBAT_MANEUVER_OPTIONS, reloadWeapon, runWeaponAttack, useCombatManeuver} from "./features/inventory/inventoryCombat.js";
+import {grantTiedItem, syncConditionalTiedItems} from "./features/inventory/tiedItems.js";
 import {SOCIAL_ATTACK_VECTORS, SOCIAL_CONDITION_OPTIONS, SOCIAL_MANEUVER_OPTIONS, rollSocialInitiative, runSocialAttack} from "./features/social/socialCombat.js";
 import {getComposureTrack} from "./features/social/socialCombatRules.js";
 import {getWeaponRangeMeters, INVENTORY_DAMAGE_TYPES, WEAPON_PROPERTIES} from "../models/inventoryItems.js";
@@ -1347,27 +1348,19 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             this.actor.getFlag("Beyond", "favoriteBeyonderPowers") ?? []
         );
         const toggleStates = this.actor.getFlag("Beyond", POWER_TOGGLE_STATES_FLAG) ?? {};
-        const toggleSources = Array.from(this.actor.items ?? []).flatMap(item => {
-            const activeVersion = item.type === "BeyonderPower"
-                ? getEffectiveBeyonderPowerVersion(item.system, currentSequence)
-                : null;
-            const toggles = activeVersion?.toggles ?? normalizePowerToggles(item.system?.toggles);
-            const premadeRolls = activeVersion?.preMadeRolls ?? [];
-            return toggles.map((toggle, index) => {
+        const makeToggleContexts = (item, configuredToggles, premadeRolls = []) =>
+            normalizePowerToggles(configuredToggles).map((toggle, index) => {
                 const rollIndex = Number(toggle.rollIndex);
                 const linkedRoll = toggle.rollIndex !== "" && Number.isInteger(rollIndex) ? premadeRolls[rollIndex] : null;
                 return {
                     key:`${item.id}:${toggle.id}`,
                     name:String(toggle.name ?? "").trim() || `Toggle ${index + 1}`,
-                    sourceName:item.name,
-                    sourceType:item.type === "BeyonderPower" ? "Power" : item.type,
                     isActive:toggleStates[`${item.id}:${toggle.id}`] === true,
-                    hasRollTrigger:Boolean(linkedRoll),
-                    rollTriggerName:linkedRoll ? String(linkedRoll.name ?? "").trim() || `Premade Roll ${rollIndex + 1}` : ""
+                    rollTriggerTitle:linkedRoll
+                        ? `Turns on after a successful ${String(linkedRoll.name ?? "").trim() || `Premade Roll ${rollIndex + 1}`} roll`
+                        : "Manual toggle"
                 };
             });
-        });
-        context.powerToggles = toggleSources;
         context.beyonderPowers = this.actor.items
             .filter(item => item.type === "BeyonderPower")
             .map(item => {
@@ -1406,6 +1399,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     pathwayName:item.system.pathwayName,
                     description:item.system.description,
                     tags:normalizeBeyonderPowerTags(item.system.tags),
+                    toggles:makeToggleContexts(item, activeVersion.toggles, activeVersion.preMadeRolls),
                     newResource:activeVersion.newResource,
                     activeVersionSequence:activeVersion.sequence,
                     activeVersionLabel:activeVersion.isUpgrade
@@ -1571,6 +1565,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     id:item.id,
                     name:item.name,
                     description:item.system.description,
+                    toggles:makeToggleContexts(item, item.system.toggles),
                     typeLabel:polarity === "disadvantage" ? "Disadvantage" : "Advantage",
                     points,
                     pointsLabel:`${points > 0 ? "+" : ""}${points}`,
@@ -3581,6 +3576,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 abilityValue,
                 difficulty:baseDifficulty,
                 label:"Divination",
+                rollCategory:"divination",
+                rollSubtype:method.value,
                 baseLabel:abilityDefinition.label,
                 bonusLabel:"Ability Bonus",
                 actor:this.actor,
@@ -4043,6 +4040,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 fixedSpiritualityCost:starting ? rules.spiritualityCost : 0,
                 fixedSpiritualityCostLabel:"Ritual",
                 label:`Ritual · ${step.rollLabel}`,
+                rollCategory:"ritualisticMagic",
+                rollSubtype:stepKey,
                 extraDialogContent:`<p class="ritual-roll-note">Gap penalty: -${rules.dicePenalty} dice.${missingPenalty ? ` Missing components: -${missingPenalty} dice.` : ""}${honorificBonus ? ` Honorific names: +${honorificBonus} dice.` : ""} ${foundry.utils.escapeHTML(notes[stepKey] ?? "")}</p>`,
                 successDescription:notes[stepKey] ?? "Each success contributes to the ritual's success target."
             });
@@ -4990,6 +4989,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const spent = await this._spendPowerSpirituality(power);
         if (!spent) return;
 
+        if (String(activeVersion.tiedItem?.name ?? "").trim()) {
+            try {
+                await grantTiedItem(this.actor, activeVersion.tiedItem, `direct:${power.id}:${activeVersion.sequence}`);
+            } catch (error) {
+                console.error("Beyond | Could not grant a Tied Item from Power use", error);
+                ui.notifications.error(`The Power was used, but ${activeVersion.tiedItem.name} could not be added to the inventory.`);
+            }
+        }
+
         this._saveScrollPosition();
         const integrityRecoveryResult = await applyConfiguredIntegrityRecovery(this.actor, [{
             id:power.id,
@@ -5401,7 +5409,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                             ? "Effective Determination"
                             : "Sequence Points";
                 const name = String(roll.name || poolLabel);
-                return `<option value="${index}">${foundry.utils.escapeHTML(name)} · Difficulty ${Number(roll.difficulty) || 6}</option>`;
+                return `<option value="${index}">${foundry.utils.escapeHTML(name)} · ${roll.difficulty == null ? "Choose difficulty" : "Difficulty " + roll.difficulty}</option>`;
             }).join("");
             const selection = await foundry.applications.api.DialogV2.input({
                 window:{title:`Roll ${power.name}`},
@@ -5597,10 +5605,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         : null,
                     attributeModifiers,
                     integrityRecovery:effectiveVersion.integrityRecovery,
+                    tiedItem:String(effectiveVersion.tiedItem?.name ?? "").trim() ? effectiveVersion.tiedItem : null,
+                    modifierActiveByDefault:String(effectiveVersion.tiedItem?.name ?? "").trim() !== "",
                     versionSequence:getEffectivePowerSequence(item.system, currentSequence)
                 };
             })
-            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction !== 0 || item.abilityAutomaticSuccesses !== 0 || item.abilityCategoryChange || item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice))
+            .filter(item => item.abilityModifier !== 0 || item.abilityDifficultyReduction !== 0 || item.abilityAutomaticSuccesses !== 0 || item.abilityCategoryChange ||
+                Boolean(item.tiedItem?.name) ||
+                item.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice))
             : [];
         if (hasAbilityBase || hasAttributeBase) {
             relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
@@ -5615,12 +5627,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             abilityValue,
             sheetBonus,
             situational:0,
-            difficulty:Number(premadeRoll.difficulty) || 6,
+            difficulty:premadeRoll.difficulty ?? null,
             label:rollLabel,
             actor:this.actor,
             fixedSpiritualityCost:spiritualityCost,
             allowFixedSpiritualityCostToggle:true,
             allowSpiritualitySpending:true,
+            allowExtendedRoll:true,
             maxPool:100,
             allowDifficultyEdit:true,
             baseLabel,
@@ -5641,6 +5654,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             },
             integrityRecoveryRollIndex:String(rollIndex)
         });
+        if (rollResult && String(activeVersion.tiedItem?.name ?? "").trim()) {
+            try {
+                await grantTiedItem(this.actor, activeVersion.tiedItem, `direct:${power.id}:${activeVersion.sequence}`);
+            } catch (error) {
+                console.error("Beyond | Could not grant a Tied Item from Power roll", error);
+                ui.notifications.error(`The Power roll completed, but ${activeVersion.tiedItem.name} could not be added to the inventory.`);
+            }
+        }
         if (Number(rollResult?.successes) > 0) {
             await this._activatePowerTogglesForRoll(power, activeVersion, rollIndex);
         }
@@ -5918,6 +5939,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             allowWhenActionBlocked:true,
             isLossOfControlRoll:true,
             isDeterminationRoll:true,
+            rollCategory:"lossOfControl",
             extraDialogContent,
             hideDifficultyControl:true,
             dialogClasses:["beyond-progression-dialog"],
@@ -6184,6 +6206,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             await this._updateActorWithoutSheetRender({
                 [`flags.Beyond.${NEW_RESOURCE_VALUES_FLAG}`]:{...this._newResourceAmounts}
             });
+            await syncConditionalTiedItems(this.actor);
             if (!this._pendingFastActorUpdate) this._newResourceAmounts = null;
         } catch (error) {
             console.error("Beyond | Could not update a New Resource amount", error);
@@ -6205,13 +6228,16 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const key = String(event.currentTarget.dataset.powerToggleState ?? "");
         if (!key || !key.includes(":")) return;
         this._saveScrollPosition();
+        event.currentTarget.closest(".actor-power-toggle-control")?.classList.toggle("active", event.currentTarget.checked);
         const states = {...(this.actor.getFlag("Beyond", POWER_TOGGLE_STATES_FLAG) ?? {})};
         if (event.currentTarget.checked) states[key] = true;
         else states[key] = false;
         try {
             await this.actor.setFlag("Beyond", POWER_TOGGLE_STATES_FLAG, states);
+            await syncConditionalTiedItems(this.actor);
         } catch (error) {
             event.currentTarget.checked = !event.currentTarget.checked;
+            event.currentTarget.closest(".actor-power-toggle-control")?.classList.toggle("active", event.currentTarget.checked);
             console.error("Beyond | Could not change Power Toggle state", error);
             ui.notifications.error("Could not update this Toggle.");
         }
@@ -6226,6 +6252,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         for (const toggle of activated) states[`${power.id}:${toggle.id}`] = true;
         try {
             await this.actor.setFlag("Beyond", POWER_TOGGLE_STATES_FLAG, states);
+            await syncConditionalTiedItems(this.actor);
+            const activatedKeys = new Set(activated.map(toggle => `${power.id}:${toggle.id}`));
+            this.element.querySelectorAll("[data-power-toggle-state]").forEach(input => {
+                if (!activatedKeys.has(String(input.dataset.powerToggleState ?? ""))) return;
+                input.checked = true;
+                input.closest(".actor-power-toggle-control")?.classList.add("active");
+            });
         } catch (error) {
             console.error("Beyond | Could not activate a Power Toggle after a successful roll", error);
             ui.notifications.warn("The roll succeeded, but its Toggle could not be activated.");
@@ -7793,6 +7826,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (interludeCatFooter) interludeCatFooter.hidden = activePage !== "interlude";
 
         preserveSheetViewState(this);
+        if (!this._tiedItemSyncPending) {
+            this._tiedItemSyncPending = syncConditionalTiedItems(this.actor)
+                .catch(error => console.error("Beyond | Could not synchronize active Tied Items", error))
+                .finally(() => { this._tiedItemSyncPending = null; });
+        }
         this._bindBeyonderPowerListFilters();
 
         const characterCreation = this.element.querySelector("[data-character-creation]");
@@ -7904,6 +7942,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             input.addEventListener("change", event => void this._onNewResourceCurrentChange(event));
         });
         this.element.querySelectorAll("[data-power-toggle-state]").forEach(input => {
+            input.closest(".actor-power-toggle-control")?.addEventListener("click", event => event.stopPropagation());
             input.addEventListener("change", event => void this._onPowerToggleStateChange(event));
         });
 

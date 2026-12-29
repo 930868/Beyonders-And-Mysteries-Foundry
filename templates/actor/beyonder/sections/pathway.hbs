@@ -166,6 +166,16 @@
                                 <details class="pathway-trait-card" data-view-state-key="pathway-trait-{{trait.id}}">
                                     <summary>
                                         <span><strong>{{trait.name}} &middot; {{trait.pointsLabel}} </strong></span>
+                                        {{#if trait.toggles.length}}
+                                            <span class="actor-power-toggle-list pathway-trait-toggle-list" aria-label="Advantage toggles">
+                                                {{#each trait.toggles as |toggle|}}
+                                                    <label class="actor-power-toggle-control {{#if toggle.isActive}}active{{/if}}" title="{{toggle.rollTriggerTitle}}">
+                                                        <input type="checkbox" data-power-toggle-state="{{toggle.key}}" aria-label="{{toggle.name}}" {{#if toggle.isActive}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                        <span>{{toggle.name}}</span>
+                                                    </label>
+                                                {{/each}}
+                                            </span>
+                                        {{/if}}
                                     </summary>
                                     <div class="pathway-trait-card-content">
                                         {{#if trait.description}}<p>{{trait.description}}</p>{{else}}<p class="empty">No description.</p>{{/if}}
@@ -212,6 +222,16 @@
                                 <details class="pathway-trait-card" data-view-state-key="pathway-trait-{{trait.id}}">
                                     <summary>
                                         <span><strong>{{trait.name}}</strong><small>{{trait.typeLabel}} &middot; {{trait.pointsLabel}} points</small></span>
+                                        {{#if trait.toggles.length}}
+                                            <span class="actor-power-toggle-list pathway-trait-toggle-list" aria-label="Disadvantage toggles">
+                                                {{#each trait.toggles as |toggle|}}
+                                                    <label class="actor-power-toggle-control {{#if toggle.isActive}}active{{/if}}" title="{{toggle.rollTriggerTitle}}">
+                                                        <input type="checkbox" data-power-toggle-state="{{toggle.key}}" aria-label="{{toggle.name}}" {{#if toggle.isActive}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                        <span>{{toggle.name}}</span>
+                                                    </label>
+                                                {{/each}}
+                                            </span>
+                                        {{/if}}
                                     </summary>
                                     <div class="pathway-trait-card-content">
                                         {{#if trait.description}}<p>{{trait.description}}</p>{{else}}<p class="empty">No description.</p>{{/if}}

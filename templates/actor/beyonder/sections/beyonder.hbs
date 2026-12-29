@@ -18,23 +18,6 @@
                 </div>
             </details>
 
-            {{#if powerToggles.length}}
-            <section class="power-toggle-list" data-view-state-key="power-toggles">
-                <h2>Toggle Effects</h2>
-                <div class="power-toggle-grid">
-                    {{#each powerToggles as |toggle|}}
-                    <label class="power-toggle-entry {{#if toggle.isActive}}active{{/if}}">
-                        <input type="checkbox" data-power-toggle-state="{{toggle.key}}" {{#if toggle.isActive}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
-                        <span class="power-toggle-copy">
-                            <strong>{{toggle.name}}</strong>
-                            <small>{{toggle.sourceName}}{{#if toggle.hasRollTrigger}} · Turns on after a successful {{toggle.rollTriggerName}} roll{{else}} · Manual toggle{{/if}}</small>
-                        </span>
-                    </label>
-                    {{/each}}
-                </div>
-            </section>
-            {{/if}}
-
             <section class="beyonder-power-list">
                 <h2>Beyonder Powers</h2>
 
@@ -86,13 +69,21 @@
                                         <span>{{#if power.pathwayName}}{{power.pathwayName}} - {{/if}}S.{{power.sequence}}</span>
                                     </div>
                                     <span class="beyonder-power-card-summary-actions">
+                                        {{#if power.toggles.length}}
+                                            <span class="actor-power-toggle-list" aria-label="Power toggles">
+                                                {{#each power.toggles as |toggle|}}
+                                                    <label class="actor-power-toggle-control {{#if toggle.isActive}}active{{/if}}" title="{{toggle.rollTriggerTitle}}">
+                                                        <input type="checkbox" data-power-toggle-state="{{toggle.key}}" aria-label="{{toggle.name}}" {{#if toggle.isActive}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                        <span>{{toggle.name}}</span>
+                                                    </label>
+                                                {{/each}}
+                                            </span>
+                                        {{/if}}
                                         {{#if power.preMadeRolls.length}}
                                             <button type="button" class="beyonder-power-quick-roll" data-roll-premade-power="{{power.id}}" title="Roll {{power.name}}" aria-label="Roll {{power.name}}" {{#if power.spiritualityCost}}{{#unless @root.editable}}disabled{{/unless}}{{/if}}>Roll</button>
                                         {{/if}}
                                         {{#unless power.preMadeRolls.length}}
-                                            {{#if power.spiritualityCost}}
-                                                <button type="button" class="beyonder-power-quick-roll" data-use-beyonder-power="{{power.id}}" title="Use {{power.name}} for {{power.spiritualityCost}} Spirituality" {{#unless @root.editable}}disabled{{/unless}}>Use</button>
-                                            {{/if}}
+                                            <button type="button" class="beyonder-power-quick-roll" data-use-beyonder-power="{{power.id}}" title="{{#if power.spiritualityCost}}Use {{power.name}} for {{power.spiritualityCost}} Spirituality{{else}}Use {{power.name}}{{/if}}" {{#if power.spiritualityCost}}{{#unless @root.editable}}disabled{{/unless}}{{/if}}>Use</button>
                                         {{/unless}}
                                         <span class="beyonder-power-expand-indicator" aria-hidden="true"></span>
                                     </span>

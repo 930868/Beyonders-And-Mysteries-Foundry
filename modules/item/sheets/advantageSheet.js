@@ -17,11 +17,15 @@ import {
     createDefaultDamageImmunities,
     createDefaultDamageLevelConversions,
     createDefaultAttackModifiers,
+    createDefaultAttackModifierVariation,
     createDefaultUnspecifiedRollModifier,
     createDefaultRollModifierSettings,
+    createDefaultTargetedRollModifierSettings,
     createDefaultDamagePenaltyReduction,
+    createDefaultMovementSpeedIncrease,
     createDefaultSanityPenaltyReduction,
     createDefaultOnTheBrinkModifier,
+    createDefaultTiedItem,
     createDefaultIntegrityRecoveryEntry,
     createDefaultNewResource,
     createDefaultAdditionalResource,
@@ -31,7 +35,12 @@ import {
     normalizeAttackModifiers,
     normalizeUnspecifiedRollModifier,
     normalizeRollModifierSettings,
+    normalizeTargetedRollModifierSettings,
+    RITUALISTIC_MAGIC_ROLL_TARGETS,
+    DIVINATION_ROLL_TARGETS,
     normalizeDamagePenaltyReduction,
+    normalizeMovementSpeedIncrease,
+    normalizeTiedItem,
     normalizeSanityPenaltyReduction,
     normalizeOnTheBrinkModifier,
     normalizeDamageImmunities,
@@ -58,32 +67,68 @@ import {
     buildIgnoreConditionOptions,
     changeIgnoreConditionEntries,
     setIgnoreConditionLevel,
+    makeAttackModifierTrackContext,
     makeNewResourceContext,
     makePowerToggleContext,
     makeIntegrityRecoveryContext,
     makeAttributeCapIncreaseContext,
+    makeTiedItemContext,
     bindModifierTypeSearch,
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
+import {promptTiedItemConfiguration} from "../tiedItemDialog.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ItemSheetV2} = foundry.applications.sheets;
 
+function normalizeSpecialRollSettings(modifierKey, source) {
+    if (modifierKey === "ritualisticMagicRollModifier") return normalizeTargetedRollModifierSettings(source, RITUALISTIC_MAGIC_ROLL_TARGETS);
+    if (modifierKey === "divinationRollModifier") return normalizeTargetedRollModifierSettings(source, DIVINATION_ROLL_TARGETS);
+    return normalizeRollModifierSettings(source);
+}
+
+function createDefaultSpecialRollSettings(modifierKey) {
+    return ["ritualisticMagicRollModifier", "divinationRollModifier"].includes(modifierKey)
+        ? createDefaultTargetedRollModifierSettings()
+        : createDefaultRollModifierSettings();
+}
+
+function isSpecialRollModifierKey(modifierKey) {
+    return Object.hasOwn({
+        lossOfControlRollModifier:1,
+        stabilityRollModifier:1,
+        determinationRollModifier:1,
+        sequenceRollModifier:1,
+        ritualisticMagicRollModifier:1,
+        divinationRollModifier:1
+    }, modifierKey);
+}
+
+function getSpecialRollTargetChoices(modifierKey) {
+    return modifierKey === "ritualisticMagicRollModifier"
+        ? RITUALISTIC_MAGIC_ROLL_TARGETS
+        : modifierKey === "divinationRollModifier" ? DIVINATION_ROLL_TARGETS : null;
+}
+
 export function getModifierTypes(system) {
     const types = new Set(Array.from(system?.modifierTypes ?? []));
     for (const [type, property] of [
+        ["lossOfControlRoll", "lossOfControlRollModifier"],
         ["stabilityRoll", "stabilityRollModifier"],
         ["determinationRoll", "determinationRollModifier"],
-        ["sequenceRoll", "sequenceRollModifier"]
+        ["sequenceRoll", "sequenceRollModifier"],
+        ["ritualisticMagicRoll", "ritualisticMagicRollModifier"],
+        ["divinationRoll", "divinationRollModifier"]
     ]) {
-        const setting = normalizeRollModifierSettings(system?.[property]);
-        if (setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.description ||
-            setting.variations.some(variation => variation.modifier || variation.difficultyReduction || variation.automaticSuccesses || variation.description)) types.add(type);
+        const setting = normalizeSpecialRollSettings(property, system?.[property]);
+        if (setting.modifier || setting.difficultyReduction || setting.automaticSuccesses || setting.activeByDefault || setting.description ||
+            setting.variations.some(variation => variation.modifier || variation.difficultyReduction || variation.automaticSuccesses || variation.activeByDefault || variation.description)) types.add(type);
     }
     if (Number(system?.digestionTargetReduction) > 0) {
         types.add("reduceDigestionTarget");
     }
     if (system?.modifierTypesConfigured === true) {
+        if (system?.tiedItemConfigured === true || String(system?.tiedItem?.name ?? "").trim()) types.add("tiedItem");
         const unspecifiedRoll = normalizeUnspecifiedRollModifier(system?.unspecifiedRoll);
         if (unspecifiedRoll.modifier || unspecifiedRoll.difficultyReduction || unspecifiedRoll.automaticSuccesses || unspecifiedRoll.description ||
             unspecifiedRoll.additionalRules.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses || rule.description)) types.add("unspecifiedRoll");
@@ -91,6 +136,8 @@ export function getModifierTypes(system) {
         if (normalizeAttributeCapIncreases(system?.attributeCapIncreases).length) types.add("increaseAttributeCap");
         const brinkModifier = normalizeOnTheBrinkModifier(system?.onTheBrinkModifier);
         if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
+        const movementSpeedIncrease = normalizeMovementSpeedIncrease(system?.movementSpeedIncrease);
+        if (movementSpeedIncrease.flat > 0 || movementSpeedIncrease.percent > 0) types.add("movementSpeedIncrease");
         if (String(system?.newResource?.name ?? "").trim() || (system?.newResource?.additionalResources ?? []).some(resource => String(resource?.name ?? "").trim())) types.add("newResource");
         if (normalizePowerToggles(system?.toggles).length) types.add("toggle");
         return types;
@@ -108,6 +155,8 @@ export function getModifierTypes(system) {
     if (system?.integrityRecovery?.enabled === true) types.add("integrityRecovery");
     const damagePenaltyReduction = normalizeDamagePenaltyReduction(system?.damagePenaltyReduction);
     if (system?.damagePenaltyReductionConfigured === true || damagePenaltyReduction.amount > 0 || damagePenaltyReduction.description) types.add("reduceDamagePenalty");
+    const movementSpeedIncrease = normalizeMovementSpeedIncrease(system?.movementSpeedIncrease);
+    if (movementSpeedIncrease.flat > 0 || movementSpeedIncrease.percent > 0) types.add("movementSpeedIncrease");
     if (Number(system?.mentalDamageBuffer) > 0) types.add("mentalDamageBuffer");
     const immunities = normalizeDamageImmunities(system?.damageImmunities);
     if (Object.values(immunities).some(entry => entry.rules.length > 0)) types.add("damageImmunities");
@@ -118,6 +167,7 @@ export function getModifierTypes(system) {
     if (String(system?.endOfRoundCard ?? "").trim()) types.add("endOfRoundCard");
     const brinkModifier = normalizeOnTheBrinkModifier(system?.onTheBrinkModifier);
     if (brinkModifier.extraDice || brinkModifier.difficultyReduction || brinkModifier.automaticSuccesses) types.add("onTheBrink");
+    if (system?.tiedItemConfigured === true || String(system?.tiedItem?.name ?? "").trim()) types.add("tiedItem");
     if (String(system?.newResource?.name ?? "").trim() || (system?.newResource?.additionalResources ?? []).some(resource => String(resource?.name ?? "").trim())) types.add("newResource");
     if (normalizePowerToggles(system?.toggles).length) types.add("toggle");
     return types;
@@ -162,12 +212,19 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         context.system = system;
         context.isModifierMark = ["Transgression", "Derangement"].includes(this.item.type);
         context.integrityRecovery = makeIntegrityRecoveryContext(system.integrityRecovery);
-        context.attackModifiers = normalizeAttackModifiers(system.attackModifiers);
+        context.attackModifiers = makeAttackModifierTrackContext(normalizeAttackModifiers(system.attackModifiers));
         context.unspecifiedRoll = normalizeUnspecifiedRollModifier(system.unspecifiedRoll);
+        context.lossOfControlRollModifier = normalizeRollModifierSettings(system.lossOfControlRollModifier);
         context.stabilityRollModifier = normalizeRollModifierSettings(system.stabilityRollModifier);
         context.determinationRollModifier = normalizeRollModifierSettings(system.determinationRollModifier);
         context.sequenceRollModifier = normalizeRollModifierSettings(system.sequenceRollModifier);
+        context.ritualisticMagicRollModifier = normalizeTargetedRollModifierSettings(system.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS);
+        context.divinationRollModifier = normalizeTargetedRollModifierSettings(system.divinationRollModifier, DIVINATION_ROLL_TARGETS);
+        context.ritualisticMagicTargetOptions = Object.entries(RITUALISTIC_MAGIC_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:context.ritualisticMagicRollModifier.target === value}));
+        context.divinationTargetOptions = Object.entries(DIVINATION_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:context.divinationRollModifier.target === value}));
         context.damagePenaltyReduction = normalizeDamagePenaltyReduction(system.damagePenaltyReduction);
+        context.movementSpeedIncrease = normalizeMovementSpeedIncrease(system.movementSpeedIncrease);
+        context.tiedItem = makeTiedItemContext(system.tiedItem);
         context.mentalDamageBuffer = Math.max(0, Math.min(100, Math.trunc(Number(system.mentalDamageBuffer) || 0)));
         context.sanityPenaltyReduction = normalizeSanityPenaltyReduction(system.sanityPenaltyReduction);
         context.onTheBrinkModifier = normalizeOnTheBrinkModifier(system.onTheBrinkModifier);
@@ -264,6 +321,19 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         });
         this.element.querySelectorAll("[data-advantage-damage-penalty-reduction]").forEach(field => {
             field.addEventListener("change", event => void this._onDamagePenaltyReductionChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-movement-speed-increase]").forEach(field => {
+            field.addEventListener("change", event => void this._onMovementSpeedIncreaseChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-tied-item-field]").forEach(field => {
+            field.addEventListener("change", event => void this._onTiedItemFieldChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-tied-item-configure]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this._onTiedItemConfigure(event);
+            });
         });
         this.element.querySelectorAll("[data-advantage-mental-damage-buffer]").forEach(field => {
             field.addEventListener("change", event => void this._onMentalDamageBufferChange(event));
@@ -667,16 +737,26 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
                 ? createDefaultUnspecifiedRollModifier()
                 : normalizeUnspecifiedRollModifier(this.item.system.unspecifiedRoll);
             update["system.unspecifiedRollConfigured"] = true;
-        } else if (Object.hasOwn({stabilityRoll:1, determinationRoll:1, sequenceRoll:1}, type)) {
+        } else if (Object.hasOwn({lossOfControlRoll:1, stabilityRoll:1, determinationRoll:1, sequenceRoll:1, ritualisticMagicRoll:1, divinationRoll:1}, type)) {
             const property = `${type}Modifier`;
             update[`system.${property}`] = action === "remove"
-                ? createDefaultRollModifierSettings()
-                : normalizeRollModifierSettings(this.item.system[property]);
+                ? createDefaultSpecialRollSettings(property)
+                : normalizeSpecialRollSettings(property, this.item.system[property]);
         } else if (type === "reduceDamagePenalty") {
             update["system.damagePenaltyReduction"] = action === "remove"
                 ? createDefaultDamagePenaltyReduction()
                 : normalizeDamagePenaltyReduction(this.item.system.damagePenaltyReduction);
             update["system.damagePenaltyReductionConfigured"] = true;
+        } else if (type === "movementSpeedIncrease") {
+            update["system.movementSpeedIncrease"] = action === "remove"
+                ? createDefaultMovementSpeedIncrease()
+                : normalizeMovementSpeedIncrease(this.item.system.movementSpeedIncrease);
+            update["system.movementSpeedIncreaseConfigured"] = true;
+        } else if (type === "tiedItem") {
+            update["system.tiedItem"] = action === "remove"
+                ? createDefaultTiedItem()
+                : normalizeTiedItem(this.item.system.tiedItem);
+            update["system.tiedItemConfigured"] = action !== "remove";
         } else if (type === "mentalDamageBuffer") {
             update["system.mentalDamageBuffer"] = action === "remove"
                 ? 0
@@ -743,16 +823,27 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         if (!this.isEditable) return;
         const field = event.currentTarget;
         const track = field.dataset.advantageAttackTrack;
-        const property = field.dataset.advantageAttackModifier;
+        let property = field.dataset.advantageAttackModifier;
         const variationIndex = field.dataset.advantageAttackVariationIndex === undefined
             ? null
             : Number(field.dataset.advantageAttackVariationIndex);
         if (!Object.hasOwn({attack:1, damage:1}, track) ||
-            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property) ||
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1, damageMode:1, damageLevel:1}, property) ||
             (variationIndex !== null && (!Number.isInteger(variationIndex) || variationIndex < 0))) return;
         let value;
         if (property === "activeByDefault") value = field.checked;
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else if (property === "damageMode") {
+            if (track !== "damage" || !["roll", "level"].includes(field.value)) return;
+            value = field.value;
+        }
+        else if (property === "damageLevel") {
+            const damageType = field.dataset.advantageDamageType;
+            value = Number(field.value);
+            if (track !== "damage" || !DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType) ||
+                !Number.isInteger(value) || value < 0 || value > 100) return;
+            property = `damageLevels.${damageType}`;
+        }
         else {
             value = Number(field.value);
             const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
@@ -766,7 +857,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const settings = normalizeAttackModifiers(this.item.system.attackModifiers);
         const target = variationIndex === null ? settings[track] : settings[track].variations[variationIndex];
         if (!target) return;
-        target[property] = value;
+        foundry.utils.setProperty(target, property, value);
         this._saveScrollPosition();
         try {
             await this.item.update({
@@ -789,7 +880,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const index = Number(button.dataset.advantageAttackVariationIndex);
         if (!Object.hasOwn({attack:1, damage:1}, track)) return;
         const settings = normalizeAttackModifiers(this.item.system.attackModifiers);
-        if (action === "add") settings[track].variations.push(createDefaultRollModifierSettings());
+        if (action === "add") settings[track].variations.push(createDefaultAttackModifierVariation(track));
         else if (action === "remove" && Number.isInteger(index) && settings[track].variations[index]) settings[track].variations.splice(index, 1);
         else return;
         this._saveScrollPosition();
@@ -917,12 +1008,17 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const variationIndex = field.dataset.advantageSpecialRollVariationIndex === undefined
             ? null
             : Number(field.dataset.advantageSpecialRollVariationIndex);
-        if (!Object.hasOwn({stabilityRollModifier:1, determinationRollModifier:1, sequenceRollModifier:1}, modifierKey) ||
-            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1}, property)) return;
+        if (!isSpecialRollModifierKey(modifierKey) ||
+            !Object.hasOwn({modifier:1, difficultyReduction:1, automaticSuccesses:1, activeByDefault:1, description:1, target:1}, property)) return;
 
         let value;
         if (property === "activeByDefault") value = field.checked;
         else if (property === "description") value = String(field.value ?? "").slice(0, 200);
+        else if (property === "target") {
+            value = String(field.value ?? "");
+            const choices = getSpecialRollTargetChoices(modifierKey);
+            if (!choices || !Object.hasOwn(choices, value)) return;
+        }
         else {
             value = Number(field.value);
             const [minimum, maximum] = property === "modifier" ? [-100, 100] : property === "difficultyReduction" ? [-9, 9] : [-100, 100];
@@ -931,9 +1027,12 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
                 const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
                     ? null
                     : Number(field.dataset.advantageResourceTiedIndex);
+                const toggleIndex = field.dataset.advantageToggleIndex === undefined ? null : Number(field.dataset.advantageToggleIndex);
+                const toggleTiedIndex = field.dataset.advantageToggleTiedIndex === undefined ? null : Number(field.dataset.advantageToggleTiedIndex);
                 const resource = tiedIndex === null ? null : normalizeNewResource(this.item.system.newResource);
-                const settings = normalizeRollModifierSettings(tiedIndex === null
-                    ? this.item.system[modifierKey]
+                const toggle = toggleIndex === null ? null : normalizePowerToggles(this.item.system.toggles)?.[toggleIndex]?.tiedModifiers?.[toggleTiedIndex];
+                const settings = normalizeSpecialRollSettings(modifierKey, tiedIndex === null
+                    ? (toggle?.[modifierKey] ?? this.item.system[modifierKey])
                     : resource.tiedModifiers[tiedIndex]?.[modifierKey]);
                 const current = variationIndex === null ? settings : settings.variations[variationIndex];
                 field.value = String(current?.[property] ?? 0);
@@ -945,11 +1044,13 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const tiedIndex = field.dataset.advantageResourceTiedIndex === undefined
             ? null
             : Number(field.dataset.advantageResourceTiedIndex);
+        const toggleIndex = field.dataset.advantageToggleIndex === undefined ? null : Number(field.dataset.advantageToggleIndex);
+        const toggleTiedIndex = field.dataset.advantageToggleTiedIndex === undefined ? null : Number(field.dataset.advantageToggleTiedIndex);
         if (tiedIndex !== null) {
             const resource = normalizeNewResource(this.item.system.newResource);
             const tied = resource.tiedModifiers[tiedIndex];
             if (!tied) return;
-            const settings = normalizeRollModifierSettings(tied[modifierKey]);
+            const settings = normalizeSpecialRollSettings(modifierKey, tied[modifierKey]);
             const target = variationIndex === null ? settings : settings.variations[variationIndex];
             if (!target) return;
             target[property] = value;
@@ -957,8 +1058,21 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             await this._updateNewResource(resource);
             return;
         }
+        if (toggleIndex !== null) {
+            const toggles = normalizePowerToggles(this.item.system.toggles);
+            const tied = toggles?.[toggleIndex]?.tiedModifiers?.[toggleTiedIndex];
+            if (!tied) return;
+            const settings = normalizeSpecialRollSettings(modifierKey, tied[modifierKey]);
+            const target = variationIndex === null ? settings : settings.variations[variationIndex];
+            if (!target) return;
+            target[property] = value;
+            tied[modifierKey] = settings;
+            this._saveScrollPosition();
+            await this.item.update({"system.toggles":normalizePowerToggles(toggles), "system.togglesConfigured":true});
+            return;
+        }
 
-        const settings = normalizeRollModifierSettings(this.item.system[modifierKey]);
+        const settings = normalizeSpecialRollSettings(modifierKey, this.item.system[modifierKey]);
         const target = variationIndex === null ? settings : settings.variations[variationIndex];
         if (!target) return;
         target[property] = value;
@@ -978,12 +1092,14 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         const tiedIndex = button.dataset.advantageResourceTiedIndex === undefined
             ? null
             : Number(button.dataset.advantageResourceTiedIndex);
-        if (!Object.hasOwn({stabilityRollModifier:1, determinationRollModifier:1, sequenceRollModifier:1}, modifierKey)) return;
+        const toggleIndex = button.dataset.advantageToggleIndex === undefined ? null : Number(button.dataset.advantageToggleIndex);
+        const toggleTiedIndex = button.dataset.advantageToggleTiedIndex === undefined ? null : Number(button.dataset.advantageToggleTiedIndex);
+        if (!isSpecialRollModifierKey(modifierKey)) return;
         if (tiedIndex !== null) {
             const resource = normalizeNewResource(this.item.system.newResource);
             const tied = Number.isInteger(tiedIndex) ? resource.tiedModifiers[tiedIndex] : null;
             if (!tied) return;
-            const settings = normalizeRollModifierSettings(tied[modifierKey]);
+            const settings = normalizeSpecialRollSettings(modifierKey, tied[modifierKey]);
             if (action === "add") settings.variations.push(createDefaultRollModifierSettings());
             else if (action === "remove" && Number.isInteger(index) && settings.variations[index]) settings.variations.splice(index, 1);
             else return;
@@ -992,7 +1108,20 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             await this._updateNewResource(resource);
             return;
         }
-        const settings = normalizeRollModifierSettings(this.item.system[modifierKey]);
+        if (toggleIndex !== null) {
+            const toggles = normalizePowerToggles(this.item.system.toggles);
+            const tied = toggles?.[toggleIndex]?.tiedModifiers?.[toggleTiedIndex];
+            if (!tied) return;
+            const settings = normalizeSpecialRollSettings(modifierKey, tied[modifierKey]);
+            if (action === "add") settings.variations.push(createDefaultRollModifierSettings());
+            else if (action === "remove" && Number.isInteger(index) && settings.variations[index]) settings.variations.splice(index, 1);
+            else return;
+            tied[modifierKey] = settings;
+            this._saveScrollPosition();
+            await this.item.update({"system.toggles":normalizePowerToggles(toggles), "system.togglesConfigured":true});
+            return;
+        }
+        const settings = normalizeSpecialRollSettings(modifierKey, this.item.system[modifierKey]);
         if (action === "add") settings.variations.push(createDefaultRollModifierSettings());
         else if (action === "remove" && Number.isInteger(index) && settings.variations[index]) settings.variations.splice(index, 1);
         else return;
@@ -1035,6 +1164,95 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         } catch (error) {
             console.error("Beyond | Could not update Advantage / Disadvantage damage penalty reduction", error);
             ui.notifications.error("Could not save this Damage Penalty Reduction.");
+        }
+    }
+
+    async _onMovementSpeedIncreaseChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const property = field.dataset.advantageMovementSpeedIncrease;
+        if (!Object.hasOwn({flat:1, percent:1}, property)) return;
+        const value = Number(field.value);
+        if (!Number.isInteger(value) || value < 0 || value > 10000) {
+            ui.notifications.warn("Movement speed increase must be a whole number from 0 to 10,000.");
+            field.value = String(normalizeMovementSpeedIncrease(this.item.system.movementSpeedIncrease)[property]);
+            return;
+        }
+        const settings = normalizeMovementSpeedIncrease(this.item.system.movementSpeedIncrease);
+        settings[property] = value;
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.movementSpeedIncrease":settings,
+                "system.movementSpeedIncreaseConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "movementSpeedIncrease"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update movement speed increase", error);
+            ui.notifications.error("Could not save this Movement Speed Increase.");
+        }
+    }
+
+    async _onTiedItemFieldChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const path = String(field.dataset.advantageTiedItemField ?? "");
+        if (!path || path.split(".").some(part => !/^(?:[a-zA-Z][a-zA-Z0-9]*|\d+)$/.test(part))) return;
+        const settings = normalizeTiedItem(this.item.system.tiedItem);
+        let value = field.type === "checkbox" ? field.checked : field.type === "number" ? Number(field.value) : String(field.value ?? "");
+        if (path === "itemType" && !["weapon", "armor", "shield", "container", "other"].includes(value)) return;
+        if (path === "damageType" && !DAMAGE_TYPE_OPTIONS.some(option => option.value === value)) return;
+        if (field.type === "number" && !Number.isFinite(value)) return;
+        foundry.utils.setProperty(settings, path, value);
+        this._saveScrollPosition();
+        try {
+            await this.item.update({
+                "system.tiedItem":normalizeTiedItem(settings),
+                "system.tiedItemConfigured":true,
+                "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "tiedItem"])],
+                "system.modifierTypesConfigured":true
+            });
+        } catch (error) {
+            console.error("Beyond | Could not update Tied Item", error);
+            ui.notifications.error("Could not save this Tied Item.");
+        }
+    }
+
+    async _onTiedItemConfigure(event) {
+        if (!this.isEditable) return;
+        const button = event.currentTarget;
+        const kind = button.dataset.advantageTiedItemKind;
+        const resource = kind === "resource" ? normalizeNewResource(this.item.system.newResource) : null;
+        const resourceIndex = Number(button.dataset.advantageResourceTiedIndex);
+        const toggles = kind === "toggle" ? normalizePowerToggles(this.item.system.toggles) : [];
+        const toggle = kind === "toggle" ? toggles[Number(button.dataset.advantageToggleIndex)] : null;
+        const tiedIndex = Number(button.dataset.advantageTiedIndex);
+        const tied = kind === "resource"
+            ? resource?.tiedModifiers?.[resourceIndex]
+            : kind === "toggle" ? toggle?.tiedModifiers?.[tiedIndex] : null;
+        if (kind !== "direct" && !tied) return;
+        const configured = await promptTiedItemConfiguration(kind === "direct" ? this.item.system.tiedItem : tied.tiedItem, "Configure Tied Item");
+        if (!configured) return;
+        this._saveScrollPosition();
+        try {
+            if (kind === "direct") {
+                await this.item.update({
+                    "system.tiedItem":configured,
+                    "system.tiedItemConfigured":true,
+                    "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "tiedItem"])],
+                    "system.modifierTypesConfigured":true
+                });
+            } else if (kind === "resource") {
+                resource.tiedModifiers[resourceIndex] = {...tied, tiedItem:configured};
+                await this._updateNewResource(resource);
+            } else if (kind === "toggle") {
+                tied.tiedItem = configured;
+                await this.item.update({"system.toggles":normalizePowerToggles(toggles), "system.togglesConfigured":true});
+            }
+        } catch (error) {
+            console.error("Beyond | Could not save Tied Item configuration", error);
+            ui.notifications.error("Could not save this Tied Item.");
         }
     }
 
@@ -1199,6 +1417,8 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             attackAutomaticSuccesses:"attackModifiers",
             attackActiveByDefault:"attackModifiers",
             attackDescription:"attackModifiers",
+            attackDamageMode:"attackModifiers",
+            attackDamageLevel:"attackModifiers",
             unspecifiedRollModifier:"unspecifiedRoll",
             unspecifiedRollDifficultyReduction:"unspecifiedRoll",
             unspecifiedRollAutomaticSuccesses:"unspecifiedRoll",
@@ -1206,6 +1426,24 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             unspecifiedRollDescription:"unspecifiedRoll",
             damagePenaltyReductionAmount:"damagePenaltyReduction",
             damagePenaltyReductionDescription:"damagePenaltyReduction",
+            movementSpeedIncreaseFlat:"movementSpeedIncrease.flat",
+            movementSpeedIncreasePercent:"movementSpeedIncrease.percent",
+            tiedItemType:"tiedItem.itemType",
+            tiedItemName:"tiedItem.name",
+            tiedItemSlots:"tiedItem.slots",
+            tiedItemDescription:"tiedItem.description",
+            tiedItemWeaponType:"tiedItem.weaponType",
+            tiedItemMeleeAttribute:"tiedItem.meleeAttribute",
+            tiedItemMinimumRange:"tiedItem.minimumRange",
+            tiedItemMaximumRange:"tiedItem.maximumRange",
+            tiedItemDamageModifier:"tiedItem.damageModifier",
+            tiedItemDamageType:"tiedItem.damageType",
+            tiedItemShots:"tiedItem.shots",
+            tiedItemArmorLayer:"tiedItem.armorLayer",
+            tiedItemDefenseDice:"tiedItem.defenseDice",
+            tiedItemMinimumStrength:"tiedItem.minimumStrength",
+            tiedItemProtection:"tiedItem.protection",
+            tiedItemProperty:"tiedItem.properties",
             mentalDamageBuffer:"mentalDamageBuffer",
             sanityPenaltyReductionAmount:"sanityPenaltyReduction",
             digestionTargetReduction:"digestionTargetReduction",
@@ -1227,7 +1465,9 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         if (field.type === "checkbox") value = field.checked;
         else if (field.type === "number") {
             const raw = String(field.value ?? "").trim();
-            value = tiedIndex !== null && key.startsWith("integrityRecovery.") && raw === "" ? null : Number(raw);
+            value = tiedIndex !== null && key.startsWith("integrityRecovery.") && raw === ""
+                ? null
+                : key === "tiedItem.maximumRange" && raw === "" ? null : Number(raw);
         } else value = String(field.value ?? "");
 
         if (key === "attackModifiers") {
@@ -1237,10 +1477,25 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
                 attackDifficultyReduction:"difficultyReduction",
                 attackAutomaticSuccesses:"automaticSuccesses",
                 attackActiveByDefault:"activeByDefault",
-                attackDescription:"description"
+                attackDescription:"description",
+                attackDamageMode:"damageMode",
+                attackDamageLevel:`damageLevels.${field.dataset.advantageDamageType ?? ""}`
             }[property];
             if (!Object.hasOwn({attack:1, damage:1}, track) || tiedIndex === null || !settingKey) return;
+            if (property === "attackDamageMode" && track !== "damage") return;
+            if (property === "attackDamageLevel" &&
+                (track !== "damage" || !DAMAGE_TYPE_OPTIONS.some(option => option.value === field.dataset.advantageDamageType))) return;
             key = `attackModifiers.${track}.${settingKey}`;
+        }
+        if (key === "tiedItem.protection") {
+            const damageType = String(field.dataset.advantageDamageType ?? "");
+            if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return;
+            key = `tiedItem.protection.${damageType}`;
+        }
+        if (key === "tiedItem.properties") {
+            const propertyKey = String(field.dataset.advantageProperty ?? "");
+            if (!Object.hasOwn({fast:1, piercing:1, concealable:1, throwable:1, nonlethal:1, entangling:1, twoHanded:1, improvised:1}, propertyKey)) return;
+            key = `tiedItem.properties.${propertyKey}`;
         }
         if (key === "unspecifiedRoll") {
             const settingKey = {
@@ -1257,12 +1512,17 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             const settingKey = property === "damagePenaltyReductionAmount" ? "amount" : "description";
             key = `damagePenaltyReduction.${settingKey}`;
         }
+        if (key.startsWith("movementSpeedIncrease.")) {
+            if (tiedIndex === null) return;
+        }
         if (key === "sanityPenaltyReduction") key = "sanityPenaltyReduction.amount";
 
         const numericLimits = {
             minimum:[0, 100], maximum:[0, 100], threshold:[0, 100], modifier:[-100, 100],
             difficultyReduction:[-9, 9], automaticSuccesses:[-100, 100],
             "damagePenaltyReduction.amount":[0, 5],
+            "movementSpeedIncrease.flat":[0, 10000],
+            "movementSpeedIncrease.percent":[0, 10000],
             mentalDamageBuffer:[1, 100],
             "sanityPenaltyReduction.amount":[1, 10],
             digestionTargetReduction:[0, Number.MAX_SAFE_INTEGER],
@@ -1282,6 +1542,8 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             "unspecifiedRoll.difficultyReduction":[-9, 9],
             "unspecifiedRoll.automaticSuccesses":[-100, 100]
         };
+        if (key.startsWith("attackModifiers.damage.damageLevels.")) numericLimits[key] = [0, 100];
+        if (key.endsWith(".damageMode") && !["roll", "level"].includes(value)) return;
         if (tiedIndex !== null && resource.tiedModifiers[tiedIndex]?.modifierType === "increaseAttributeCap") {
             numericLimits.modifier = [1, 10];
         }
@@ -1298,6 +1560,8 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         if (key === "description" || key.endsWith(".description")) value = value.slice(0, 200);
         if (key === "endOfRoundCard") value = value.slice(0, 2000);
         if (key === "modifierType" && !Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, value)) return;
+        if (key === "tiedItem.itemType" && !["weapon", "armor", "shield", "container", "other"].includes(value)) return;
+        if (key === "tiedItem.damageType" && !DAMAGE_TYPE_OPTIONS.some(option => option.value === value)) return;
         if (key === "abilityKey" && value !== "all" && !BEYONDER_POWER_ABILITY_OPTIONS.some(option => option.value === value)) return;
         if (key === "attributeKey" && !isValidAttributeModifierTarget(value)) return;
 
@@ -1315,6 +1579,10 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             const reduction = normalizeDamagePenaltyReduction(resource.tiedModifiers[tiedIndex].damagePenaltyReduction);
             foundry.utils.setProperty(reduction, key.slice("damagePenaltyReduction.".length), value);
             resource.tiedModifiers[tiedIndex].damagePenaltyReduction = reduction;
+        } else if (key.startsWith("movementSpeedIncrease.")) {
+            const movement = normalizeMovementSpeedIncrease(resource.tiedModifiers[tiedIndex].movementSpeedIncrease);
+            foundry.utils.setProperty(movement, key.slice("movementSpeedIncrease.".length), value);
+            resource.tiedModifiers[tiedIndex].movementSpeedIncrease = movement;
         } else if (key.startsWith("sanityPenaltyReduction.")) {
             const reduction = normalizeSanityPenaltyReduction(resource.tiedModifiers[tiedIndex].sanityPenaltyReduction);
             foundry.utils.setProperty(reduction, key.slice("sanityPenaltyReduction.".length), value);
@@ -1327,6 +1595,10 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             const modifier = normalizeUnspecifiedRollModifier(resource.tiedModifiers[tiedIndex].unspecifiedRoll);
             foundry.utils.setProperty(modifier, key.slice("unspecifiedRoll.".length), value);
             resource.tiedModifiers[tiedIndex].unspecifiedRoll = modifier;
+        } else if (key.startsWith("tiedItem.")) {
+            const tiedItem = normalizeTiedItem(resource.tiedModifiers[tiedIndex].tiedItem);
+            foundry.utils.setProperty(tiedItem, key.slice("tiedItem.".length), value);
+            resource.tiedModifiers[tiedIndex].tiedItem = normalizeTiedItem(tiedItem);
         } else {
             resource.tiedModifiers[tiedIndex][key] = value;
         }
@@ -1383,6 +1655,16 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             else if (action === "remove-modifier") {
                 if (!Number.isInteger(tiedIndex) || !toggle.tiedModifiers[tiedIndex]) return;
                 toggle.tiedModifiers.splice(tiedIndex, 1);
+            } else if (action === "add-special-roll-variation" || action === "remove-special-roll-variation") {
+                const modifier = toggle.tiedModifiers[tiedIndex];
+                const modifierKey = button.dataset.advantageToggleSpecialRoll;
+                if (!modifier || !isSpecialRollModifierKey(modifierKey)) return;
+                const settings = normalizeSpecialRollSettings(modifierKey, modifier[modifierKey]);
+                const variationIndex = Number(button.dataset.advantageToggleVariationIndex);
+                if (action === "add-special-roll-variation") settings.variations.push(createDefaultRollModifierSettings());
+                else if (Number.isInteger(variationIndex) && settings.variations[variationIndex]) settings.variations.splice(variationIndex, 1);
+                else return;
+                modifier[modifierKey] = settings;
             } else if (action === "add-immunity-rule" || action === "remove-immunity-rule") {
                 const modifier = toggle.tiedModifiers[tiedIndex];
                 if (!modifier) return;

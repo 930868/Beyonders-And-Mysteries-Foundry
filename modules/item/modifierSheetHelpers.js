@@ -17,6 +17,13 @@ import {
     normalizeIntegrityRecovery,
     normalizeIgnoreConditions,
     normalizeNewResource,
+    normalizeRollModifierSettings,
+    normalizeMovementSpeedIncrease,
+    normalizeTiedItem,
+    TIED_ITEM_TYPE_OPTIONS,
+    normalizeTargetedRollModifierSettings,
+    RITUALISTIC_MAGIC_ROLL_TARGETS,
+    DIVINATION_ROLL_TARGETS,
     normalizePowerToggles,
     normalizeAttributeCapIncreases
 } from "../models/beyonderPower.js";
@@ -35,6 +42,35 @@ export const ATTRIBUTE_GROUPS = Object.freeze([
 
 export function cloneSheetData(value) {
     return foundry.utils.deepClone(value ?? {});
+}
+
+export function makeAttackModifierTrackContext(attackModifiers) {
+    return ["attack", "damage"].map(track => {
+        const setting = attackModifiers?.[track] ?? {};
+        const damageMode = setting.damageMode === "level" ? "level" : "roll";
+        return {
+            ...setting,
+            track,
+            isDamage:track === "damage",
+            isDamageLevelMode:track === "damage" && damageMode === "level",
+            variations:(setting.variations ?? []).map((variation, index) => ({
+                ...variation,
+                index,
+                damageTypeLevels:DAMAGE_TYPE_OPTIONS.map(option => ({
+                    ...option,
+                    amount:Math.max(0, Math.min(100, Math.trunc(Number(variation.damageLevels?.[option.value]) || 0)))
+                }))
+            })),
+            damageModeOptions:[
+                {value:"roll", label:"Roll", selected:damageMode === "roll"},
+                {value:"level", label:"Level", selected:damageMode === "level"}
+            ],
+            damageTypeLevels:DAMAGE_TYPE_OPTIONS.map(option => ({
+                ...option,
+                amount:Math.max(0, Math.min(100, Math.trunc(Number(setting.damageLevels?.[option.value]) || 0)))
+            }))
+        };
+    });
 }
 
 /** Prepare selected Ability or Attribute settings for the shared editor templates. */
@@ -109,12 +145,31 @@ export function buildModifierGroups(groups, options, settings, {
 export function makeModifierSectionContext(types) {
     const selected = types instanceof Set ? types : new Set(types ?? []);
     return Object.fromEntries([
-        "abilities", "attributes", "attackModifiers", "unspecifiedRoll", "stabilityRoll",
-        "determinationRoll", "sequenceRoll", "reduceSanityPenalty", "reduceDamagePenalty",
+        "abilities", "attributes", "attackModifiers", "unspecifiedRoll", "lossOfControlRoll", "stabilityRoll",
+        "determinationRoll", "sequenceRoll", "ritualisticMagicRoll", "divinationRoll", "reduceSanityPenalty", "reduceDamagePenalty",
         "reduceDigestionTarget", "mentalDamageBuffer", "integrityRecovery", "damageImmunities", "damageLevelConversion",
         "changeAbilityCategory", "ignoreConditions",
-        "increaseAttributeCap", "onTheBrink", "endOfRoundCard", "newResource", "toggle"
+        "increaseAttributeCap", "onTheBrink", "endOfRoundCard", "movementSpeedIncrease", "tiedItem", "newResource", "toggle"
     ].map(type => [type, selected.has(type)]));
+}
+
+export function makeTiedItemContext(value) {
+    const tiedItem = normalizeTiedItem(value);
+    return {
+        ...tiedItem,
+        displayType:TIED_ITEM_TYPE_OPTIONS[tiedItem.itemType] ?? "Other",
+        isWeapon:tiedItem.itemType === "weapon",
+        isArmor:tiedItem.itemType === "armor",
+        isShield:tiedItem.itemType === "shield",
+        isContainer:tiedItem.itemType === "container",
+        isOther:tiedItem.itemType === "other",
+        itemTypeOptions:Object.entries(TIED_ITEM_TYPE_OPTIONS).map(([value, label]) => ({value, label, selected:tiedItem.itemType === value})),
+        weaponTypeOptions:[{value:"melee", label:"Melee", selected:tiedItem.weaponType === "melee"}, {value:"ranged", label:"Ranged", selected:tiedItem.weaponType === "ranged"}],
+        meleeAttributeOptions:[{value:"strength", label:"Strength", selected:tiedItem.meleeAttribute === "strength"}, {value:"dexterity", label:"Dexterity", selected:tiedItem.meleeAttribute === "dexterity"}],
+        damageTypeOptions:DAMAGE_TYPE_OPTIONS.map(option => ({...option, selected:tiedItem.damageType === option.value})),
+        armorLayerOptions:[{value:"inner", label:"Inner", selected:tiedItem.armorLayer === "inner"}, {value:"middle", label:"Middle", selected:tiedItem.armorLayer === "middle"}, {value:"outer", label:"Outer", selected:tiedItem.armorLayer === "outer"}],
+        protectionTypes:DAMAGE_TYPE_OPTIONS.map(option => ({...option, amount:tiedItem.protection[option.value]}))
+    };
 }
 
 export function bindModifierTypeSearch(root) {
@@ -305,12 +360,24 @@ export function makeNewResourceContext(value, premadeRolls = []) {
             isAttributes:modifier.modifierType === "attributes",
             isAttackModifiers:modifier.modifierType === "attackModifiers",
             isUnspecifiedRoll:modifier.modifierType === "unspecifiedRoll",
+            isLossOfControlRoll:modifier.modifierType === "lossOfControlRoll",
+            lossOfControlRollModifier:normalizeRollModifierSettings(modifier.lossOfControlRollModifier),
             isStabilityRoll:modifier.modifierType === "stabilityRoll",
             isDeterminationRoll:modifier.modifierType === "determinationRoll",
             isSequenceRoll:modifier.modifierType === "sequenceRoll",
+            isRitualisticMagicRoll:modifier.modifierType === "ritualisticMagicRoll",
+            isDivinationRoll:modifier.modifierType === "divinationRoll",
+            ritualisticMagicRollModifier:normalizeTargetedRollModifierSettings(modifier.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS),
+            divinationRollModifier:normalizeTargetedRollModifierSettings(modifier.divinationRollModifier, DIVINATION_ROLL_TARGETS),
+            ritualisticMagicTargetOptions:Object.entries(RITUALISTIC_MAGIC_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:modifier.ritualisticMagicRollModifier.target === value})),
+            divinationTargetOptions:Object.entries(DIVINATION_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:modifier.divinationRollModifier.target === value})),
             isReduceDigestionTarget:modifier.modifierType === "reduceDigestionTarget",
             isReduceSanityPenalty:modifier.modifierType === "reduceSanityPenalty",
             isReduceDamagePenalty:modifier.modifierType === "reduceDamagePenalty",
+            isMovementSpeedIncrease:modifier.modifierType === "movementSpeedIncrease",
+            movementSpeedIncrease:normalizeMovementSpeedIncrease(modifier.movementSpeedIncrease),
+            isTiedItem:modifier.modifierType === "tiedItem",
+            tiedItem:makeTiedItemContext(modifier.tiedItem),
             isMentalDamageBuffer:modifier.modifierType === "mentalDamageBuffer",
             isIntegrityRecovery:modifier.modifierType === "integrityRecovery",
             integrityRecoveryEntry:modifier.integrityRecovery?.entries?.[0] ?? {},
@@ -337,7 +404,7 @@ export function makeNewResourceContext(value, premadeRolls = []) {
             modifierTypeOptions:Object.entries(NEW_RESOURCE_TIED_MODIFIER_TYPES).map(([type, label]) => ({value:type, label, selected:modifier.modifierType === type})),
             abilityOptions:[{value:"all", label:"All Abilities", selected:modifier.abilityKey === "all"}, ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => ({...option, selected:modifier.abilityKey === option.value}))],
             attributeOptions:[{value:"all", label:"All Attributes", selected:modifier.attributeKey === "all"}, ...ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS.map(option => ({...option, selected:modifier.attributeKey === option.value})), ...BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => ({...option, selected:modifier.attributeKey === option.value}))],
-            attackTracks:["attack", "damage"].map(track => ({track, ...modifier.attackModifiers[track]})),
+            attackTracks:makeAttackModifierTrackContext(modifier.attackModifiers),
             damageImmunityTypes:buildDamageImmunityOptions(modifier.damageImmunities),
             ignoreConditions:ignoreContext.selected,
             availableIgnoreConditions:ignoreContext.available

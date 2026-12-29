@@ -1,4 +1,7 @@
 import {getConditionMovementMultiplier, getInventoryMovementCapMeters} from "../progression/progressionRules.js";
+import {getEffectiveBeyonderPowerVersion, normalizeMovementSpeedIncrease} from "../../../models/beyonderPower.js";
+import {getSealedArtifactModifierSources} from "../../../models/advantage.js";
+import {getActiveTiedModifiers} from "../rolls/resourceModifiers.js";
 
 const DEXTERITY_MOVEMENT_METERS = [
     0,
@@ -17,6 +20,31 @@ const DEXTERITY_MOVEMENT_METERS = [
 const MOVEMENT_WITHIN_LIMIT_COLOR = 0x39b96b;
 const MOVEMENT_OVER_LIMIT_COLOR = 0xd84040;
 
+function getMovementSpeedIncreaseForActor(actor) {
+    let flat = 0;
+    let percent = 0;
+    const add = setting => {
+        const normalized = normalizeMovementSpeedIncrease(setting);
+        flat += normalized.flat;
+        percent += normalized.percent;
+    };
+    const sequence = actor?.system?.pathway?.sequence?.number;
+
+    for (const item of Array.from(actor?.items ?? [])) {
+        if (item.type === "BeyonderPower") {
+            add(getEffectiveBeyonderPowerVersion(item.system, sequence).movementSpeedIncrease);
+        } else if (["Advantage", "Transgression", "Derangement"].includes(item.type)) {
+            add(item.system?.movementSpeedIncrease);
+        }
+    }
+    for (const source of getSealedArtifactModifierSources(actor?.items)) add(source.system?.movementSpeedIncrease);
+    for (const {tied} of getActiveTiedModifiers(actor)) {
+        if (tied?.modifierType === "movementSpeedIncrease") add(tied.movementSpeedIncrease);
+    }
+
+    return {flat, percent};
+}
+
 export function getMaxMovementMetersForActor(actor) {
     const dexterity = Number(actor?.system?.attributes?.physical?.dexterity?.value);
     if (!Number.isFinite(dexterity)) return null;
@@ -30,7 +58,9 @@ export function getMaxMovementMetersForActor(actor) {
         else if (sequence === 3) formMovement *= 2;
         else if (sequence <= 2 && sequence >= 0) formMovement = 100;
     }
-    const movement = formMovement * getConditionMovementMultiplier(actor);
+    const speedIncrease = getMovementSpeedIncreaseForActor(actor);
+    const adjustedMovement = formMovement * (1 + speedIncrease.percent / 100) + speedIncrease.flat;
+    const movement = adjustedMovement * getConditionMovementMultiplier(actor);
     const overloadCap = getInventoryMovementCapMeters(actor);
     return overloadCap === null ? movement : Math.min(movement, overloadCap);
 }

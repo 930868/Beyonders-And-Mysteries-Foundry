@@ -4,6 +4,9 @@ import {
     getBeyonderPowerAttributeModifiers,
     getEffectiveBeyonderPowerVersion,
     normalizeRollModifierSettings,
+    normalizeTargetedRollModifierSettings,
+    RITUALISTIC_MAGIC_ROLL_TARGETS,
+    DIVINATION_ROLL_TARGETS,
     normalizeOnTheBrinkModifier,
     normalizeAbilityCategoryChanges
 } from "../../../models/beyonderPower.js";
@@ -14,8 +17,10 @@ function hasRollModifierEffect(modifier, {includeOnTheBrink = false} = {}) {
     return Boolean(
         modifier.abilityModifier || modifier.abilityDifficultyReduction || modifier.abilityAutomaticSuccesses || modifier.abilityCategoryChange ||
         modifier.integrityRecovery?.enabled === true ||
+        String(modifier.tiedItem?.name ?? "").trim() !== "" ||
         modifier.attributeModifiers?.some(entry => entry.modifier || entry.difficultyReduction || entry.automaticSuccesses || entry.doubleDice) ||
         modifier.attackModifier || modifier.attackDifficultyReduction || modifier.attackAutomaticSuccesses ||
+        Object.values(modifier.attackDamageLevels ?? {}).some(levels => Number(levels) > 0) ||
         modifier.unspecifiedRoll?.modifier || modifier.unspecifiedRoll?.difficultyReduction || modifier.unspecifiedRoll?.automaticSuccesses ||
         modifier.unspecifiedRoll?.additionalRules?.some(rule => rule.modifier || rule.difficultyReduction || rule.automaticSuccesses) ||
         modifier.targetedRoll?.modifier || modifier.targetedRoll?.difficultyReduction || modifier.targetedRoll?.automaticSuccesses ||
@@ -28,7 +33,7 @@ function hasRollModifierEffect(modifier, {includeOnTheBrink = false} = {}) {
 }
 
 /** Collect the optional Power, Advantage and Disadvantage modifiers for a roll. */
-export function getActorRollModifiers(actor, abilityKey = null, attributeKey = null, rollType = null, rollCategory = null) {
+export function getActorRollModifiers(actor, abilityKey = null, attributeKey = null, rollType = null, rollCategory = null, rollSubtype = null) {
     const sequence = actor?.system?.pathway?.sequence?.number;
     const powers = Array.from(actor?.items ?? [])
         .filter(item => item.type === "BeyonderPower")
@@ -40,9 +45,15 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 .filter(modifier => modifier.key === attributeKey);
             const attackSetting = rollType ? version.attackModifiers?.[rollType] : null;
             const fullTargetedRoll = rollCategory
-                ? normalizeRollModifierSettings(version[`${rollCategory}RollModifier`])
+                ? (rollCategory === "ritualisticMagic"
+                    ? normalizeTargetedRollModifierSettings(version.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS)
+                    : rollCategory === "divination"
+                        ? normalizeTargetedRollModifierSettings(version.divinationRollModifier, DIVINATION_ROLL_TARGETS)
+                        : normalizeRollModifierSettings(version[`${rollCategory}RollModifier`]))
                 : null;
-            const targetedRoll = fullTargetedRoll ? {...fullTargetedRoll, variations:[]} : null;
+            const hasMatchingSubtype = !["ritualisticMagic", "divination"].includes(rollCategory) ||
+                fullTargetedRoll?.target === "all" || fullTargetedRoll?.target === rollSubtype;
+            const targetedRoll = fullTargetedRoll && hasMatchingSubtype ? {...fullTargetedRoll, variations:[]} : null;
             const abilityCategoryChange = normalizeAbilityCategoryChanges(version.abilityCategoryChanges)
                 .find(change => change.abilityKey === abilityKey) ?? null;
             const primary = {
@@ -61,12 +72,17 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 attackAutomaticSuccesses:attackSetting?.automaticSuccesses ?? 0,
                 attackActiveByDefault:attackSetting?.activeByDefault === true,
                 attackDescription:attackSetting?.description ?? "",
+                attackDamageMode:attackSetting?.damageMode === "level" ? "level" : "roll",
+                attackDamageLevels:attackSetting?.damageMode === "level" ? {...attackSetting.damageLevels} : {},
                 unspecifiedRoll:version.unspecifiedRoll,
                 targetedRoll,
                 damagePenaltyReduction:version.damagePenaltyReduction?.amount ?? 0,
                 damagePenaltyReductionActiveByDefault:version.damagePenaltyReduction?.activeByDefault === true,
                 damagePenaltyReductionDescription:version.damagePenaltyReduction?.description ?? "",
-                integrityRecovery:version.integrityRecovery
+                integrityRecovery:version.integrityRecovery,
+                tiedItem:String(version.tiedItem?.name ?? "").trim() ? version.tiedItem : null,
+                versionSequence:version.sequence,
+                modifierActiveByDefault:String(version.tiedItem?.name ?? "").trim() !== ""
             };
             const variations = (attackSetting?.variations ?? []).map((setting, index) => ({
                 id:`${item.id}:attack-${rollType}-variation-${index}`,
@@ -83,15 +99,18 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 attackAutomaticSuccesses:setting.automaticSuccesses,
                 attackActiveByDefault:setting.activeByDefault === true,
                 attackDescription:setting.description,
+                attackDamageMode:rollType === "damage" && attackSetting?.damageMode === "level" ? "level" : "roll",
+                attackDamageLevels:rollType === "damage" && attackSetting?.damageMode === "level" ? {...setting.damageLevels} : {},
                 unspecifiedRoll:null,
                 targetedRoll:null,
                 damagePenaltyReduction:0,
                 damagePenaltyReductionActiveByDefault:false,
                 damagePenaltyReductionDescription:"",
                 integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                tiedItem:null,
                 allowStandaloneIntegrityRecovery:false
             }));
-            const targetedRollVariations = (fullTargetedRoll?.variations ?? []).map((setting, index) => ({
+            const targetedRollVariations = (hasMatchingSubtype ? (fullTargetedRoll?.variations ?? []) : []).map((setting, index) => ({
                 id:`${item.id}:${rollCategory}-roll-variation-${index}`,
                 name:`${item.name} · ${rollCategory[0].toUpperCase()}${rollCategory.slice(1)} Roll variation ${index + 1}`,
                 sourceCategory:"power",
@@ -106,12 +125,15 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 attackAutomaticSuccesses:0,
                 attackActiveByDefault:false,
                 attackDescription:"",
+                attackDamageMode:"roll",
+                attackDamageLevels:{},
                 unspecifiedRoll:null,
                 targetedRoll:setting,
                 damagePenaltyReduction:0,
                 damagePenaltyReductionActiveByDefault:false,
                 damagePenaltyReductionDescription:"",
                 integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                tiedItem:null,
                 allowStandaloneIntegrityRecovery:false
             }));
             const abilityVariations = (ability?.variations ?? []).map((setting, index) => ({
@@ -129,12 +151,15 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 attackAutomaticSuccesses:0,
                 attackActiveByDefault:false,
                 attackDescription:"",
+                attackDamageMode:"roll",
+                attackDamageLevels:{},
                 unspecifiedRoll:null,
                 targetedRoll:null,
                 damagePenaltyReduction:0,
                 damagePenaltyReductionActiveByDefault:false,
                 damagePenaltyReductionDescription:"",
                 integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                tiedItem:null,
                 allowStandaloneIntegrityRecovery:false
             }));
             const attributeVariations = attributeModifiers.flatMap(attribute => (attribute.variations ?? []).map((setting, index) => ({
@@ -161,19 +186,22 @@ export function getActorRollModifiers(actor, abilityKey = null, attributeKey = n
                 attackAutomaticSuccesses:0,
                 attackActiveByDefault:false,
                 attackDescription:"",
+                attackDamageMode:"roll",
+                attackDamageLevels:{},
                 unspecifiedRoll:null,
                 targetedRoll:null,
                 damagePenaltyReduction:0,
                 damagePenaltyReductionActiveByDefault:false,
                 damagePenaltyReductionDescription:"",
                 integrityRecovery:{enabled:false, bashing:null, lethal:null, aggravated:null, levels:null},
+                tiedItem:null,
                 allowStandaloneIntegrityRecovery:false
             })));
             return [primary, ...variations, ...targetedRollVariations, ...abilityVariations, ...attributeVariations];
         })
         .filter(item => hasRollModifierEffect(item));
 
-    powers.push(...getApplicableAdvantageRollModifiers(actor?.items, {abilityKey, attributeKey, rollType, rollCategory}));
+    powers.push(...getApplicableAdvantageRollModifiers(actor?.items, {abilityKey, attributeKey, rollType, rollCategory, rollSubtype}));
     return powers;
 }
 
@@ -193,7 +221,7 @@ export function hasAbilityCategoryChange(actor, abilityKey, attributeKey = null)
 }
 
 /** Return resource-gated roll modifiers whose resource is currently above its threshold. */
-export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attributeKey = null, rollContext = null, rollCategory = null) {
+export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attributeKey = null, rollContext = null, rollCategory = null, rollSubtype = null) {
     const rollType = rollContext === "meleeAttack" || rollContext === "rangedAttack"
         ? "attack"
         : rollContext === "weaponDamage" ? "damage" : null;
@@ -276,13 +304,22 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.attackModifier = Number(setting?.modifier) || 0;
             modifier.attackDifficultyReduction = Number(setting?.difficultyReduction) || 0;
             modifier.attackAutomaticSuccesses = Number(setting?.automaticSuccesses) || 0;
+            modifier.attackDamageMode = setting?.damageMode === "level" ? "level" : "roll";
+            modifier.attackDamageLevels = setting?.damageMode === "level" ? {...setting.damageLevels} : {};
             modifier.attackActiveByDefault = true;
             modifier.attackDescription = String(setting?.description || appliesWhen);
         } else if (tied.modifierType === "unspecifiedRoll") {
             modifier.unspecifiedRoll = tied.unspecifiedRoll;
             modifier.modifierActiveByDefault = tied.unspecifiedRoll?.activeByDefault === true;
         } else if (rollCategory && tied.modifierType === `${rollCategory}Roll`) {
-            modifier.targetedRoll = normalizeRollModifierSettings(tied[`${rollCategory}RollModifier`]);
+            const targeted = rollCategory === "ritualisticMagic"
+                ? normalizeTargetedRollModifierSettings(tied.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS)
+                : rollCategory === "divination"
+                    ? normalizeTargetedRollModifierSettings(tied.divinationRollModifier, DIVINATION_ROLL_TARGETS)
+                    : normalizeRollModifierSettings(tied[`${rollCategory}RollModifier`]);
+            if (!["ritualisticMagic", "divination"].includes(rollCategory) || targeted.target === "all" || targeted.target === rollSubtype) {
+                modifier.targetedRoll = targeted;
+            }
         } else if (tied.modifierType === "reduceDamagePenalty" && (!attributeKey ||
             BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === normalizedAttributeKey && option.category === "physical"))) {
             modifier.damagePenaltyReduction = Math.max(0, Math.min(5, Math.trunc(Number(tied.damagePenaltyReduction?.amount) || 0)));
@@ -290,6 +327,7 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.damagePenaltyReductionDescription = tied.damagePenaltyReduction?.description || appliesWhen;
         } else if (tied.modifierType === "onTheBrink" && rollContext === "onTheBrink") {
             modifier.onTheBrinkModifier = normalizeOnTheBrinkModifier(tied.onTheBrinkModifier);
+            modifier.onTheBrinkDescription = appliesWhen;
             modifier.modifierActiveByDefault = true;
         }
 

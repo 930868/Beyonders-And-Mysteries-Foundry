@@ -57,7 +57,11 @@ export function normalizeBeyonderPowerTags(value) {
     const entries = Array.isArray(value) ? value : String(value ?? "").split(",");
     const seen = new Set();
     return entries
-        .map(tag => String(tag ?? "").trim().slice(0, 48))
+        .map(tag => {
+            const trimmed = String(tag ?? "").trim().slice(0, 48);
+            const normalized = trimmed.toLocaleLowerCase();
+            return normalized ? normalized.charAt(0).toLocaleUpperCase() + normalized.slice(1) : "";
+        })
         .filter(tag => {
             const key = tag.toLocaleLowerCase();
             if (!key || seen.has(key)) return false;
@@ -222,9 +226,12 @@ export const BEYONDER_MODIFIER_TYPES = Object.freeze({
     attributes:"Attributes",
     attackModifiers:"Attack Modifiers",
     unspecifiedRoll:"Unspecified Roll",
+    lossOfControlRoll:"Loss of Control Roll",
     stabilityRoll:"Stability Roll",
     determinationRoll:"Determination Roll",
     sequenceRoll:"Sequence Roll",
+    ritualisticMagicRoll:"Ritualistic Magic Modifier",
+    divinationRoll:"Divination Modifier",
     reduceDigestionTarget:"Reduce Digestion Target",
     reduceSanityPenalty:"Reduce Sanity Penalty",
     onTheBrink:"On the Brink",
@@ -237,8 +244,25 @@ export const BEYONDER_MODIFIER_TYPES = Object.freeze({
     ignoreConditions:"Ignore Condition",
     increaseAttributeCap:"Increase Attribute Cap",
     endOfRoundCard:"End of Round Card",
+    movementSpeedIncrease:"Movement Speed Increase",
+    tiedItem:"Tied Item",
     newResource:"New Resource",
     toggle:"Toggle"
+});
+
+export const RITUALISTIC_MAGIC_ROLL_TARGETS = Object.freeze({
+    all:"All ritual steps",
+    requirements:"Requirements",
+    altar:"Altar",
+    wall:"Spirituality Wall",
+    symbol:"Symbol",
+    incantation:"Incantation"
+});
+
+export const DIVINATION_ROLL_TARGETS = Object.freeze({
+    all:"All divination",
+    medium:"Divination Medium",
+    dream:"Dream Divination"
 });
 
 export const NEW_RESOURCE_VALUES_FLAG = "powerNewResources";
@@ -250,6 +274,100 @@ export const NEW_RESOURCE_TIED_TARGET_TYPES = Object.freeze({
 export const NEW_RESOURCE_TIED_MODIFIER_TYPES = Object.freeze(
     Object.fromEntries(Object.entries(BEYONDER_MODIFIER_TYPES).filter(([type]) => type !== "newResource" && type !== "toggle"))
 );
+
+export const TIED_ITEM_TYPE_OPTIONS = Object.freeze({
+    weapon:"Weapon",
+    armor:"Armor",
+    shield:"Shield",
+    container:"Container",
+    other:"Other"
+});
+
+export function createDefaultTiedItem() {
+    return {
+        itemType:"weapon",
+        name:"",
+        slots:0,
+        description:"",
+        weaponType:"melee",
+        meleeAttribute:"strength",
+        minimumRange:0,
+        maximumRange:null,
+        damageModifier:0,
+        damageType:"bashing",
+        shots:1,
+        armorLayer:"middle",
+        defenseDice:0,
+        minimumStrength:0,
+        protection:{bashing:0, lethal:0, aggravated:0, mental:0, spiritual:0},
+        properties:{fast:false, piercing:false, concealable:false, throwable:false, nonlethal:false, entangling:false, twoHanded:false, improvised:false}
+    };
+}
+
+export function createTiedItemSchema() {
+    const itemTypeChoices = TIED_ITEM_TYPE_OPTIONS;
+    const damageTypeChoices = Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, option.label]));
+    return new fields.SchemaField({
+        itemType:new fields.StringField({required:true, choices:itemTypeChoices, initial:"weapon"}),
+        name:new fields.StringField({required:true, blank:true, initial:""}),
+        slots:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        description:new fields.StringField({required:true, blank:true, initial:""}),
+        weaponType:new fields.StringField({required:true, choices:{melee:"Melee", ranged:"Ranged"}, initial:"melee"}),
+        meleeAttribute:new fields.StringField({required:true, choices:{strength:"Strength", dexterity:"Dexterity"}, initial:"strength"}),
+        minimumRange:new fields.NumberField({required:true, nullable:false, min:0, max:1000000, initial:0}),
+        maximumRange:new fields.NumberField({required:true, nullable:true, min:0, max:1000000, initial:null}),
+        damageModifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        damageType:new fields.StringField({required:true, choices:damageTypeChoices, initial:"bashing"}),
+        shots:new fields.NumberField({required:true, nullable:false, integer:true, min:1, max:100, initial:1}),
+        armorLayer:new fields.StringField({required:true, choices:{inner:"Inner", middle:"Middle", outer:"Outer"}, initial:"middle"}),
+        defenseDice:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        minimumStrength:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:10, initial:0}),
+        protection:new fields.SchemaField(Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [
+            option.value,
+            new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0})
+        ]))),
+        properties:new fields.SchemaField({
+            fast:new fields.BooleanField({required:true, initial:false}),
+            piercing:new fields.BooleanField({required:true, initial:false}),
+            concealable:new fields.BooleanField({required:true, initial:false}),
+            throwable:new fields.BooleanField({required:true, initial:false}),
+            nonlethal:new fields.BooleanField({required:true, initial:false}),
+            entangling:new fields.BooleanField({required:true, initial:false}),
+            twoHanded:new fields.BooleanField({required:true, initial:false}),
+            improvised:new fields.BooleanField({required:true, initial:false})
+        })
+    });
+}
+
+export function normalizeTiedItem(source = null) {
+    const defaults = createDefaultTiedItem();
+    const validDamageTypes = new Set(DAMAGE_TYPE_OPTIONS.map(option => option.value));
+    const itemType = Object.hasOwn(TIED_ITEM_TYPE_OPTIONS, source?.itemType) ? source.itemType : defaults.itemType;
+    const maximumRaw = source?.maximumRange;
+    const maximumRange = maximumRaw === null || maximumRaw === undefined || maximumRaw === ""
+        ? null
+        : Math.max(0, Math.min(1000000, Number(maximumRaw) || 0));
+    return {
+        itemType,
+        name:String(source?.name ?? "").trim().slice(0, 100),
+        slots:Math.max(0, Math.min(100, Math.trunc(Number(source?.slots) || 0))),
+        description:String(source?.description ?? "").slice(0, 2000),
+        weaponType:source?.weaponType === "ranged" ? "ranged" : "melee",
+        meleeAttribute:source?.meleeAttribute === "dexterity" ? "dexterity" : "strength",
+        minimumRange:Math.max(0, Math.min(1000000, Number(source?.minimumRange) || 0)),
+        maximumRange,
+        damageModifier:Math.max(-100, Math.min(100, Math.trunc(Number(source?.damageModifier) || 0))),
+        damageType:validDamageTypes.has(source?.damageType) ? source.damageType : defaults.damageType,
+        shots:Math.max(1, Math.min(100, Math.trunc(Number(source?.shots) || 1))),
+        armorLayer:["inner", "middle", "outer"].includes(source?.armorLayer) ? source.armorLayer : defaults.armorLayer,
+        defenseDice:Math.max(0, Math.min(100, Math.trunc(Number(source?.defenseDice) || 0))),
+        minimumStrength:Math.max(0, Math.min(10, Math.trunc(Number(source?.minimumStrength) || 0))),
+        protection:Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value,
+            Math.max(0, Math.min(100, Math.trunc(Number(source?.protection?.[option.value]) || 0)))
+        ])),
+        properties:Object.fromEntries(Object.keys(defaults.properties).map(key => [key, source?.properties?.[key] === true]))
+    };
+}
 
 const TIED_ABILITY_CHOICES = Object.fromEntries(
     [["all", "All Abilities"], ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.value, option.label])]
@@ -388,6 +506,7 @@ export function createDefaultAdditionalResource() {
 
 export function createDefaultNewResourceTiedModifier() {
     return {
+        id:globalThis.foundry?.utils?.randomID?.() ?? `tied-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         threshold:0,
         modifierType:"abilities",
         abilityKey:BEYONDER_POWER_ABILITY_OPTIONS[0].value,
@@ -398,9 +517,12 @@ export function createDefaultNewResourceTiedModifier() {
         doubleDice:false,
         description:"",
         attackModifiers:createDefaultAttackModifiers(),
+        lossOfControlRollModifier:createDefaultRollModifierSettings(),
         stabilityRollModifier:createDefaultRollModifierSettings(),
         determinationRollModifier:createDefaultRollModifierSettings(),
         sequenceRollModifier:createDefaultRollModifierSettings(),
+        ritualisticMagicRollModifier:createDefaultTargetedRollModifierSettings(RITUALISTIC_MAGIC_ROLL_TARGETS),
+        divinationRollModifier:createDefaultTargetedRollModifierSettings(DIVINATION_ROLL_TARGETS),
         unspecifiedRoll:createDefaultUnspecifiedRollModifier(),
         sanityPenaltyReduction:createDefaultSanityPenaltyReduction(),
         damagePenaltyReduction:createDefaultDamagePenaltyReduction(),
@@ -413,6 +535,8 @@ export function createDefaultNewResourceTiedModifier() {
         ignoreConditions:[],
         endOfRoundCard:"",
         digestionTargetReduction:0,
+        movementSpeedIncrease:createDefaultMovementSpeedIncrease(),
+        tiedItem:createDefaultTiedItem(),
         // Legacy roll-only tied modifier fields are retained for migration.
         targetType:"ability",
         ability:BEYONDER_POWER_ABILITY_OPTIONS[0].value,
@@ -449,6 +573,7 @@ export function createPowerToggleSchema() {
 
 function createNewResourceTiedModifierSchema() {
     return new fields.SchemaField({
+        id:new fields.StringField({required:true, blank:true, initial:""}),
         threshold:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
         modifierType:new fields.StringField({required:true, choices:NEW_RESOURCE_TIED_MODIFIER_TYPES, initial:"abilities"}),
         abilityKey:new fields.StringField({required:true, initial:BEYONDER_POWER_ABILITY_OPTIONS[0].value, choices:TIED_ABILITY_CHOICES}),
@@ -459,9 +584,12 @@ function createNewResourceTiedModifierSchema() {
         doubleDice:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""}),
         attackModifiers:createAttackModifiersSchema(),
+        lossOfControlRollModifier:createRollModifierSettingsSchema(),
         stabilityRollModifier:createRollModifierSettingsSchema(),
         determinationRollModifier:createRollModifierSettingsSchema(),
         sequenceRollModifier:createRollModifierSettingsSchema(),
+        ritualisticMagicRollModifier:createTargetedRollModifierSettingsSchema(RITUALISTIC_MAGIC_ROLL_TARGETS),
+        divinationRollModifier:createTargetedRollModifierSettingsSchema(DIVINATION_ROLL_TARGETS),
         damagePenaltyReduction:createDamagePenaltyReductionSchema(),
         mentalDamageBuffer:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
         sanityPenaltyReduction:createSanityPenaltyReductionSchema(),
@@ -473,6 +601,8 @@ function createNewResourceTiedModifierSchema() {
         ignoreConditions:createIgnoreConditionsSchema(),
         endOfRoundCard:new fields.StringField({required:true, blank:true, initial:""}),
         digestionTargetReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, initial:0}),
+        movementSpeedIncrease:createMovementSpeedIncreaseSchema(),
+        tiedItem:createTiedItemSchema(),
         unspecifiedRoll:createUnspecifiedRollModifierSchema(),
         // Legacy roll-only fields are retained for migration.
         targetType:new fields.StringField({required:true, choices:NEW_RESOURCE_TIED_TARGET_TYPES, initial:"ability"}),
@@ -481,7 +611,7 @@ function createNewResourceTiedModifierSchema() {
     });
 }
 
-function normalizeNewResourceTiedModifier(source = null) {
+function normalizeNewResourceTiedModifier(source = null, index = 0) {
     const defaults = createDefaultNewResourceTiedModifier();
     const legacyType = source?.targetType === "attribute" ? "attributes" : "abilities";
     const migratedLegacyAttribute = source?.targetType === "attribute" && source?.modifierType !== "attributes";
@@ -489,6 +619,7 @@ function normalizeNewResourceTiedModifier(source = null) {
         ? source.modifierType
         : legacyType;
     return {
+        id:String(source?.id ?? "").trim() || `tied-${index + 1}`,
         threshold:Math.max(0, Math.min(100, Math.trunc(Number(source?.threshold) || 0))),
         modifierType,
         abilityKey:TIED_ABILITY_CHOICES[source?.abilityKey] ? source.abilityKey : TIED_ABILITY_CHOICES[source?.ability] ? source.ability : defaults.abilityKey,
@@ -499,9 +630,12 @@ function normalizeNewResourceTiedModifier(source = null) {
         doubleDice:source?.doubleDice === true,
         description:String(source?.description ?? "").slice(0, 200),
         attackModifiers:normalizeAttackModifiers(source?.attackModifiers),
+        lossOfControlRollModifier:normalizeRollModifierSettings(source?.lossOfControlRollModifier),
         stabilityRollModifier:normalizeRollModifierSettings(source?.stabilityRollModifier),
         determinationRollModifier:normalizeRollModifierSettings(source?.determinationRollModifier),
         sequenceRollModifier:normalizeRollModifierSettings(source?.sequenceRollModifier),
+        ritualisticMagicRollModifier:normalizeTargetedRollModifierSettings(source?.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS),
+        divinationRollModifier:normalizeTargetedRollModifierSettings(source?.divinationRollModifier, DIVINATION_ROLL_TARGETS),
         sanityPenaltyReduction:normalizeSanityPenaltyReduction(source?.sanityPenaltyReduction),
         damagePenaltyReduction:normalizeDamagePenaltyReduction(source?.damagePenaltyReduction),
         mentalDamageBuffer:Math.max(0, Math.min(100, Math.trunc(Number(source?.mentalDamageBuffer) || 0))),
@@ -514,6 +648,8 @@ function normalizeNewResourceTiedModifier(source = null) {
         endOfRoundCard:String(source?.endOfRoundCard ?? "").slice(0, 2000),
         digestionTargetReduction:Math.min(Number.MAX_SAFE_INTEGER,
             Math.max(0, Math.trunc(Number(source?.digestionTargetReduction) || 0))),
+        movementSpeedIncrease:normalizeMovementSpeedIncrease(source?.movementSpeedIncrease),
+        tiedItem:normalizeTiedItem(source?.tiedItem),
         unspecifiedRoll:normalizeUnspecifiedRollModifier(source?.unspecifiedRoll),
         targetType:defaults.targetType,
         ability:defaults.ability,
@@ -687,6 +823,18 @@ function getInheritedRollModifierSettings(system, selectedUpgrade, property) {
     return normalizeRollModifierSettings(inheritedUpgrade?.[property] ?? system?.[property]);
 }
 
+function getInheritedTargetedRollModifierSettings(system, selectedUpgrade, property, targets) {
+    const configuredKey = `${property}Configured`;
+    if (!selectedUpgrade) return normalizeTargetedRollModifierSettings(system?.[property], targets);
+    if (selectedUpgrade[configuredKey] === true) {
+        return normalizeTargetedRollModifierSettings(selectedUpgrade[property], targets);
+    }
+    const inheritedUpgrade = (system?.upgrades ?? [])
+        .filter(upgrade => Number(upgrade.sequence) > Number(selectedUpgrade.sequence) && upgrade[configuredKey] === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalizeTargetedRollModifierSettings(inheritedUpgrade?.[property] ?? system?.[property], targets);
+}
+
 function getInheritedUnspecifiedRollModifier(system, selectedUpgrade) {
     if (!selectedUpgrade) return normalizeUnspecifiedRollModifier(system?.unspecifiedRoll);
     if (selectedUpgrade.unspecifiedRollConfigured === true) {
@@ -783,18 +931,42 @@ function createAttackRollModifierField() {
     });
 }
 
-export function createAttackModifiersSchema() {
-    const createTrackField = () => new fields.SchemaField({
+function createAttackDamageVariationField() {
+    return new fields.SchemaField({
         modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
         automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
         activeByDefault:new fields.BooleanField({required:true, initial:false}),
         description:new fields.StringField({required:true, blank:true, initial:""}),
-        variations:new fields.ArrayField(createAttackRollModifierField(), {initial:() => []})
+        damageLevels:new fields.SchemaField(Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [
+            option.value,
+            new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0})
+        ])))
+    });
+}
+
+export function createAttackModifiersSchema() {
+    const createTrackField = (track) => new fields.SchemaField({
+        modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        activeByDefault:new fields.BooleanField({required:true, initial:false}),
+        description:new fields.StringField({required:true, blank:true, initial:""}),
+        ...(track === "damage" ? {
+            damageMode:new fields.StringField({required:true, choices:{roll:"Roll", level:"Level"}, initial:"roll"}),
+            damageLevels:new fields.SchemaField(Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [
+                option.value,
+                new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0})
+            ])))
+        } : {}),
+        variations:new fields.ArrayField(
+            track === "damage" ? createAttackDamageVariationField() : createAttackRollModifierField(),
+            {initial:() => []}
+        )
     });
     return new fields.SchemaField({
-        attack:createTrackField(),
-        damage:createTrackField()
+        attack:createTrackField("attack"),
+        damage:createTrackField("damage")
     });
 }
 
@@ -806,8 +978,24 @@ function createDefaultAttackTrackModifier() {
     return {...createDefaultAttackRollModifier(), variations:[]};
 }
 
+function createDefaultAttackDamageTrackModifier() {
+    return {
+        ...createDefaultAttackTrackModifier(),
+        damageMode:"roll",
+        damageLevels:Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, 0]))
+    };
+}
+
+export function createDefaultAttackModifierVariation(track = "attack") {
+    const variation = createDefaultAttackRollModifier();
+    if (track === "damage") {
+        variation.damageLevels = Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [option.value, 0]));
+    }
+    return variation;
+}
+
 export function createDefaultAttackModifiers() {
-    return {attack:createDefaultAttackTrackModifier(), damage:createDefaultAttackTrackModifier()};
+    return {attack:createDefaultAttackTrackModifier(), damage:createDefaultAttackDamageTrackModifier()};
 }
 
 export function createRollModifierSettingsSchema() {
@@ -821,8 +1009,24 @@ export function createRollModifierSettingsSchema() {
     });
 }
 
+export function createTargetedRollModifierSettingsSchema(targets) {
+    return new fields.SchemaField({
+        target:new fields.StringField({required:true, choices:targets, initial:"all"}),
+        modifier:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        difficultyReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:-9, max:9, initial:0}),
+        automaticSuccesses:new fields.NumberField({required:true, nullable:false, integer:true, min:-100, max:100, initial:0}),
+        activeByDefault:new fields.BooleanField({required:true, initial:false}),
+        description:new fields.StringField({required:true, blank:true, initial:""}),
+        variations:new fields.ArrayField(createAttackRollModifierField(), {initial:() => []})
+    });
+}
+
 export function createDefaultRollModifierSettings() {
     return {...createDefaultAttackRollModifier(), variations:[]};
+}
+
+export function createDefaultTargetedRollModifierSettings() {
+    return {...createDefaultRollModifierSettings(), target:"all"};
 }
 
 export function normalizeRollModifierSettings(source = null) {
@@ -840,6 +1044,12 @@ export function normalizeRollModifierSettings(source = null) {
             description:String(variation?.description ?? "").slice(0, 200)
         }))
     };
+}
+
+export function normalizeTargetedRollModifierSettings(source = null, targets = {}) {
+    const setting = normalizeRollModifierSettings(source);
+    const target = String(source?.target ?? "all");
+    return {...setting, target:Object.hasOwn(targets, target) ? target : "all"};
 }
 
 export function createUnspecifiedRollModifierSchema() {
@@ -908,7 +1118,7 @@ function getInheritedOnTheBrinkModifier(system, selectedUpgrade) {
 
 export function normalizeAttackModifiers(source = null) {
     const defaults = createDefaultAttackModifiers();
-    const normalizeTrack = key => {
+    const normalizeTrack = (key, isDamage = false) => {
         const setting = source?.[key] ?? defaults[key];
         return {
             modifier:Math.max(-100, Math.min(100, Math.trunc(Number(setting.modifier) || 0))),
@@ -916,16 +1126,29 @@ export function normalizeAttackModifiers(source = null) {
             automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(setting.automaticSuccesses) || 0))),
             activeByDefault:setting.activeByDefault === true,
             description:String(setting.description ?? "").slice(0, 200),
+            ...(isDamage ? {
+                damageMode:setting.damageMode === "level" ? "level" : "roll",
+                damageLevels:Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [
+                    option.value,
+                    Math.max(0, Math.min(100, Math.trunc(Number(setting.damageLevels?.[option.value]) || 0)))
+                ]))
+            } : {}),
             variations:Array.from(setting.variations ?? []).map(variation => ({
                 modifier:Math.max(-100, Math.min(100, Math.trunc(Number(variation?.modifier) || 0))),
                 difficultyReduction:Math.max(-9, Math.min(9, Math.trunc(Number(variation?.difficultyReduction) || 0))),
                 automaticSuccesses:Math.max(-100, Math.min(100, Math.trunc(Number(variation?.automaticSuccesses) || 0))),
                 activeByDefault:variation?.activeByDefault === true,
-                description:String(variation?.description ?? "").slice(0, 200)
+                description:String(variation?.description ?? "").slice(0, 200),
+                ...(isDamage ? {
+                    damageLevels:Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [
+                        option.value,
+                        Math.max(0, Math.min(100, Math.trunc(Number(variation?.damageLevels?.[option.value]) || 0)))
+                    ]))
+                } : {})
             }))
         };
     };
-    return {attack:normalizeTrack("attack"), damage:normalizeTrack("damage")};
+    return {attack:normalizeTrack("attack"), damage:normalizeTrack("damage", true)};
 }
 
 export function createDamagePenaltyReductionSchema() {
@@ -959,6 +1182,52 @@ export function normalizeDamagePenaltyReduction(source = null) {
         amount:Math.max(0, Math.min(5, Math.trunc(Number(source?.amount) || 0))),
         activeByDefault:source?.activeByDefault === true,
         description:String(source?.description ?? "").slice(0, 200)
+    };
+}
+
+export function createDefaultMovementSpeedIncrease() {
+    return {flat:0, percent:0};
+}
+
+export function createMovementSpeedIncreaseSchema() {
+    return new fields.SchemaField({
+        flat:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:10000, initial:0}),
+        percent:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:10000, initial:0})
+    });
+}
+
+export function normalizeMovementSpeedIncrease(source = null) {
+    const normalize = value => Math.max(0, Math.min(10000, Math.trunc(Number(value) || 0)));
+    return {flat:normalize(source?.flat), percent:normalize(source?.percent)};
+}
+
+function getInheritedMovementSpeedIncrease(system, selectedUpgrade = null) {
+    if (!selectedUpgrade) return normalizeMovementSpeedIncrease(system?.movementSpeedIncrease);
+    if (selectedUpgrade.movementSpeedIncreaseConfigured === true) {
+        return normalizeMovementSpeedIncrease(selectedUpgrade.movementSpeedIncrease);
+    }
+    const inheritedUpgrade = (system?.upgrades ?? [])
+        .filter(upgrade => Number(upgrade.sequence) > Number(selectedUpgrade.sequence) && upgrade.movementSpeedIncreaseConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalizeMovementSpeedIncrease(inheritedUpgrade?.movementSpeedIncrease ?? system?.movementSpeedIncrease);
+}
+
+function getInheritedTiedItem(system, selectedUpgrade = null) {
+    if (!selectedUpgrade) {
+        return {
+            tiedItem:normalizeTiedItem(system?.tiedItem),
+            tiedItemConfigured:system?.tiedItemConfigured === true
+        };
+    }
+    if (selectedUpgrade.tiedItemConfigured === true) {
+        return {tiedItem:normalizeTiedItem(selectedUpgrade.tiedItem), tiedItemConfigured:true};
+    }
+    const inheritedUpgrade = (system?.upgrades ?? [])
+        .filter(upgrade => Number(upgrade.sequence) > Number(selectedUpgrade.sequence) && upgrade.tiedItemConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return {
+        tiedItem:normalizeTiedItem(inheritedUpgrade?.tiedItem ?? system?.tiedItem),
+        tiedItemConfigured:inheritedUpgrade?.tiedItemConfigured === true || system?.tiedItemConfigured === true
     };
 }
 
@@ -1138,7 +1407,7 @@ function createPremadeRollSchema() {
         poolType:new fields.StringField({required:true, choices:BEYONDER_POWER_BASE_POOL_TYPES, initial:"ability"}),
         attribute:new fields.StringField({required:true, initial:"strength", choices:ATTRIBUTE_CHOICES}),
         ability:new fields.StringField({required:true, initial:"talents.Initiative", choices:ABILITY_CHOICES}),
-        difficulty:new fields.NumberField({required:true, nullable:false, integer:true, min:3, max:10, initial:6}),
+        difficulty:new fields.NumberField({required:true, nullable:true, integer:true, min:3, max:10, initial:null}),
         successEffect:new fields.StringField({required:true, initial:"", blank:true})
     });
 }
@@ -1198,14 +1467,18 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             attributeModifiers:system?.attributeModifiers ?? {},
             attributeConfigured:system?.attributeModifiersConfigured === true,
             attackModifiers:getInheritedAttackModifiers(system, null),
+            lossOfControlRollModifier:getInheritedRollModifierSettings(system, null, "lossOfControlRollModifier"),
             stabilityRollModifier:getInheritedRollModifierSettings(system, null, "stabilityRollModifier"),
             determinationRollModifier:getInheritedRollModifierSettings(system, null, "determinationRollModifier"),
             sequenceRollModifier:getInheritedRollModifierSettings(system, null, "sequenceRollModifier"),
+            ritualisticMagicRollModifier:getInheritedTargetedRollModifierSettings(system, null, "ritualisticMagicRollModifier", RITUALISTIC_MAGIC_ROLL_TARGETS),
+            divinationRollModifier:getInheritedTargetedRollModifierSettings(system, null, "divinationRollModifier", DIVINATION_ROLL_TARGETS),
             unspecifiedRoll:getInheritedUnspecifiedRollModifier(system, null),
             reduceSanityPenalty:getInheritedReduceSanityPenalty(system, null),
             sanityPenaltyReduction:getInheritedSanityPenaltyReduction(system, null),
             onTheBrinkModifier:getInheritedOnTheBrinkModifier(system, null),
             damagePenaltyReduction:getInheritedDamagePenaltyReduction(system, null),
+            movementSpeedIncrease:getInheritedMovementSpeedIncrease(system, null),
             mentalDamageBuffer:getInheritedMentalDamageBuffer(system, null),
             digestionTargetReduction:getInheritedDigestionTargetReduction(system, null),
             spiritualityCostModifier:0,
@@ -1218,6 +1491,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             attributeCapIncreases:getInheritedAttributeCapIncreases(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
             newResource:getInheritedNewResource(system, null),
+            ...getInheritedTiedItem(system, null),
             toggles:getInheritedPowerToggles(system, null),
             enhancementDescription:"",
             isUpgrade:false
@@ -1235,14 +1509,18 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             attributeModifiers:system?.attributeModifiers ?? {},
             attributeConfigured:system?.attributeModifiersConfigured === true,
             attackModifiers:getInheritedAttackModifiers(system, null),
+            lossOfControlRollModifier:getInheritedRollModifierSettings(system, null, "lossOfControlRollModifier"),
             stabilityRollModifier:getInheritedRollModifierSettings(system, null, "stabilityRollModifier"),
             determinationRollModifier:getInheritedRollModifierSettings(system, null, "determinationRollModifier"),
             sequenceRollModifier:getInheritedRollModifierSettings(system, null, "sequenceRollModifier"),
+            ritualisticMagicRollModifier:getInheritedTargetedRollModifierSettings(system, null, "ritualisticMagicRollModifier", RITUALISTIC_MAGIC_ROLL_TARGETS),
+            divinationRollModifier:getInheritedTargetedRollModifierSettings(system, null, "divinationRollModifier", DIVINATION_ROLL_TARGETS),
             unspecifiedRoll:getInheritedUnspecifiedRollModifier(system, null),
             reduceSanityPenalty:getInheritedReduceSanityPenalty(system, null),
             sanityPenaltyReduction:getInheritedSanityPenaltyReduction(system, null),
             onTheBrinkModifier:getInheritedOnTheBrinkModifier(system, null),
             damagePenaltyReduction:getInheritedDamagePenaltyReduction(system, null),
+            movementSpeedIncrease:getInheritedMovementSpeedIncrease(system, null),
             mentalDamageBuffer:getInheritedMentalDamageBuffer(system, null),
             digestionTargetReduction:getInheritedDigestionTargetReduction(system, null),
             spiritualityCostModifier:0,
@@ -1255,6 +1533,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             attributeCapIncreases:getInheritedAttributeCapIncreases(system, null),
             endOfRoundCard:getInheritedEndOfRoundCard(system, null),
             newResource:getInheritedNewResource(system, null),
+            ...getInheritedTiedItem(system, null),
             toggles:getInheritedPowerToggles(system, null),
             enhancementDescription:"",
             isUpgrade:false
@@ -1277,14 +1556,18 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             attributeModifiers:selected.attributeModifiers ?? {},
             attributeConfigured:selected.attributeModifiersConfigured === true,
             attackModifiers:getInheritedAttackModifiers(system, selected),
+            lossOfControlRollModifier:getInheritedRollModifierSettings(system, selected, "lossOfControlRollModifier"),
             stabilityRollModifier:getInheritedRollModifierSettings(system, selected, "stabilityRollModifier"),
             determinationRollModifier:getInheritedRollModifierSettings(system, selected, "determinationRollModifier"),
             sequenceRollModifier:getInheritedRollModifierSettings(system, selected, "sequenceRollModifier"),
+            ritualisticMagicRollModifier:getInheritedTargetedRollModifierSettings(system, selected, "ritualisticMagicRollModifier", RITUALISTIC_MAGIC_ROLL_TARGETS),
+            divinationRollModifier:getInheritedTargetedRollModifierSettings(system, selected, "divinationRollModifier", DIVINATION_ROLL_TARGETS),
             unspecifiedRoll:getInheritedUnspecifiedRollModifier(system, selected),
             reduceSanityPenalty:getInheritedReduceSanityPenalty(system, selected),
             sanityPenaltyReduction:getInheritedSanityPenaltyReduction(system, selected),
             onTheBrinkModifier:getInheritedOnTheBrinkModifier(system, selected),
             damagePenaltyReduction:getInheritedDamagePenaltyReduction(system, selected),
+            movementSpeedIncrease:getInheritedMovementSpeedIncrease(system, selected),
             mentalDamageBuffer:getInheritedMentalDamageBuffer(system, selected),
             digestionTargetReduction:getInheritedDigestionTargetReduction(system, selected),
             spiritualityCostModifier:Math.trunc(Number(selected.spiritualityCostModifier) || 0),
@@ -1297,6 +1580,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             attributeCapIncreases:getInheritedAttributeCapIncreases(system, selected),
             endOfRoundCard:getInheritedEndOfRoundCard(system, selected),
             newResource:getInheritedNewResource(system, selected),
+            ...getInheritedTiedItem(system, selected),
             toggles:getInheritedPowerToggles(system, selected),
             enhancementDescription:String(selected.description ?? "").trim(),
             isUpgrade:true
@@ -1310,14 +1594,18 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
         attributeModifiers:system?.attributeModifiers ?? {},
         attributeConfigured:system?.attributeModifiersConfigured === true,
         attackModifiers:getInheritedAttackModifiers(system, null),
+        lossOfControlRollModifier:getInheritedRollModifierSettings(system, null, "lossOfControlRollModifier"),
         stabilityRollModifier:getInheritedRollModifierSettings(system, null, "stabilityRollModifier"),
         determinationRollModifier:getInheritedRollModifierSettings(system, null, "determinationRollModifier"),
         sequenceRollModifier:getInheritedRollModifierSettings(system, null, "sequenceRollModifier"),
+        ritualisticMagicRollModifier:getInheritedTargetedRollModifierSettings(system, null, "ritualisticMagicRollModifier", RITUALISTIC_MAGIC_ROLL_TARGETS),
+        divinationRollModifier:getInheritedTargetedRollModifierSettings(system, null, "divinationRollModifier", DIVINATION_ROLL_TARGETS),
         unspecifiedRoll:getInheritedUnspecifiedRollModifier(system, null),
         reduceSanityPenalty:getInheritedReduceSanityPenalty(system, null),
         sanityPenaltyReduction:getInheritedSanityPenaltyReduction(system, null),
         onTheBrinkModifier:getInheritedOnTheBrinkModifier(system, null),
         damagePenaltyReduction:getInheritedDamagePenaltyReduction(system, null),
+        movementSpeedIncrease:getInheritedMovementSpeedIncrease(system, null),
         mentalDamageBuffer:getInheritedMentalDamageBuffer(system, null),
         digestionTargetReduction:getInheritedDigestionTargetReduction(system, null),
         spiritualityCostModifier:0,
@@ -1330,6 +1618,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
         attributeCapIncreases:getInheritedAttributeCapIncreases(system, null),
         endOfRoundCard:getInheritedEndOfRoundCard(system, null),
         newResource:getInheritedNewResource(system, null),
+        ...getInheritedTiedItem(system, null),
         toggles:getInheritedPowerToggles(system, null),
         enhancementDescription:"",
         isUpgrade:false
@@ -1434,11 +1723,17 @@ function createPowerModifierFields({upgrade = false} = {}) {
         attributeModifiersConfigured:new fields.BooleanField({required:true, initial:upgrade}),
         attackModifiers:createAttackModifiersSchema(),
         attackModifiersConfigured:new fields.BooleanField({required:true, initial:false}),
+        lossOfControlRollModifier:createRollModifierSettingsSchema(),
+        lossOfControlRollModifierConfigured:new fields.BooleanField({required:true, initial:false}),
         stabilityRollModifier:createRollModifierSettingsSchema(),
         stabilityRollModifierConfigured:new fields.BooleanField({required:true, initial:false}),
         determinationRollModifier:createRollModifierSettingsSchema(),
         determinationRollModifierConfigured:new fields.BooleanField({required:true, initial:false}),
         sequenceRollModifier:createRollModifierSettingsSchema(),
+        ritualisticMagicRollModifier:createTargetedRollModifierSettingsSchema(RITUALISTIC_MAGIC_ROLL_TARGETS),
+        divinationRollModifier:createTargetedRollModifierSettingsSchema(DIVINATION_ROLL_TARGETS),
+        ritualisticMagicRollModifierConfigured:new fields.BooleanField({required:true, initial:false}),
+        divinationRollModifierConfigured:new fields.BooleanField({required:true, initial:false}),
         sequenceRollModifierConfigured:new fields.BooleanField({required:true, initial:false}),
         unspecifiedRoll:createUnspecifiedRollModifierSchema(),
         unspecifiedRollConfigured:new fields.BooleanField({required:true, initial:false}),
@@ -1446,6 +1741,10 @@ function createPowerModifierFields({upgrade = false} = {}) {
         onTheBrinkModifierConfigured:new fields.BooleanField({required:true, initial:false}),
         damagePenaltyReduction:createDamagePenaltyReductionSchema(),
         damagePenaltyReductionConfigured:new fields.BooleanField({required:true, initial:false}),
+        movementSpeedIncrease:createMovementSpeedIncreaseSchema(),
+        movementSpeedIncreaseConfigured:new fields.BooleanField({required:true, initial:false}),
+        tiedItem:createTiedItemSchema(),
+        tiedItemConfigured:new fields.BooleanField({required:true, initial:false}),
         mentalDamageBuffer:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
         mentalDamageBufferConfigured:new fields.BooleanField({required:true, initial:false}),
         sanityPenaltyReduction:createSanityPenaltyReductionSchema(),
@@ -1470,10 +1769,8 @@ function createPowerModifierFields({upgrade = false} = {}) {
         digestionTargetReductionConfigured:new fields.BooleanField({required:true, initial:false}),
         newResource:createNewResourceSchema(),
         newResourceConfigured:new fields.BooleanField({required:true, initial:false}),
-        ...(!upgrade ? {
-            toggles:new fields.ArrayField(createPowerToggleSchema(), {initial:() => []}),
-            togglesConfigured:new fields.BooleanField({required:true, initial:false})
-        } : {})
+        toggles:new fields.ArrayField(createPowerToggleSchema(), {initial:() => []}),
+        togglesConfigured:new fields.BooleanField({required:true, initial:false})
     };
 }
 

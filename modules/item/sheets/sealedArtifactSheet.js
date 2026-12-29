@@ -186,6 +186,7 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
             ["[data-advantage-unspecified-roll-rule]", "_onUnspecifiedRollRuleFieldChange"],
             ["[data-advantage-special-roll]", "_onSpecialRollModifierChange"],
             ["[data-advantage-damage-penalty-reduction]", "_onDamagePenaltyReductionChange"],
+            ["[data-advantage-movement-speed-increase]", "_onMovementSpeedIncreaseChange"],
             ["[data-advantage-mental-damage-buffer]", "_onMentalDamageBufferChange"],
             ["[data-advantage-sanity-penalty-reduction]", "_onSanityPenaltyReductionChange"],
             ["[data-advantage-digestion-target-reduction]", "_onDigestionTargetReductionChange"],
