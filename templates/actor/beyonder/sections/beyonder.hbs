@@ -38,13 +38,48 @@
             <section class="beyonder-power-list">
                 <h2>Beyonder Powers</h2>
 
-                {{#if beyonderPowerSections.length}}
+                <div class="beyonder-power-browser" data-beyonder-power-browser>
+                    <aside class="beyonder-power-filters" aria-label="Filter Beyonder powers">
+                        <label>Name search
+                            <input type="search" data-power-list-filter="name" placeholder="Search power names" autocomplete="off">
+                        </label>
+                        <label>Description search
+                            <textarea rows="4" data-power-list-filter="description" placeholder="Search power descriptions"></textarea>
+                        </label>
+                        <label>Sequence
+                            <select data-power-list-filter="sequence">
+                                <option value="">All available sequences</option>
+                                {{#each beyonderPowerFilterSequences as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                        <label>Attribute
+                            <select data-power-list-filter="attribute">
+                                <option value="">All attributes</option>
+                                {{#each beyonderPowerFilterAttributes as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                        <label>Ability
+                            <select data-power-list-filter="ability">
+                                <option value="">All abilities</option>
+                                {{#each beyonderPowerFilterAbilities as |option|}}<option value="{{option.value}}">{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                        <section class="beyonder-power-tag-filter">
+                            <h3>Tags</h3>
+                            <div class="beyonder-power-tag-filter-list">
+                                <button type="button" data-power-tag-filter="">All tags</button>
+                                {{#each beyonderPowerFilterTags as |tag|}}<button type="button" data-power-tag-filter="{{tag}}">{{tag}}</button>{{else}}<span class="beyonder-power-no-tags">No tags yet.</span>{{/each}}
+                            </div>
+                        </section>
+                    </aside>
+
+                    <div class="beyonder-power-results">
                     {{#each beyonderPowerSections as |section|}}
-                        <details class="beyonder-power-sequence-group {{#if section.isFavorite}}beyonder-power-favorites{{/if}}" data-view-state-key="actor-power-section-{{section.label}}" {{#if section.isFavorite}}open{{/if}}>
-                            <summary>{{section.label}} <span>{{section.powers.length}}</span></summary>
+                        <details class="beyonder-power-sequence-group {{#if section.isFavorite}}beyonder-power-favorites{{/if}}" data-power-sequence-section="{{section.sequence}}" data-view-state-key="actor-power-section-{{section.key}}" {{#if section.hasPowers}}open{{/if}}>
+                            <summary>{{section.label}} <span data-power-sequence-count>{{section.powers.length}}</span></summary>
                             <div class="beyonder-power-cards">
                         {{#each section.powers as |power|}}
-                            <details class="beyonder-power-card" data-view-state-key="actor-power-{{power.id}}">
+                            <details class="beyonder-power-card" data-beyonder-power-card data-power-sequence="{{power.sequence}}" data-power-search-name="{{power.name}}" data-power-search-description="{{power.description}}" data-power-filter-attributes="{{power.attributeFilterValues}}" data-power-filter-abilities="{{power.abilityFilterValues}}" data-view-state-key="actor-power-{{power.id}}">
                                 <summary class="beyonder-power-card-summary">
                                     <div class="beyonder-power-card-heading">
                                         <h3>{{power.name}}</h3>
@@ -61,7 +96,6 @@
                                         {{/unless}}
                                         <span class="beyonder-power-expand-indicator" aria-hidden="true"></span>
                                     </span>
-                                    <button type="button" class="beyonder-power-favorite {{#if power.isFavorite}}active{{/if}}" data-favorite-beyonder-power="{{power.id}}" aria-label="{{#if power.isFavorite}}Remove{{else}}Add{{/if}} {{power.name}} {{#if power.isFavorite}}from{{else}}to{{/if}} favorites" title="{{#if power.isFavorite}}Remove from{{else}}Add to{{/if}} favorites" {{#unless @root.editable}}disabled{{/unless}}>{{#if power.isFavorite}}&#9733;{{else}}&#9734;{{/if}}</button>
                                 </summary>
 
                                 <div class="beyonder-power-card-content">
@@ -71,6 +105,11 @@
                                     {{/if}}
                                     {{#if power.description}}
                                         <p class="beyonder-power-card-description">{{power.description}}</p>
+                                    {{/if}}
+                                    {{#if power.tags.length}}
+                                    <div class="beyonder-power-card-tags" aria-label="Power tags">
+                                        {{#each power.tags as |tag|}}<span data-power-card-tag>{{tag}}</span>{{/each}}
+                                    </div>
                                     {{/if}}
 
                                     {{#if power.enhancements.length}}
@@ -138,18 +177,19 @@
                                     </details>
 
                                     <div class="beyonder-power-card-actions">
-                                        <button type="button" data-open-beyonder-power="{{power.id}}">Open Power</button>
-                                        <button type="button" class="remove" data-remove-beyonder-power="{{power.id}}">Remove from Character</button>
+                                        <button type="button" data-open-beyonder-power="{{power.id}}">Edit</button>
+                                        <button type="button" class="beyonder-power-favorite-action {{#if power.isFavorite}}active{{/if}}" data-favorite-beyonder-power="{{power.id}}" aria-label="{{#if power.isFavorite}}Remove{{else}}Add{{/if}} {{power.name}} {{#if power.isFavorite}}from{{else}}to{{/if}} favorites" title="{{#if power.isFavorite}}Remove from{{else}}Add to{{/if}} favorites" {{#unless @root.editable}}disabled{{/unless}}>{{#if power.isFavorite}}&#9733; Favorited{{else}}&#9734; Favorite{{/if}}</button>
+                                        <button type="button" class="remove" data-remove-beyonder-power="{{power.id}}">Delete</button>
                                     </div>
                                 </div>
                             </details>
-                        {{/each}}
+                                {{/each}}
                             </div>
                         </details>
                     {{/each}}
-                {{else}}
-                    <p class="beyonder-power-empty">No Beyonder Powers have been granted yet.</p>
-                {{/if}}
+                        <p class="beyonder-power-no-results" data-power-list-no-results hidden>No powers match these filters.</p>
+                    </div>
+                </div>
             </section>
             {{#if newResources.length}}
             <section class="new-resource-section" data-view-state-key="extra-resources">

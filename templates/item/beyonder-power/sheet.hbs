@@ -27,6 +27,11 @@
         <textarea rows="5" data-power-field="description" {{#unless editable}}disabled{{/unless}}>{{system.description}}</textarea>
     </label>
 
+    <label class="beyonder-power-tags-field">
+        Tags <small>Separate tags with commas.</small>
+        <input type="text" maxlength="1500" value="{{powerTagsText}}" data-power-field="tags" placeholder="e.g. divination, defense, mobility" {{#unless editable}}disabled{{/unless}}>
+    </label>
+
     <section class="beyonder-power-effects" data-view-state-key="premade-rolls-section">
         <header class="beyonder-power-version-header">
             <div>
@@ -381,6 +386,13 @@
                     </div>
                 </details>
                 {{/if}}
+                {{#if baseModifierSections.mentalDamageBuffer}}
+                <details class="beyonder-power-modifier-subsection mental-damage-buffer-settings" data-view-state-key="base-mental-damage-buffer">
+                    <summary>Mental Damage Buffer <button type="button" class="modifier-section-remove" title="Remove Mental Damage Buffer" data-power-modifier-section-action="remove" data-power-modifier-type="mentalDamageBuffer" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
+                    <p>Damage fills Temporary Determination, then these buffer levels, before marking the Mental Damage track.</p>
+                    <label>Buffer Levels<input type="number" min="1" max="100" step="1" value="{{baseMentalDamageBuffer}}" data-power-field="mentalDamageBufferAmount" data-power-version="base" {{#unless editable}}disabled{{/unless}}></label>
+                </details>
+                {{/if}}
                 {{#if baseModifierSections.reduceDigestionTarget}}
                 <details class="beyonder-power-modifier-subsection digestion-target-reduction-settings" data-view-state-key="base-reduce-digestion-target">
                     <summary>Reduce Digestion Target <button type="button" class="modifier-section-remove" title="Remove Reduce Digestion Target" data-power-modifier-section-action="remove" data-power-modifier-type="reduceDigestionTarget" data-power-version="base" {{#unless editable}}disabled{{/unless}}>×</button></summary>
@@ -501,6 +513,7 @@
                                         <label>Damage Penalty Dice Reduced<input type="number" min="0" max="5" step="1" value="{{modifier.damagePenaltyReduction.amount}}" data-power-field="newResourceTiedDamagePenaltyReductionAmount" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
                                         <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.damagePenaltyReduction.description}}" data-power-field="newResourceTiedDamagePenaltyReductionDescription" data-power-tied-index="{{modifier.index}}" data-power-version="base" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
                                     {{/if}}
+                                    {{#if modifier.isMentalDamageBuffer}}<label>Mental Damage Buffer Levels<input type="number" min="1" max="100" step="1" value="{{modifier.mentalDamageBuffer}}" data-power-field="newResourceTiedMentalDamageBuffer" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}
                                     {{#if modifier.isReduceDigestionTarget}}
                                         <label>Digestion Target Reduced<input type="number" min="0" step="1" value="{{modifier.digestionTargetReduction}}" data-power-field="newResourceTiedDigestionTargetReduction" data-power-tied-index="{{modifier.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>
                                     {{/if}}
@@ -631,6 +644,7 @@
                                     {{#if modifier.isReduceDigestionTarget}}<label>Digestion Target Reduced<input type="number" min="0" value="{{modifier.digestionTargetReduction}}" data-power-toggle-tied-field="digestionTargetReduction" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label>{{/if}}
                                     {{#if modifier.isReduceSanityPenalty}}<label>Points Negated<input type="number" min="1" max="10" value="{{modifier.sanityPenaltyReduction.amount}}" data-power-toggle-tied-field="sanityPenaltyReduction.amount" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label>{{/if}}
                                     {{#if modifier.isReduceDamagePenalty}}<label>Damage Penalty Dice Reduced<input type="number" min="0" max="5" value="{{modifier.damagePenaltyReduction.amount}}" data-power-toggle-tied-field="damagePenaltyReduction.amount" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label>{{/if}}
+                                    {{#if modifier.isMentalDamageBuffer}}<label>Mental Damage Buffer Levels<input type="number" min="1" max="100" step="1" value="{{modifier.mentalDamageBuffer}}" data-power-toggle-tied-field="mentalDamageBuffer" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label>{{/if}}
                                     {{#if modifier.isOnTheBrink}}<div class="on-the-brink-fields"><label>Extra Dice<input type="number" min="0" max="100" value="{{modifier.onTheBrinkModifier.extraDice}}" data-power-toggle-tied-field="onTheBrinkModifier.extraDice" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label><label>Reduce Difficulty<input type="number" min="-9" max="9" value="{{modifier.onTheBrinkModifier.difficultyReduction}}" data-power-toggle-tied-field="onTheBrinkModifier.difficultyReduction" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label><label>Automatic Successes<input type="number" min="-100" max="100" value="{{modifier.onTheBrinkModifier.automaticSuccesses}}" data-power-toggle-tied-field="onTheBrinkModifier.automaticSuccesses" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label></div>{{/if}}
                                     {{#if modifier.isIntegrityRecovery}}<div class="integrity-recovery-levels"><label>Bashing<input type="number" min="0" value="{{modifier.integrityRecoveryEntry.bashing}}" placeholder="Choose when used" data-nullable="true" data-power-toggle-tied-field="integrityRecovery.entries.0.bashing" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label><label>Lethal<input type="number" min="0" value="{{modifier.integrityRecoveryEntry.lethal}}" placeholder="Choose when used" data-nullable="true" data-power-toggle-tied-field="integrityRecovery.entries.0.lethal" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label><label>Aggravated<input type="number" min="0" value="{{modifier.integrityRecoveryEntry.aggravated}}" placeholder="Choose when used" data-nullable="true" data-power-toggle-tied-field="integrityRecovery.entries.0.aggravated" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base"></label><label>Recipient<select data-power-toggle-tied-field="integrityRecovery.entries.0.target" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base">{{#each modifier.integrityRecoveryTargetOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label><label>Premade Roll<select data-power-toggle-tied-field="integrityRecovery.entries.0.rollIndex" data-power-toggle-index="{{../index}}" data-power-toggle-tied-index="{{modifier.index}}" data-power-version="base">{{#each modifier.integrityRecoveryRollOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label></div>{{/if}}
                                     {{#if modifier.isDamageImmunities}}<div class="damage-immunity-types">{{#each modifier.damageImmunityTypes as |immunity|}}<section class="damage-immunity-type"><header><h4>{{immunity.label}}</h4><button type="button" data-power-toggle-action="add-immunity-rule" data-power-toggle-index="../../index" data-power-toggle-tied-index="../index" data-power-toggle-damage-type="{{immunity.value}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>+</button></header>{{#each immunity.rules as |rule|}}<div class="damage-immunity-fields"><label>Effect<select data-power-toggle-tied-field="damageImmunities.{{immunity.value}}.rules.{{rule.index}}.effect" data-power-toggle-index="../../../index" data-power-toggle-tied-index="../../index" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each rule.effectOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>{{#if rule.isReduce}}<label>Levels<input type="number" min="1" max="100" value="{{rule.amount}}" data-power-toggle-tied-field="damageImmunities.{{immunity.value}}.rules.{{rule.index}}.amount" data-power-toggle-index="../../../index" data-power-toggle-tied-index="../../index" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}{{#if rule.isChange}}<label>Change to<select data-power-toggle-tied-field="damageImmunities.{{immunity.value}}.rules.{{rule.index}}.changeTo" data-power-toggle-index="../../../index" data-power-toggle-tied-index="../../index" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{#each rule.damageTypeOptions as |option|}}<option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}</select></label>{{/if}}<label>Applies when<input type="text" maxlength="200" value="{{rule.description}}" data-power-toggle-tied-field="damageImmunities.{{immunity.value}}.rules.{{rule.index}}.description" data-power-toggle-index="../../../index" data-power-toggle-tied-index="../../index" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}></label><button type="button" data-power-toggle-action="remove-immunity-rule" data-power-toggle-index="../../../index" data-power-toggle-tied-index="../../index" data-power-toggle-damage-type="{{immunity.value}}" data-power-toggle-rule-index="{{rule.index}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>Remove</button></div>{{/each}}</section>{{/each}}</div>{{/if}}
@@ -778,10 +792,12 @@
             </div>
         </details>
         {{#if baseAvailableModifierTypes.length}}
-        <details class="modifier-add-menu">
+        <details class="modifier-add-menu modifier-type-picker">
             <summary aria-label="Add modifier type" title="Add modifier type">+</summary>
-            <div class="modifier-add-menu-options">
-                {{#each baseAvailableModifierTypes as |type|}}<button type="button" data-power-modifier-section-action="add" data-power-modifier-type="{{type.value}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{type.label}}</button>{{/each}}
+            <div class="modifier-add-menu-options modifier-type-picker-options">
+                <input type="search" data-modifier-type-search aria-label="Search modifiers" placeholder="Search modifiers…" autocomplete="off" {{#unless editable}}disabled{{/unless}}>
+                <span class="modifier-type-search-empty" data-modifier-type-search-empty hidden>No matching modifiers</span>
+                {{#each baseAvailableModifierTypes as |type|}}<button type="button" data-modifier-type-option data-power-modifier-section-action="add" data-power-modifier-type="{{type.value}}" data-power-version="base" {{#unless @root.editable}}disabled{{/unless}}>{{type.label}}</button>{{/each}}
             </div>
         </details>
         {{/if}}
@@ -1172,6 +1188,13 @@
                                         </div>
                                     </details>
                                     {{/if}}
+                                    {{#if upgrade.modifierSections.mentalDamageBuffer}}
+                                    <details class="beyonder-power-modifier-subsection mental-damage-buffer-settings" data-view-state-key="upgrade-{{upgrade.index}}-mental-damage-buffer">
+                                        <summary>Mental Damage Buffer <button type="button" class="modifier-section-remove" title="Remove Mental Damage Buffer" data-power-modifier-section-action="remove" data-power-modifier-type="mentalDamageBuffer" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
+                                        <p>Damage fills Temporary Determination, then these buffer levels, before marking the Mental Damage track.</p>
+                                        <label>Buffer Levels<input type="number" min="1" max="100" step="1" value="{{upgrade.mentalDamageBuffer}}" data-power-field="mentalDamageBufferAmount" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
+                                    </details>
+                                    {{/if}}
                                     {{#if upgrade.modifierSections.reduceDigestionTarget}}
                                     <details class="beyonder-power-modifier-subsection digestion-target-reduction-settings" data-view-state-key="upgrade-{{upgrade.index}}-reduce-digestion-target">
                                         <summary>Reduce Digestion Target <button type="button" class="modifier-section-remove" title="Remove Reduce Digestion Target" data-power-modifier-section-action="remove" data-power-modifier-type="reduceDigestionTarget" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>×</button></summary>
@@ -1292,6 +1315,7 @@
                                                                     <label>Damage Penalty Dice Reduced<input type="number" min="0" max="5" step="1" value="{{modifier.damagePenaltyReduction.amount}}" data-power-field="newResourceTiedDamagePenaltyReductionAmount" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
                                                                     <label class="new-resource-tied-description">Applies when<input type="text" maxlength="200" value="{{modifier.damagePenaltyReduction.description}}" data-power-field="newResourceTiedDamagePenaltyReductionDescription" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}" placeholder="Optional applicability note" {{#unless @root.editable}}disabled{{/unless}}></label>
                                                                 {{/if}}
+                                                                    {{#if modifier.isMentalDamageBuffer}}<label>Mental Damage Buffer Levels<input type="number" min="1" max="100" step="1" value="{{modifier.mentalDamageBuffer}}" data-power-field="newResourceTiedMentalDamageBuffer" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>{{/if}}
                                                                 {{#if modifier.isReduceDigestionTarget}}
                                                                     <label>Digestion Target Reduced<input type="number" min="0" step="1" value="{{modifier.digestionTargetReduction}}" data-power-field="newResourceTiedDigestionTargetReduction" data-power-tied-index="{{modifier.index}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}></label>
                                                                 {{/if}}
@@ -1497,10 +1521,12 @@
                                 </div>
                             </details>
                             {{#if upgrade.availableModifierTypes.length}}
-                            <details class="modifier-add-menu">
+                            <details class="modifier-add-menu modifier-type-picker">
                                 <summary aria-label="Add modifier type" title="Add modifier type">+</summary>
-                                <div class="modifier-add-menu-options">
-                                    {{#each upgrade.availableModifierTypes as |type|}}<button type="button" data-power-modifier-section-action="add" data-power-modifier-type="{{type.value}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>{{type.label}}</button>{{/each}}
+                                <div class="modifier-add-menu-options modifier-type-picker-options">
+                                    <input type="search" data-modifier-type-search aria-label="Search modifiers" placeholder="Search modifiers…" autocomplete="off" {{#unless @root.editable}}disabled{{/unless}}>
+                                    <span class="modifier-type-search-empty" data-modifier-type-search-empty hidden>No matching modifiers</span>
+                                    {{#each upgrade.availableModifierTypes as |type|}}<button type="button" data-modifier-type-option data-power-modifier-section-action="add" data-power-modifier-type="{{type.value}}" data-power-version="{{upgrade.index}}" {{#unless @root.editable}}disabled{{/unless}}>{{type.label}}</button>{{/each}}
                                 </div>
                             </details>
                             {{/if}}

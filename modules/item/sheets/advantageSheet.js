@@ -62,6 +62,7 @@ import {
     makePowerToggleContext,
     makeIntegrityRecoveryContext,
     makeAttributeCapIncreaseContext,
+    bindModifierTypeSearch,
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
 
@@ -107,6 +108,7 @@ export function getModifierTypes(system) {
     if (system?.integrityRecovery?.enabled === true) types.add("integrityRecovery");
     const damagePenaltyReduction = normalizeDamagePenaltyReduction(system?.damagePenaltyReduction);
     if (system?.damagePenaltyReductionConfigured === true || damagePenaltyReduction.amount > 0 || damagePenaltyReduction.description) types.add("reduceDamagePenalty");
+    if (Number(system?.mentalDamageBuffer) > 0) types.add("mentalDamageBuffer");
     const immunities = normalizeDamageImmunities(system?.damageImmunities);
     if (Object.values(immunities).some(entry => entry.rules.length > 0)) types.add("damageImmunities");
     if (Object.values(normalizeDamageLevelConversions(system?.damageLevelConversions)).some(rules => rules.length)) types.add("damageLevelConversion");
@@ -166,6 +168,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         context.determinationRollModifier = normalizeRollModifierSettings(system.determinationRollModifier);
         context.sequenceRollModifier = normalizeRollModifierSettings(system.sequenceRollModifier);
         context.damagePenaltyReduction = normalizeDamagePenaltyReduction(system.damagePenaltyReduction);
+        context.mentalDamageBuffer = Math.max(0, Math.min(100, Math.trunc(Number(system.mentalDamageBuffer) || 0)));
         context.sanityPenaltyReduction = normalizeSanityPenaltyReduction(system.sanityPenaltyReduction);
         context.onTheBrinkModifier = normalizeOnTheBrinkModifier(system.onTheBrinkModifier);
         context.newResource = makeNewResourceContext(system.newResource);
@@ -211,6 +214,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
     async _onRender(context, options) {
         await super._onRender(context, options);
         preserveSheetViewState(this);
+        bindModifierTypeSearch(this.element);
 
         this.element.querySelectorAll("[data-advantage-field]").forEach(field => {
             field.addEventListener("change", event => void this._onFieldChange(event));
@@ -260,6 +264,9 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         });
         this.element.querySelectorAll("[data-advantage-damage-penalty-reduction]").forEach(field => {
             field.addEventListener("change", event => void this._onDamagePenaltyReductionChange(event));
+        });
+        this.element.querySelectorAll("[data-advantage-mental-damage-buffer]").forEach(field => {
+            field.addEventListener("change", event => void this._onMentalDamageBufferChange(event));
         });
         this.element.querySelectorAll("[data-advantage-sanity-penalty-reduction]").forEach(field => {
             field.addEventListener("change", event => void this._onSanityPenaltyReductionChange(event));
@@ -670,6 +677,11 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
                 ? createDefaultDamagePenaltyReduction()
                 : normalizeDamagePenaltyReduction(this.item.system.damagePenaltyReduction);
             update["system.damagePenaltyReductionConfigured"] = true;
+        } else if (type === "mentalDamageBuffer") {
+            update["system.mentalDamageBuffer"] = action === "remove"
+                ? 0
+                : Math.max(1, Math.min(100, Math.trunc(Number(this.item.system.mentalDamageBuffer) || 0)));
+            update["system.mentalDamageBufferConfigured"] = true;
         } else if (type === "reduceSanityPenalty") {
             update["system.sanityPenaltyReduction"] = action === "remove"
                 ? createDefaultSanityPenaltyReduction()
@@ -1026,6 +1038,24 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
         }
     }
 
+    async _onMentalDamageBufferChange(event) {
+        if (!this.isEditable) return;
+        const field = event.currentTarget;
+        const amount = Number(field.value);
+        if (!Number.isInteger(amount) || amount < 0 || amount > 100) {
+            ui.notifications.warn("Mental damage buffer must be a whole number from 0 to 100.");
+            field.value = String(Math.max(0, Math.min(100, Math.trunc(Number(this.item.system.mentalDamageBuffer) || 0))));
+            return;
+        }
+        this._saveScrollPosition();
+        await this.item.update({
+            "system.mentalDamageBuffer":amount,
+            "system.mentalDamageBufferConfigured":true,
+            "system.modifierTypes":[...new Set([...getModifierTypes(this.item.system), "mentalDamageBuffer"])],
+            "system.modifierTypesConfigured":true
+        });
+    }
+
     async _onSanityPenaltyReductionChange(event) {
         if (!this.isEditable) return;
         const field = event.currentTarget;
@@ -1176,6 +1206,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             unspecifiedRollDescription:"unspecifiedRoll",
             damagePenaltyReductionAmount:"damagePenaltyReduction",
             damagePenaltyReductionDescription:"damagePenaltyReduction",
+            mentalDamageBuffer:"mentalDamageBuffer",
             sanityPenaltyReductionAmount:"sanityPenaltyReduction",
             digestionTargetReduction:"digestionTargetReduction",
             onTheBrinkExtraDice:"onTheBrinkModifier.extraDice",
@@ -1232,6 +1263,7 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             minimum:[0, 100], maximum:[0, 100], threshold:[0, 100], modifier:[-100, 100],
             difficultyReduction:[-9, 9], automaticSuccesses:[-100, 100],
             "damagePenaltyReduction.amount":[0, 5],
+            mentalDamageBuffer:[1, 100],
             "sanityPenaltyReduction.amount":[1, 10],
             digestionTargetReduction:[0, Number.MAX_SAFE_INTEGER],
             "onTheBrinkModifier.extraDice":[0, 100],

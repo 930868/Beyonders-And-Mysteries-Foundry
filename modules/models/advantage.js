@@ -358,6 +358,8 @@ export class AdvantageData extends foundry.abstract.TypeDataModel {
             onTheBrinkModifierConfigured:new fields.BooleanField({required:true, initial:false}),
             damagePenaltyReduction:createDamagePenaltyReductionSchema(),
             damagePenaltyReductionConfigured:new fields.BooleanField({required:true, initial:false}),
+            mentalDamageBuffer:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+            mentalDamageBufferConfigured:new fields.BooleanField({required:true, initial:false}),
             digestionTargetReduction:new fields.NumberField({required:true, nullable:false, integer:true, min:0, initial:0}),
             digestionTargetReductionConfigured:new fields.BooleanField({required:true, initial:false}),
             newResource:createNewResourceSchema(),

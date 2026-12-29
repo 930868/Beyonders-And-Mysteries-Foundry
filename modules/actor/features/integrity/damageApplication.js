@@ -7,6 +7,8 @@ import {
 import {safeCount} from "../../../utils.js";
 import {DAMAGE_TYPE_OPTIONS, INTEGRITY_DAMAGE_TYPES, NON_INTEGRITY_DAMAGE_TYPES} from "../../../models/damageTypes.js";
 import {getBaseSpiritualityMaximum, getSpiritualityMaximum} from "../progression/spiritualityRules.js";
+import {getMentalDamageBufferMaximum} from "./mentalDamageBuffer.js";
+import {getMentalDamageCondition} from "../progression/progressionRules.js";
 
 const ALL_DAMAGE_TYPES = DAMAGE_TYPE_OPTIONS.map(option => option.value);
 const integrityUpdateQueues = new Map();
@@ -100,17 +102,29 @@ export async function applyDamage(target, levels, type, source = "", {resolvedDa
     const specialSummaries = [];
     if (mentalLevels > 0) {
         const currentTemporary = safeCount(target.system?.determination?.determination?.temp);
-        const absorbed = Math.min(mentalLevels, currentTemporary);
+        const temporaryAbsorbed = Math.min(mentalLevels, currentTemporary);
+        let remaining = mentalLevels - temporaryAbsorbed;
+        const bufferMaximum = getMentalDamageBufferMaximum(target);
+        const oldBufferDamage = Math.min(bufferMaximum, safeCount(target.system?.determination?.mentalDamageBufferDamage));
+        const bufferAbsorbed = Math.min(remaining, Math.max(0, bufferMaximum - oldBufferDamage));
+        const mentalDamageBufferDamage = oldBufferDamage + bufferAbsorbed;
+        remaining -= bufferAbsorbed;
         const oldTrack = safeCount(target.system?.determination?.mentalDamage);
-        const mentalDamage = Math.min(6, oldTrack + mentalLevels - absorbed);
+        const mentalDamage = Math.min(6, oldTrack + remaining);
         const baseDeterminationMaximum = safeCount(target.system?.determination?.determination?.max);
         const stabilityPenalty = safeCount(target.system?.determination?.stability?.value);
         const effectiveAfterDamage = Math.max(0, baseDeterminationMaximum - stabilityPenalty - mentalDamage);
         await target.update({
-            "system.determination.determination.temp":Math.min(currentTemporary - absorbed, effectiveAfterDamage),
+            "system.determination.determination.temp":Math.min(currentTemporary - temporaryAbsorbed, effectiveAfterDamage),
+            "system.determination.mentalDamageBufferDamage":mentalDamageBufferDamage,
             "system.determination.mentalDamage":mentalDamage
         });
-        specialSummaries.push(`Dealt ${mentalLevels} Mental damage. ${absorbed} temporary Determination absorbed it; the mental damage track is ${mentalDamage}/6.`);
+        const mentalCondition = getMentalDamageCondition(mentalDamage);
+        const condition = mentalDamage > 0 ? ` Current condition: ${mentalCondition.name} (${mentalCondition.effect}).` : "";
+        const bufferSummary = bufferMaximum > 0
+            ? `, ${bufferAbsorbed} filled the Mental Damage Buffer (${mentalDamageBufferDamage}/${bufferMaximum})`
+            : "";
+        specialSummaries.push(`Dealt ${mentalLevels} Mental damage. ${temporaryAbsorbed} level${temporaryAbsorbed === 1 ? "" : "s"} filled Temporary Determination${bufferSummary}; the Mental Damage track is ${mentalDamage}/6.${condition}`);
     }
     if (spiritualLevels > 0) {
         const spirituality = target.system?.pathway?.spirituality ?? {};

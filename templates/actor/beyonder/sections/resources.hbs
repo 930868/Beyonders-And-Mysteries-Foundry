@@ -191,15 +191,27 @@
                         </div>
                     </div>
                 </section>
+                {{#if hasMentalDamageBuffer}}
+                <section class="mental-damage-buffer-track" aria-label="Mental damage buffer">
+                    <strong>Mental Damage Buffer</strong>
+                    <span>Buffer levels are filled before Mental Damage.</span>
+                    <div class="mental-damage-buffer-controls">
+                        <button type="button" data-mental-buffer-adjust="-1" title="Clear one filled buffer level" {{#unless editable}}disabled{{/unless}}>−</button>
+                        <span>{{mentalDamageBufferDamage}} / {{mentalDamageBufferMaximum}}</span>
+                        <button type="button" data-mental-buffer-adjust="1" title="Mark one filled buffer level" {{#unless editable}}disabled{{/unless}}>+</button>
+                    </div>
+                </section>
+                {{/if}}
                 <section class="mental-damage-track" aria-label="Mental damage">
                     <strong>Mental Damage</strong>
-                    <span class="mental-damage-track-description">Temporary Determination is lost first; remaining damage marks this track.</span>
+                    <span class="mental-damage-track-description">{{#if hasMentalDamageBuffer}}Damage fills Temporary Determination, then the Mental Damage Buffer, then this track.{{else}}Damage fills Temporary Determination, then this track.{{/if}}</span>
                     <div class="mental-damage-dots">
                         {{#each mentalDamageDots as |dot|}}
                             <button type="button" class="mental-damage-dot {{#if dot.active}}active{{/if}}" data-mental-damage="{{dot.value}}" title="Mental damage {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}></button>
                         {{/each}}
                         <span>{{mentalDamage}} / 6</span>
                     </div>
+                    {{#if mentalDamage}}<div class="mental-damage-condition"><strong>{{mentalDamageCondition.name}}</strong> · {{mentalDamageCondition.effect}}</div>{{/if}}
                 </section>
             </div>
             <div class="spirituality">

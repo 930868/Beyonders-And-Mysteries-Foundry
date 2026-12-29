@@ -53,6 +53,20 @@ export const BEYONDER_POWER_ATTRIBUTE_OPTIONS = [
     {value:"wisdom", fieldKey:"mental_wisdom", category:"mental", label:"Wisdom"}
 ];
 
+export function normalizeBeyonderPowerTags(value) {
+    const entries = Array.isArray(value) ? value : String(value ?? "").split(",");
+    const seen = new Set();
+    return entries
+        .map(tag => String(tag ?? "").trim().slice(0, 48))
+        .filter(tag => {
+            const key = tag.toLocaleLowerCase();
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        })
+        .slice(0, 30);
+}
+
 export const ATTRIBUTE_MODIFIER_CATEGORY_OPTIONS = Object.freeze([
     {value:"category_physical", category:"physical", label:"All Physical Attributes"},
     {value:"category_social", category:"social", label:"All Social Attributes"},
@@ -215,6 +229,7 @@ export const BEYONDER_MODIFIER_TYPES = Object.freeze({
     reduceSanityPenalty:"Reduce Sanity Penalty",
     onTheBrink:"On the Brink",
     reduceDamagePenalty:"Reduce Damage Penalty",
+    mentalDamageBuffer:"Mental Damage Buffer",
     integrityRecovery:"Integrity Recovery",
     damageImmunities:"Damage Immunities",
     damageLevelConversion:"Convert Damage Level",
@@ -389,6 +404,7 @@ export function createDefaultNewResourceTiedModifier() {
         unspecifiedRoll:createDefaultUnspecifiedRollModifier(),
         sanityPenaltyReduction:createDefaultSanityPenaltyReduction(),
         damagePenaltyReduction:createDefaultDamagePenaltyReduction(),
+        mentalDamageBuffer:0,
         onTheBrinkModifier:createDefaultOnTheBrinkModifier(),
         integrityRecovery:{enabled:true, bashing:null, lethal:null, aggravated:null, levels:null},
         damageImmunities:createDefaultDamageImmunities(),
@@ -447,6 +463,7 @@ function createNewResourceTiedModifierSchema() {
         determinationRollModifier:createRollModifierSettingsSchema(),
         sequenceRollModifier:createRollModifierSettingsSchema(),
         damagePenaltyReduction:createDamagePenaltyReductionSchema(),
+        mentalDamageBuffer:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
         sanityPenaltyReduction:createSanityPenaltyReductionSchema(),
         onTheBrinkModifier:createOnTheBrinkModifierSchema(),
         integrityRecovery:createIntegrityRecoveryField(),
@@ -487,6 +504,7 @@ function normalizeNewResourceTiedModifier(source = null) {
         sequenceRollModifier:normalizeRollModifierSettings(source?.sequenceRollModifier),
         sanityPenaltyReduction:normalizeSanityPenaltyReduction(source?.sanityPenaltyReduction),
         damagePenaltyReduction:normalizeDamagePenaltyReduction(source?.damagePenaltyReduction),
+        mentalDamageBuffer:Math.max(0, Math.min(100, Math.trunc(Number(source?.mentalDamageBuffer) || 0))),
         onTheBrinkModifier:normalizeOnTheBrinkModifier(source?.onTheBrinkModifier),
         integrityRecovery:normalizeIntegrityRecovery({...source?.integrityRecovery, enabled:true}),
         damageImmunities:normalizeDamageImmunities(source?.damageImmunities),
@@ -955,6 +973,16 @@ function getInheritedDamagePenaltyReduction(system, selectedUpgrade) {
     return normalizeDamagePenaltyReduction(inheritedUpgrade?.damagePenaltyReduction ?? system?.damagePenaltyReduction);
 }
 
+function getInheritedMentalDamageBuffer(system, selectedUpgrade) {
+    const normalize = value => Math.max(0, Math.min(100, Math.trunc(Number(value) || 0)));
+    if (!selectedUpgrade) return normalize(system?.mentalDamageBuffer);
+    if (selectedUpgrade.mentalDamageBufferConfigured === true) return normalize(selectedUpgrade.mentalDamageBuffer);
+    const inheritedUpgrade = (system?.upgrades ?? [])
+        .filter(upgrade => Number(upgrade.sequence) > Number(selectedUpgrade.sequence) && upgrade.mentalDamageBufferConfigured === true)
+        .sort((a, b) => Number(a.sequence) - Number(b.sequence))[0];
+    return normalize(inheritedUpgrade?.mentalDamageBuffer ?? system?.mentalDamageBuffer);
+}
+
 function getInheritedDigestionTargetReduction(system, selectedUpgrade = null) {
     const normalize = value => Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.trunc(Number(value) || 0)));
     if (!selectedUpgrade) return normalize(system?.digestionTargetReduction);
@@ -1178,6 +1206,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             sanityPenaltyReduction:getInheritedSanityPenaltyReduction(system, null),
             onTheBrinkModifier:getInheritedOnTheBrinkModifier(system, null),
             damagePenaltyReduction:getInheritedDamagePenaltyReduction(system, null),
+            mentalDamageBuffer:getInheritedMentalDamageBuffer(system, null),
             digestionTargetReduction:getInheritedDigestionTargetReduction(system, null),
             spiritualityCostModifier:0,
             preMadeRolls:system?.preMadeRolls ?? [],
@@ -1214,6 +1243,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             sanityPenaltyReduction:getInheritedSanityPenaltyReduction(system, null),
             onTheBrinkModifier:getInheritedOnTheBrinkModifier(system, null),
             damagePenaltyReduction:getInheritedDamagePenaltyReduction(system, null),
+            mentalDamageBuffer:getInheritedMentalDamageBuffer(system, null),
             digestionTargetReduction:getInheritedDigestionTargetReduction(system, null),
             spiritualityCostModifier:0,
             preMadeRolls:system?.preMadeRolls ?? [],
@@ -1255,6 +1285,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
             sanityPenaltyReduction:getInheritedSanityPenaltyReduction(system, selected),
             onTheBrinkModifier:getInheritedOnTheBrinkModifier(system, selected),
             damagePenaltyReduction:getInheritedDamagePenaltyReduction(system, selected),
+            mentalDamageBuffer:getInheritedMentalDamageBuffer(system, selected),
             digestionTargetReduction:getInheritedDigestionTargetReduction(system, selected),
             spiritualityCostModifier:Math.trunc(Number(selected.spiritualityCostModifier) || 0),
             preMadeRolls:getInheritedPremadeRolls(system, selected),
@@ -1287,6 +1318,7 @@ export function getEffectiveBeyonderPowerVersion(system, currentSequence) {
         sanityPenaltyReduction:getInheritedSanityPenaltyReduction(system, null),
         onTheBrinkModifier:getInheritedOnTheBrinkModifier(system, null),
         damagePenaltyReduction:getInheritedDamagePenaltyReduction(system, null),
+        mentalDamageBuffer:getInheritedMentalDamageBuffer(system, null),
         digestionTargetReduction:getInheritedDigestionTargetReduction(system, null),
         spiritualityCostModifier:0,
         preMadeRolls:system?.preMadeRolls ?? [],
@@ -1414,6 +1446,8 @@ function createPowerModifierFields({upgrade = false} = {}) {
         onTheBrinkModifierConfigured:new fields.BooleanField({required:true, initial:false}),
         damagePenaltyReduction:createDamagePenaltyReductionSchema(),
         damagePenaltyReductionConfigured:new fields.BooleanField({required:true, initial:false}),
+        mentalDamageBuffer:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:100, initial:0}),
+        mentalDamageBufferConfigured:new fields.BooleanField({required:true, initial:false}),
         sanityPenaltyReduction:createSanityPenaltyReductionSchema(),
         sanityPenaltyReductionConfigured:new fields.BooleanField({required:true, initial:false}),
         modifierTypes:new fields.ArrayField(new fields.StringField({choices:BEYONDER_MODIFIER_TYPES}), {initial:() => []}),
@@ -1449,6 +1483,7 @@ export class BeyonderPowerData extends foundry.abstract.TypeDataModel {
             pathwayName:new fields.StringField({required:true, blank:true, initial:""}),
             sequence:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:9, initial:9}),
             description:new fields.StringField({initial:""}),
+            tags:new fields.ArrayField(new fields.StringField({required:true, blank:true, initial:""}), {initial:() => []}),
             spiritualityCost:new fields.NumberField({required:true, nullable:false, integer:true, min:0, max:20, initial:0}),
             ...createPowerModifierFields(),
 

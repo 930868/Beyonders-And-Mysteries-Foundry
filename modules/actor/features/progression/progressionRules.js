@@ -138,6 +138,21 @@ function conditionActive(actor, conditionKey, enabled, ignoredLevels = null) {
     return enabled === true && ignoreCount < 1;
 }
 
+const MENTAL_DAMAGE_CONDITION_STAGES = Object.freeze([
+    {minimum:0, name:"Clear", mentalPenalty:0, socialPenalty:0, effect:"No mental damage condition."},
+    {minimum:1, name:"Shaken", mentalPenalty:1, socialPenalty:1, effect:"−1 die on mental and social rolls."},
+    {minimum:2, name:"Confused", mentalPenalty:1, socialPenalty:1, effect:"−1 die on mental and social rolls."},
+    {minimum:3, name:"Fragmented", mentalPenalty:3, socialPenalty:2, effect:"−3 dice on mental rolls and −2 dice on social rolls."},
+    {minimum:4, name:"Alienated", mentalPenalty:4, socialPenalty:2, effect:"−4 dice on mental rolls and −2 dice on social rolls."},
+    {minimum:5, name:"Dissociated", mentalPenalty:5, socialPenalty:3, effect:"−5 dice on mental rolls and −3 dice on social rolls."},
+    {minimum:6, name:"Collapse", mentalPenalty:5, socialPenalty:3, effect:"Leaves the player's control; the Dissociated roll penalties remain."}
+]);
+
+export function getMentalDamageCondition(level) {
+    const damage = Math.max(0, Math.min(6, Math.trunc(Number(level) || 0)));
+    return MENTAL_DAMAGE_CONDITION_STAGES[damage] ?? MENTAL_DAMAGE_CONDITION_STAGES[0];
+}
+
 /** Numeric effects from active conditions for the current roll context. */
 export function getConditionRollModifiers(actor, {
     abilityKey = null,
@@ -163,6 +178,7 @@ export function getConditionRollModifiers(actor, {
     const isAttack = context === "meleeAttack" || context === "rangedAttack";
     const isPhysical = attributeCategory(attributeKey) === "physical";
     const controlRung = Math.max(0, Math.min(4, Math.trunc(Number(actor?.system?.determination?.control?.value) || 0)));
+    const mentalDamage = Math.max(0, Math.min(6, Math.trunc(Number(actor?.system?.determination?.mentalDamage) || 0)));
     const loadOverage = getInventoryLoadOverage(actor);
     const loadDifficultyPenalty = loadOverage >= 4 ? 2 : loadOverage > 0 ? 1 : 0;
     let dice = 0;
@@ -170,6 +186,16 @@ export function getConditionRollModifiers(actor, {
     let difficultyReduction = 0;
     let automaticFailure = "";
     const effects = [];
+
+    if (mentalDamage > 0) {
+        const condition = getMentalDamageCondition(mentalDamage);
+        const category = attributeCategory(attributeKey);
+        const penalty = category === "mental" ? condition.mentalPenalty : category === "social" ? condition.socialPenalty : 0;
+        if (penalty > 0) {
+            dice -= penalty;
+            effects.push({source:`Mental Damage · ${condition.name}`, description:condition.effect});
+        }
+    }
 
     if (conditionActive(actor, "mental.frightened", mental.frightened, ignoredLevels)) {
         dice -= 2;

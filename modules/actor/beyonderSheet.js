@@ -7,6 +7,7 @@ import {
     getConditionActionBlockReason,
     isConditionIgnored,
     getEffectiveDeterminationMax,
+    getMentalDamageCondition,
     getIntegrityPenalty,
     getLossOfControlRollRules,
     getInventoryLoadOverage,
@@ -80,6 +81,7 @@ import {
 import {getActorRollModifiers, hasAbilityCategoryChange, getDigestionTarget} from "./features/rolls/rollModifiers.js";
 import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./features/integrity/integrityRecovery.js";
 import {applyDamage, withIntegrityUpdateLock} from "./features/integrity/damageApplication.js";
+import {getMentalDamageBufferMaximum} from "./features/integrity/mentalDamageBuffer.js";
 import {
     finishIntegrityScene,
     getIntegrityState,
@@ -132,6 +134,7 @@ import {
     getBeyonderPowerAbilityModifiers,
     getBeyonderPowerAttributeModifiers,
     getEffectiveBeyonderPowerVersion,
+    normalizeBeyonderPowerTags,
     normalizeNewResource,
     getNewResourceEntries,
     normalizePowerToggles,
@@ -1402,6 +1405,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     spiritualityCost:getEffectiveBeyonderPowerSpiritualityCost(item.system, currentSequence),
                     pathwayName:item.system.pathwayName,
                     description:item.system.description,
+                    tags:normalizeBeyonderPowerTags(item.system.tags),
                     newResource:activeVersion.newResource,
                     activeVersionSequence:activeVersion.sequence,
                     activeVersionLabel:activeVersion.isUpgrade
@@ -1422,6 +1426,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         .sort((a, b) => b.sequence - a.sequence),
                     isFavorite:favoritePowerIds.has(item.id),
                     relevantAbilities:relevantAbilities.map(ability => ({
+                        key:ability.key,
                         label:ability.label,
                         modifier:ability.modifier,
                         difficultyReduction:ability.difficultyReduction,
@@ -1430,6 +1435,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         modifierLabel:`${ability.modifier > 0 ? "+" : ""}${ability.modifier}`
                     })),
                     relevantAttributes:relevantAttributes.map(attribute => ({
+                        key:attribute.key,
                         label:attribute.label,
                         modifier:attribute.modifier,
                         difficultyReduction:attribute.difficultyReduction,
@@ -1443,6 +1449,18 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 };
             })
             .sort((a, b) => b.sequence - a.sequence || a.name.localeCompare(b.name));
+
+        context.beyonderPowerFilterSequences = [...new Set(context.beyonderPowers.map(power => power.sequence))]
+            .sort((a, b) => b - a)
+            .map(sequence => ({value:String(sequence), label:`Sequence ${sequence}`}));
+        context.beyonderPowerFilterAttributes = BEYONDER_POWER_ATTRIBUTE_OPTIONS;
+        context.beyonderPowerFilterAbilities = BEYONDER_POWER_ABILITY_OPTIONS;
+        context.beyonderPowerFilterTags = [...new Set(context.beyonderPowers.flatMap(power => power.tags))]
+            .sort((a, b) => a.localeCompare(b, undefined, {sensitivity:"base"}));
+        context.beyonderPowers.forEach(power => {
+            power.attributeFilterValues = power.relevantAttributes.map(attribute => attribute.key).filter(Boolean).join(" ");
+            power.abilityFilterValues = power.relevantAbilities.map(ability => ability.key).filter(Boolean).join(" ");
+        });
 
         const savedNewResourceAmounts = {
             ...(this.actor.getFlag("Beyond", NEW_RESOURCE_VALUES_FLAG) ?? {}),
@@ -1498,16 +1516,22 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
             context.beyonderPowerSections = [
                 ...(favoritePowers.length
-                    ? [{label:"Favorite Powers", isFavorite:true, powers:favoritePowers}]
+                    ? [{key:"favorites", label:"Favorite Powers", isFavorite:true, hasPowers:true, powers:favoritePowers}]
                     : []),
 
                 ...Array.from({length:10}, (_, index) => 9 - index)
-                    .map(sequence => ({
-                        label:`Sequence ${sequence} Powers`,
-                        powers:context.beyonderPowers.filter(
+                    .map(sequence => {
+                        const powers = context.beyonderPowers.filter(
                             power => power.sequence === sequence && !power.isFavorite
-                        )
-                    }))
+                        );
+                        return {
+                            key:`sequence-${sequence}`,
+                            sequence,
+                            label:`Sequence ${sequence} Powers`,
+                            hasPowers:powers.length > 0,
+                            powers
+                        };
+                    })
                     .filter(section => section.powers.length > 0)
             ];
 
@@ -1620,6 +1644,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const mentalDamage = Math.max(0, Math.min(6, Math.trunc(Number(context.system.determination?.mentalDamage) || 0)));
         context.mentalDamage = mentalDamage;
         context.mentalDamageDots = Array.from({length:6}, (_, index) => ({value:index + 1, active:mentalDamage >= index + 1}));
+        context.mentalDamageCondition = getMentalDamageCondition(mentalDamage);
+        context.mentalDamageBufferMaximum = getMentalDamageBufferMaximum(this.actor);
+        context.mentalDamageBufferDamage = Math.min(context.mentalDamageBufferMaximum,
+            Math.max(0, Math.trunc(Number(context.system.determination?.mentalDamageBufferDamage) || 0)));
+        context.hasMentalDamageBuffer = context.mentalDamageBufferMaximum > 0;
         context.burning = lastingEffects.burning === true;
         context.burningMystical = lastingEffects.burningMystical === true;
         context.poisoned = lastingEffects.poisoned === true;
@@ -7643,6 +7672,104 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
     }
 
+    _applyBeyonderPowerListFilters() {
+        const browser = this.element.querySelector("[data-beyonder-power-browser]");
+        if (!browser) return;
+
+        const filters = this._beyonderPowerFilters ?? {};
+        const nameQuery = String(filters.name ?? "").trim().toLocaleLowerCase();
+        const descriptionQuery = String(filters.description ?? "").trim().toLocaleLowerCase();
+        const tagQuery = String(filters.tag ?? "").trim().toLocaleLowerCase();
+        const cards = [...browser.querySelectorAll("[data-beyonder-power-card]")];
+        let visibleTotal = 0;
+
+        for (const card of cards) {
+            const matches =
+                (!nameQuery || card.dataset.powerSearchName.toLocaleLowerCase().includes(nameQuery)) &&
+                (!descriptionQuery || card.dataset.powerSearchDescription.toLocaleLowerCase().includes(descriptionQuery)) &&
+                (!filters.sequence || card.dataset.powerSequence === String(filters.sequence)) &&
+                (!filters.attribute || card.dataset.powerFilterAttributes.split(/\s+/).includes(String(filters.attribute))) &&
+                (!filters.ability || card.dataset.powerFilterAbilities.split(/\s+/).includes(String(filters.ability))) &&
+                (!tagQuery || [...card.querySelectorAll("[data-power-card-tag]")].some(tag => tag.textContent.trim().toLocaleLowerCase() === tagQuery));
+            card.hidden = !matches;
+            if (matches) visibleTotal += 1;
+        }
+
+        const hasFilters = Boolean(nameQuery || descriptionQuery || filters.sequence || filters.attribute || filters.ability || tagQuery);
+        browser.querySelectorAll("[data-power-sequence-section]").forEach(section => {
+            const sectionCards = [...section.querySelectorAll("[data-beyonder-power-card]")];
+            const visibleCount = sectionCards.filter(card => !card.hidden).length;
+            const count = section.querySelector("[data-power-sequence-count]");
+            if (count) count.textContent = String(visibleCount);
+            section.hidden = sectionCards.length ? visibleCount === 0 : hasFilters;
+        });
+
+        const noResults = browser.querySelector("[data-power-list-no-results]");
+        if (noResults) noResults.hidden = visibleTotal > 0;
+        browser.querySelectorAll("[data-power-tag-filter]").forEach(button => {
+            const selected = String(button.dataset.powerTagFilter ?? "").toLocaleLowerCase() === tagQuery;
+            button.classList.toggle("active", selected);
+            button.setAttribute("aria-pressed", String(selected));
+        });
+    }
+
+    _bindBeyonderPowerListFilters() {
+        const browser = this.element.querySelector("[data-beyonder-power-browser]");
+        if (!browser) return;
+        this._beyonderPowerFilters ??= {name:"", description:"", sequence:"", attribute:"", ability:"", tag:""};
+
+        const results = browser.querySelector(".beyonder-power-results");
+        const tagList = browser.querySelector(".beyonder-power-tag-filter-list");
+        if (results) {
+            results.scrollTop = this._beyonderPowerResultsScrollTop ?? 0;
+            results.addEventListener("scroll", () => {
+                this._beyonderPowerResultsScrollTop = results.scrollTop;
+            }, {passive:true});
+        }
+        if (tagList) {
+            tagList.scrollTop = this._beyonderPowerTagsScrollTop ?? 0;
+            tagList.addEventListener("scroll", () => {
+                this._beyonderPowerTagsScrollTop = tagList.scrollTop;
+            }, {passive:true});
+        }
+
+        browser.querySelectorAll("[data-power-list-filter]").forEach(field => {
+            const key = field.dataset.powerListFilter;
+            if (!Object.hasOwn(this._beyonderPowerFilters, key)) return;
+            field.value = this._beyonderPowerFilters[key] ?? "";
+            const eventName = field.tagName === "SELECT" ? "change" : "input";
+            field.addEventListener(eventName, event => {
+                this._beyonderPowerFilters[key] = event.currentTarget.value;
+                this._applyBeyonderPowerListFilters();
+            });
+        });
+
+        for (const key of ["sequence", "attribute", "ability"]) {
+            const select = browser.querySelector(`[data-power-list-filter="${key}"]`);
+            if (this._beyonderPowerFilters[key] &&
+                ![...(select?.options ?? [])].some(option => option.value === this._beyonderPowerFilters[key])) {
+                this._beyonderPowerFilters[key] = "";
+            }
+        }
+        if (this._beyonderPowerFilters.tag && ![...browser.querySelectorAll("[data-power-tag-filter]")]
+            .some(button => button.dataset.powerTagFilter.toLocaleLowerCase() === this._beyonderPowerFilters.tag.toLocaleLowerCase())) {
+            this._beyonderPowerFilters.tag = "";
+        }
+        browser.querySelectorAll("[data-power-list-filter]").forEach(field => {
+            field.value = this._beyonderPowerFilters[field.dataset.powerListFilter] ?? "";
+        });
+
+        browser.querySelectorAll("[data-power-tag-filter]").forEach(button => {
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                const tag = String(event.currentTarget.dataset.powerTagFilter ?? "");
+                this._beyonderPowerFilters.tag = tag && tag.toLocaleLowerCase() !== this._beyonderPowerFilters.tag.toLocaleLowerCase() ? tag : "";
+                this._applyBeyonderPowerListFilters();
+            });
+        });
+        this._applyBeyonderPowerListFilters();
+    }
+
     _onRender(context, options) {
         super._onRender(context, options);
         if (!this._pendingFastActorUpdate) this._sheetContextStale = false;
@@ -7666,6 +7793,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (interludeCatFooter) interludeCatFooter.hidden = activePage !== "interlude";
 
         preserveSheetViewState(this);
+        this._bindBeyonderPowerListFilters();
 
         const characterCreation = this.element.querySelector("[data-character-creation]");
         if (characterCreation) {
@@ -8793,6 +8921,21 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 const current = Math.max(0, Math.min(6, Math.trunc(Number(this.actor.system.determination?.mentalDamage) || 0)));
                 this._saveScrollPosition();
                 await this.actor.update({"system.determination.mentalDamage":selected === current ? selected - 1 : selected});
+            });
+        });
+        this.element.querySelectorAll("[data-mental-buffer-adjust]").forEach(button => {
+            button.addEventListener("click", async event => {
+                event.preventDefault();
+                if (!this.isEditable) return;
+                const delta = Number(event.currentTarget.dataset.mentalBufferAdjust);
+                if (![-1, 1].includes(delta)) return;
+                const maximum = getMentalDamageBufferMaximum(this.actor);
+                const current = Math.min(maximum, Math.max(0,
+                    Math.trunc(Number(this.actor.system.determination?.mentalDamageBufferDamage) || 0)));
+                const next = Math.max(0, Math.min(maximum, current + delta));
+                if (next === current) return;
+                this._saveScrollPosition();
+                await this.actor.update({"system.determination.mentalDamageBufferDamage":next});
             });
         });
 

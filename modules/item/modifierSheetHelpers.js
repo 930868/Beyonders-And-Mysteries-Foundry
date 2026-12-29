@@ -111,10 +111,38 @@ export function makeModifierSectionContext(types) {
     return Object.fromEntries([
         "abilities", "attributes", "attackModifiers", "unspecifiedRoll", "stabilityRoll",
         "determinationRoll", "sequenceRoll", "reduceSanityPenalty", "reduceDamagePenalty",
-        "reduceDigestionTarget", "integrityRecovery", "damageImmunities", "damageLevelConversion",
+        "reduceDigestionTarget", "mentalDamageBuffer", "integrityRecovery", "damageImmunities", "damageLevelConversion",
         "changeAbilityCategory", "ignoreConditions",
         "increaseAttributeCap", "onTheBrink", "endOfRoundCard", "newResource", "toggle"
     ].map(type => [type, selected.has(type)]));
+}
+
+export function bindModifierTypeSearch(root) {
+    root.querySelectorAll("[data-modifier-type-search]").forEach(input => {
+        const options = input.closest(".modifier-type-picker-options");
+        if (!options) return;
+
+        const buttons = [...options.querySelectorAll("[data-modifier-type-option]")];
+        const emptyMessage = options.querySelector("[data-modifier-type-search-empty]");
+        const filterOptions = () => {
+            const query = String(input.value ?? "").trim().toLocaleLowerCase();
+            let visible = 0;
+            for (const button of buttons) {
+                const matches = !query || button.textContent.trim().toLocaleLowerCase().includes(query);
+                button.hidden = !matches;
+                if (matches) visible += 1;
+            }
+            if (emptyMessage) emptyMessage.hidden = visible > 0;
+        };
+
+        input.addEventListener("input", filterOptions);
+        input.closest("details")?.addEventListener("toggle", event => {
+            if (event.currentTarget.open) return;
+            input.value = "";
+            filterOptions();
+        });
+        filterOptions();
+    });
 }
 
 export function makeAttributeCapIncreaseContext(entries) {
@@ -283,6 +311,7 @@ export function makeNewResourceContext(value, premadeRolls = []) {
             isReduceDigestionTarget:modifier.modifierType === "reduceDigestionTarget",
             isReduceSanityPenalty:modifier.modifierType === "reduceSanityPenalty",
             isReduceDamagePenalty:modifier.modifierType === "reduceDamagePenalty",
+            isMentalDamageBuffer:modifier.modifierType === "mentalDamageBuffer",
             isIntegrityRecovery:modifier.modifierType === "integrityRecovery",
             integrityRecoveryEntry:modifier.integrityRecovery?.entries?.[0] ?? {},
             integrityRecoveryTargetOptions:Object.entries(INTEGRITY_RECOVERY_TARGETS).map(([value, label]) => ({value, label, selected:(modifier.integrityRecovery?.entries?.[0]?.target ?? modifier.integrityRecovery?.target) === value})),

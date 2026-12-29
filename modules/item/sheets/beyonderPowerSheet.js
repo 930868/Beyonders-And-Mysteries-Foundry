@@ -11,6 +11,7 @@ import {
     DAMAGE_TYPE_OPTIONS,
     DAMAGE_IMMUNITY_EFFECTS,
     getEffectiveBeyonderPowerVersion,
+    normalizeBeyonderPowerTags,
     createDefaultAttackModifiers,
     normalizeAttackModifiers,
     createDefaultRollModifierSettings,
@@ -63,6 +64,7 @@ import {
     makePowerToggleContext,
     makeIntegrityRecoveryContext,
     makeAttributeCapIncreaseContext,
+    bindModifierTypeSearch,
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
 
@@ -181,6 +183,7 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
     if (digestionTargetReduction > 0) {
         types.add("reduceDigestionTarget");
     }
+    if (Number(effectiveVersion.mentalDamageBuffer) > 0) types.add("mentalDamageBuffer");
     if (configured) {
         const unspecifiedRoll = normalizeUnspecifiedRollModifier(source?.unspecifiedRoll);
         if (unspecifiedRoll.modifier || unspecifiedRoll.difficultyReduction || unspecifiedRoll.automaticSuccesses || unspecifiedRoll.description ||
@@ -211,7 +214,6 @@ function getPowerModifierTypes(system, upgrade = null, resolvedVersion = null) {
         ? effectiveVersion.damagePenaltyReduction
         : source?.damagePenaltyReduction ?? system?.damagePenaltyReduction);
     if (source?.damagePenaltyReductionConfigured === true || damagePenaltyReduction.amount > 0 || damagePenaltyReduction.description) types.add("reduceDamagePenalty");
-
     const integrityRecovery = source?.integrityRecovery ?? (upgrade ? {} : system?.integrityRecovery);
     if (integrityRecovery?.enabled === true) types.add("integrityRecovery");
     const damageImmunities = normalizeDamageImmunities(source?.damageImmunities ?? system?.damageImmunities);
@@ -280,6 +282,9 @@ function makeModifierSnapshot(system, upgrade = null) {
         damagePenaltyReduction:normalizeDamagePenaltyReduction(upgrade
             ? effectiveVersion.damagePenaltyReduction
             : system.damagePenaltyReduction),
+        mentalDamageBuffer:Math.max(0, Math.min(100, Math.trunc(Number(upgrade
+            ? effectiveVersion.mentalDamageBuffer
+            : system.mentalDamageBuffer) || 0))),
         digestionTargetReduction:upgrade
             ? effectiveVersion.digestionTargetReduction
             : Math.max(0, Math.trunc(Number(system.digestionTargetReduction) || 0)),
@@ -396,6 +401,12 @@ function propagateModifierChangesToLowerVersions(systemBefore, systemAfter, sour
         if (!sameModifierValue([...targetTypes].sort(), beforeTarget.modifierTypes.slice().sort())) {
             targetAfter.modifierTypes = [...targetTypes];
             targetAfter.modifierTypesConfigured = true;
+        }
+
+        if (!sameModifierValue(beforeSource.mentalDamageBuffer, afterSource.mentalDamageBuffer) &&
+            sameModifierValue(beforeSource.mentalDamageBuffer, beforeTarget.mentalDamageBuffer)) {
+            targetAfter.mentalDamageBuffer = afterSource.mentalDamageBuffer;
+            targetAfter.mentalDamageBufferConfigured = true;
         }
 
         for (const [key, configuredKey] of [
@@ -602,6 +613,7 @@ function makeVersionContext(system, upgrade, index, originSequence, allUpgrades,
         unspecifiedRoll:normalizeUnspecifiedRollModifier(unspecifiedRoll),
         sanityPenaltyReduction:normalizeSanityPenaltyReduction(sanityPenaltyReduction),
         damagePenaltyReduction:normalizeDamagePenaltyReduction(damagePenaltyReduction),
+        mentalDamageBuffer:Math.max(0, Math.min(100, Math.trunc(Number(effectiveVersion.mentalDamageBuffer) || 0))),
         digestionTargetReduction:effectiveVersion.digestionTargetReduction,
         onTheBrinkModifier,
         integrityRecovery:makeIntegrityRecoveryContext(inheritedIntegrityRecovery, preMadeRolls),
@@ -682,6 +694,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
 
         context.item = this.item;
         context.system = system;
+        context.powerTagsText = normalizeBeyonderPowerTags(system.tags).join(", ");
         context.editable = this.isEditable;
         context.baseIntegrityRecovery = normalizeIntegrityRecovery(system.integrityRecovery);
         context.baseAttackModifiers = normalizeAttackModifiers(system.attackModifiers);
@@ -691,6 +704,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         context.baseUnspecifiedRoll = normalizeUnspecifiedRollModifier(system.unspecifiedRoll);
         context.baseSanityPenaltyReduction = normalizeSanityPenaltyReduction(system.sanityPenaltyReduction);
         context.baseDamagePenaltyReduction = normalizeDamagePenaltyReduction(system.damagePenaltyReduction);
+        context.baseMentalDamageBuffer = Math.max(0, Math.min(100, Math.trunc(Number(system.mentalDamageBuffer) || 0)));
         context.baseDigestionTargetReduction = Math.max(0, Math.trunc(Number(system.digestionTargetReduction) || 0));
         context.baseOnTheBrinkModifier = normalizeOnTheBrinkModifier(system.onTheBrinkModifier);
         context.baseAttributeCapIncreases = makeAttributeCapIncreaseContext(system.attributeCapIncreases);
@@ -791,6 +805,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
     async _onRender(context, options) {
         await super._onRender(context, options);
         preserveSheetViewState(this);
+        bindModifierTypeSearch(this.element);
 
         this.element.querySelectorAll("[data-power-field]").forEach(field => {
             field.addEventListener("change", event => this._onFieldChange(event));
@@ -1269,6 +1284,9 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     : normalizeDamagePenaltyReduction(originalSystem.damagePenaltyReduction);
             setVersionValue("damagePenaltyReduction", settings);
             setVersionValue("damagePenaltyReductionConfigured", true);
+        } else if (type === "mentalDamageBuffer") {
+            setVersionValue("mentalDamageBuffer", action === "remove" ? 0 : Math.max(1, Math.trunc(Number(effectiveVersion?.mentalDamageBuffer ?? originalSystem.mentalDamageBuffer) || 0)));
+            setVersionValue("mentalDamageBufferConfigured", true);
         } else if (type === "reduceDigestionTarget") {
             const inherited = upgrade
                 ? effectiveVersion.digestionTargetReduction
@@ -1668,6 +1686,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 newResourceTiedUnspecifiedRollDescription:"unspecifiedRoll",
                 newResourceTiedDamagePenaltyReductionAmount:"damagePenaltyReduction",
                 newResourceTiedDamagePenaltyReductionDescription:"damagePenaltyReduction",
+                newResourceTiedMentalDamageBuffer:"mentalDamageBuffer",
                 newResourceTiedSanityPenaltyReductionAmount:"sanityPenaltyReduction",
                 newResourceTiedDigestionTargetReduction:"digestionTargetReduction",
                 newResourceTiedOnTheBrinkExtraDice:"onTheBrinkModifier.extraDice",
@@ -1750,6 +1769,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     "unspecifiedRoll.difficultyReduction":[-9, 9],
                     "unspecifiedRoll.automaticSuccesses":[-100, 100],
                     "damagePenaltyReduction.amount":[0, 5],
+                    mentalDamageBuffer:[1, 100],
                     "sanityPenaltyReduction.amount":[1, 10],
                     digestionTargetReduction:[0, Number.MAX_SAFE_INTEGER],
                     "onTheBrinkModifier.extraDice":[0, 100],
@@ -1923,6 +1943,17 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                     }
                 }
                 await this._updateDamagePenaltyReduction(version, damagePenaltyReductionProperty, value);
+                return;
+            }
+
+            if (property === "mentalDamageBufferAmount") {
+                const amount = Number(field.value);
+                if (!Number.isInteger(amount) || amount < 0 || amount > 100) {
+                    ui.notifications.warn("Mental damage buffer must be a whole number from 0 to 100.");
+                    field.value = String(Math.max(0, Math.min(100, Math.trunc(Number(resolvedVersion.mentalDamageBuffer) || 0))));
+                    return;
+                }
+                await this._updateMentalDamageBuffer(version, amount);
                 return;
             }
 
@@ -2153,6 +2184,11 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
 
             if (property === "name") {
                 await this.item.update({name:value});
+                return;
+            }
+
+            if (property === "tags") {
+                await this.item.update({"system.tags":normalizeBeyonderPowerTags(value)});
                 return;
             }
 
@@ -2786,6 +2822,43 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         settings[property] = value;
         upgrade.damagePenaltyReduction = settings;
         upgrade.damagePenaltyReductionConfigured = true;
+        const systemAfter = cloneData(originalSystem);
+        systemAfter.upgrades = upgrades;
+        await this.item.update({
+            "system.upgrades":propagateModifierChangesToLowerVersions(
+                originalSystem,
+                systemAfter,
+                Number(upgrade.sequence)
+            )
+        });
+    }
+
+    async _updateMentalDamageBuffer(version, amount) {
+        if (!Number.isInteger(amount) || amount < 0 || amount > 100) return;
+        const originalSystem = this.item.system;
+        if (version === "base") {
+            const systemAfter = cloneData(originalSystem);
+            systemAfter.mentalDamageBuffer = amount;
+            systemAfter.mentalDamageBufferConfigured = true;
+            systemAfter.upgrades = propagateModifierChangesToLowerVersions(
+                originalSystem,
+                systemAfter,
+                Number(originalSystem.sequence)
+            );
+            await this.item.update({
+                "system.mentalDamageBuffer":amount,
+                "system.mentalDamageBufferConfigured":true,
+                "system.upgrades":systemAfter.upgrades
+            });
+            return;
+        }
+
+        const upgrades = cloneData(originalSystem.upgrades);
+        const index = Number(version);
+        const upgrade = upgrades[index];
+        if (!upgrade) return;
+        upgrade.mentalDamageBuffer = amount;
+        upgrade.mentalDamageBufferConfigured = true;
         const systemAfter = cloneData(originalSystem);
         systemAfter.upgrades = upgrades;
         await this.item.update({

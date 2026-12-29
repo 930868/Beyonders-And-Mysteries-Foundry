@@ -204,6 +204,7 @@ export class DeterminationDM extends foundry.abstract.DataModel {
                 temp: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0, max: 10})
             }),
             mentalDamage: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:6}),
+            mentalDamageBufferDamage:new fields.NumberField({required:true, integer:true, initial:0, min:0}),
             stability: new fields.SchemaField({
                 value: new fields.NumberField({required: true, nullable: false, integer: true, initial: 0, min: 0, max: 7}),
                 collapseApplied: new fields.BooleanField({required: true, initial: false}),
