@@ -2287,7 +2287,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                 return;
             }
 
-            if (["damageImmunityEffect", "damageImmunityAmount", "damageImmunityChangeTo", "damageImmunityDescription"].includes(property)) {
+            if (["damageImmunityEffect", "damageImmunityAmount", "damageImmunityLimit", "damageImmunityChangeTo", "damageImmunityDescription"].includes(property)) {
                 const damageType = field.dataset.powerDamageType;
                 const ruleIndex = Number(field.dataset.powerDamageRuleIndex);
                 const tiedIndex = field.dataset.powerTiedIndex === undefined ? null : Number(field.dataset.powerTiedIndex);
@@ -2307,6 +2307,22 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
                                 ? normalizeDamageImmunities(this.item.system.damageImmunities)
                                 : getDamageImmunitiesForUpgrade(this.item.system.upgrades?.[Number(version)], this.item.system.upgrades ?? [], this.item.system.damageImmunities));
                         field.value = String(settings[damageType]?.rules?.[ruleIndex]?.amount ?? 1);
+                        return;
+                    }
+                } else if (property === "damageImmunityLimit") {
+                    const raw = String(field.value ?? "").trim();
+                    value = raw === "" ? null : Number(raw);
+                    if (value !== null && (!Number.isInteger(value) || value < 1 || value > 100)) {
+                        ui.notifications.warn("Damage immunity limit must be empty or a whole number from 1 to 100.");
+                        const tiedSettings = Number.isInteger(tiedIndex)
+                            ? this._getNewResourceForVersion(version).tiedModifiers[tiedIndex]?.damageImmunities
+                            : null;
+                        const settings = Number.isInteger(tiedIndex)
+                            ? normalizeDamageImmunities(tiedSettings)
+                            : (version === "base"
+                                ? normalizeDamageImmunities(this.item.system.damageImmunities)
+                                : getDamageImmunitiesForUpgrade(this.item.system.upgrades?.[Number(version)], this.item.system.upgrades ?? [], this.item.system.damageImmunities));
+                        field.value = settings[damageType]?.rules?.[ruleIndex]?.limit ?? "";
                         return;
                     }
                 } else if (property === "damageImmunityEffect") {
@@ -3596,6 +3612,7 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const fieldKey = {
             damageImmunityEffect:"effect",
             damageImmunityAmount:"amount",
+            damageImmunityLimit:"limit",
             damageImmunityChangeTo:"changeTo",
             damageImmunityDescription:"description"
         }[property];

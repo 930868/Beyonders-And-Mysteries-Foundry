@@ -34,6 +34,7 @@ function readActorDamageImmunities(actor, damageType) {
                 effect,
                 effectLabel:DAMAGE_IMMUNITY_EFFECTS[effect],
                 amount:Math.max(1, Math.min(100, safeCount(rule.amount) || 1)),
+                limit:rule.limit,
                 changeTo:DAMAGE_TYPE_OPTIONS.some(option => option.value === rule.changeTo) ? rule.changeTo : "bashing",
                 description:String(rule.description ?? "").trim()
             });
@@ -71,6 +72,7 @@ function readActorDamageImmunities(actor, damageType) {
                 effect,
                 effectLabel:DAMAGE_IMMUNITY_EFFECTS[effect],
                 amount:Math.max(1, Math.min(100, safeCount(rule.amount) || 1)),
+                limit:rule.limit,
                 changeTo:DAMAGE_TYPE_OPTIONS.some(option => option.value === rule.changeTo) ? rule.changeTo : "bashing",
                 description:String(rule.description ?? "").trim()
             });
@@ -118,6 +120,7 @@ function readActorDamageImmunities(actor, damageType) {
                 effect,
                 effectLabel:isConversion ? "Convert damage levels" : DAMAGE_IMMUNITY_EFFECTS[effect],
                 amount:Math.max(1, Math.min(100, safeCount(rule.amount) || 1)),
+                limit:isConversion ? null : rule.limit,
                 changeTo:DAMAGE_TYPE_OPTIONS.some(option => option.value === rule.changeTo) ? rule.changeTo : "bashing",
                 description:String(rule.description ?? "").trim()
             });
@@ -128,10 +131,15 @@ function readActorDamageImmunities(actor, damageType) {
 }
 
 function describeRule(rule) {
-    if (rule.effect === "convertLevel") return `Convert up to ${rule.amount} ${DAMAGE_TYPE_LABELS[rule.damageType]} level${rule.amount === 1 ? "" : "s"} to ${DAMAGE_TYPE_LABELS[rule.changeTo] ?? "Aggravated"}`;
-    if (rule.effect === "reduce") return `Reduce damage by ${rule.amount} level${rule.amount === 1 ? "" : "s"}`;
-    if (rule.effect === "change") return `Change damage to ${DAMAGE_TYPE_LABELS[rule.changeTo] ?? "Bashing"}`;
-    return "Ignore this damage completely";
+    let description;
+    if (rule.effect === "convertLevel") description = `Convert up to ${rule.amount} ${DAMAGE_TYPE_LABELS[rule.damageType]} level${rule.amount === 1 ? "" : "s"} to ${DAMAGE_TYPE_LABELS[rule.changeTo] ?? "Aggravated"}`;
+    else if (rule.effect === "reduce") description = `Reduce damage by ${rule.amount} level${rule.amount === 1 ? "" : "s"}`;
+    else if (rule.effect === "halve") description = "Split damage in half, rounding down to a whole level";
+    else if (rule.effect === "change") description = `Change damage to ${DAMAGE_TYPE_LABELS[rule.changeTo] ?? "Bashing"}`;
+    else description = "Ignore this damage completely";
+    return rule.limit === null || rule.limit === undefined
+        ? description
+        : `${description} (up to ${rule.limit} level${rule.limit === 1 ? "" : "s"})`;
 }
 
 async function promptForDamageImmunities(actor, levels, damageType, source, rules) {
@@ -265,10 +273,11 @@ export async function resolveIncomingDamage(actor, {levels, damageType, source =
 
     const selected = rules.filter(rule => selectedIds.includes(rule.id));
     let adjustedLevels = originalLevels;
-    let adjustedType = damageType;
     for (const rule of selected) {
-        if (rule.effect === "ignore") adjustedLevels = 0;
-        else if (rule.effect === "reduce") adjustedLevels = Math.max(0, adjustedLevels - rule.amount);
+        const affected = Math.min(adjustedLevels, rule.limit ?? adjustedLevels);
+        if (rule.effect === "ignore") adjustedLevels -= affected;
+        else if (rule.effect === "reduce") adjustedLevels -= Math.min(affected, rule.amount);
+        else if (rule.effect === "halve") adjustedLevels = adjustedLevels - affected + Math.floor(affected / 2);
     }
     const segments = adjustedLevels > 0 ? [{levels:adjustedLevels, damageType}] : [];
     for (const rule of selected.filter(entry => entry.effect === "convertLevel")) {
@@ -281,7 +290,21 @@ export async function resolveIncomingDamage(actor, {levels, damageType, source =
         else segments.push({levels:converted, damageType:rule.changeTo});
     }
     const changeRule = selected.find(rule => rule.effect === "change");
-    if (changeRule) for (const segment of segments) segment.damageType = changeRule.changeTo;
+    if (changeRule) {
+        let remaining = changeRule.limit ?? Number.POSITIVE_INFINITY;
+        const changedSegments = [];
+        for (const segment of segments) {
+            if (remaining <= 0 || segment.levels <= 0) {
+                changedSegments.push(segment);
+                continue;
+            }
+            const changed = Math.min(segment.levels, remaining);
+            if (changed < segment.levels) changedSegments.push({levels:segment.levels - changed, damageType:segment.damageType});
+            changedSegments.push({levels:changed, damageType:changeRule.changeTo});
+            remaining -= changed;
+        }
+        segments.splice(0, segments.length, ...changedSegments);
+    }
     const filteredSegments = segments.filter(segment => segment.levels > 0);
     const totalLevels = filteredSegments.reduce((total, segment) => total + segment.levels, 0);
     return {levels:totalLevels, damageType:filteredSegments[0]?.damageType ?? damageType, segments:filteredSegments, selected, cancelled:false};

@@ -30,6 +30,7 @@
         <label class="inventory-item-description">Description
             <textarea rows="4" maxlength="4000" data-sealed-artifact-field="mainEffect.description" {{#unless editable}}disabled{{/unless}}>{{system.mainEffect.description}}</textarea>
         </label>
+        <p class="sealed-artifact-flaw-modifier-note">Effect modifiers are available while the artifact is carried. Toggles and resources can gate their own tied modifiers.</p>
         {{{passiveModifierEditor}}}
     </section>
 
@@ -54,6 +55,8 @@
                         <label class="inventory-item-description">Artifact-specific details
                             <textarea rows="3" maxlength="4000" data-sealed-artifact-flaw-description data-flaw-storage="{{flaw.storage}}" data-flaw-index="{{flaw.index}}" placeholder="Pathway, habit, sign, or other table details" {{#unless @root.editable}}disabled{{/unless}}>{{flaw.description}}</textarea>
                         </label>
+                        <p class="sealed-artifact-flaw-modifier-note">These modifiers apply only while the sealing protocol is broken.</p>
+                        {{{flaw.modifierEditor}}}
                         <button type="button" class="sealed-artifact-remove-effect" data-remove-sealed-artifact-flaw="{{flaw.index}}" data-flaw-storage="{{flaw.storage}}" {{#unless @root.editable}}disabled{{/unless}}>Remove Flaw</button>
                     </details>
                 {{/each}}

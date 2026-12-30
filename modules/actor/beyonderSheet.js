@@ -1984,6 +1984,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             socialSuitability:Math.max(-3, Math.min(3, Math.trunc(Number(context.system.inventory?.socialSuitability) || 0))),
             hasItems:inventoryItems.length > 0 || carriedArtifactItems.length > 0
         };
+        const sealedArtifactToggleStates = this.actor.getFlag("Beyond", POWER_TOGGLE_STATES_FLAG) ?? {};
+        const sealedArtifactResourceAmounts = {
+            ...(this.actor.getFlag("Beyond", NEW_RESOURCE_VALUES_FLAG) ?? {}),
+            ...(this._newResourceAmounts ?? {})
+        };
         context.sealedArtifacts = Array.from(this.actor.items ?? [])
             .filter(item => item.type === "SealedArtifact")
             .sort((a, b) => String(a.name).localeCompare(String(b.name)))
@@ -1998,6 +2003,48 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 effectTierLabel:getSealedArtifactTierLabel(item.system?.effectTier),
                 description:String(item.system?.description ?? "").trim(),
                 mainEffectDescription:String(item.system?.mainEffect?.description ?? "").trim(),
+                toggles:getSealedArtifactModifierSources([item]).flatMap(source => normalizePowerToggles(source.system?.toggles).map((toggle, index) => {
+                    const rollIndex = Number(toggle.rollIndex);
+                    const linkedRoll = toggle.rollIndex !== "" && Number.isInteger(rollIndex)
+                        ? Array.from(item.system?.activeEffects ?? [])[rollIndex]
+                        : null;
+                    const key = `${source.id}:${toggle.id}`;
+                    return {
+                        key,
+                        name:String(toggle.name ?? "").trim() || `Toggle ${index + 1}`,
+                        sourceLabel:source.effectKey === "mainEffect" ? "Effect" : "Flaw",
+                        isActive:sealedArtifactToggleStates[key] === true,
+                        rollTriggerTitle:linkedRoll
+                            ? `Turns on after a successful ${String(linkedRoll.name ?? "").trim() || `Active Effect ${rollIndex + 1}`} roll`
+                            : "Manual toggle"
+                    };
+                })),
+                resources:getSealedArtifactModifierSources([item]).flatMap(source => getNewResourceEntries(normalizeNewResource(source.system?.newResource)).map((resource, index) => {
+                    if (!String(resource?.name ?? "").trim()) return null;
+                    const itemId = index === 0 ? source.id : `${source.id}#${resource.id}`;
+                    const minimum = Math.max(0, Math.trunc(Number(resource.minimum) || 0));
+                    const maximum = Math.max(minimum, Math.trunc(Number(resource.maximum) || 0));
+                    const rawCurrent = Object.hasOwn(sealedArtifactResourceAmounts, itemId)
+                        ? Number(sealedArtifactResourceAmounts[itemId])
+                        : minimum;
+                    const current = Math.min(maximum, Math.max(minimum, Math.trunc(Number.isFinite(rawCurrent) ? rawCurrent : minimum)));
+                    return {
+                        itemId,
+                        name:resource.name,
+                        sourceLabel:source.effectKey === "mainEffect" ? "Effect" : "Flaw",
+                        minimum,
+                        maximum,
+                        current,
+                        showPlus:maximum > 10,
+                        plusActive:current > 10,
+                        plusDisabled:!context.editable || current >= maximum,
+                        dots:Array.from({length:Math.min(10, maximum)}, (_, dotIndex) => ({
+                            value:dotIndex + 1,
+                            active:dotIndex + 1 <= current,
+                            belowMinimum:dotIndex + 1 < minimum
+                        }))
+                    };
+                }).filter(Boolean)),
                 flaws:getSealedArtifactFlaws(item.system).map(flaw => ({
                     storage:flaw.storage,
                     index:flaw.index,
@@ -2469,7 +2516,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             if (damageResult) ui.notifications.warn(damageResult);
         }
 
-        await this._rollSealedArtifactActiveEffect(artifact, effect);
+        await this._rollSealedArtifactActiveEffect(artifact, effect, effectIndex);
     }
 
     async _applySealedArtifactContaminationFailure(artifact) {
@@ -2497,7 +2544,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
     }
 
-    async _rollSealedArtifactActiveEffect(artifact, effect) {
+    async _rollSealedArtifactActiveEffect(artifact, effect, effectIndex) {
         const poolType = SEALED_ARTIFACT_ACTIVE_POOL_TYPES[effect.poolType] ? effect.poolType : "ability";
         const [abilityCategory, abilityName] = String(effect.ability ?? "").split(".");
         const abilityOption = BEYONDER_POWER_ABILITY_OPTIONS.find(option => option.value === effect.ability);
@@ -2592,12 +2639,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     item.abilityCategoryChange ||
                     item.attributeModifiers.some(entry => entry.modifier !== 0 || entry.difficultyReduction !== 0 || entry.automaticSuccesses !== 0 || entry.doubleDice))
             : [];
-        if (hasAbilityBase || hasAttributeBase) {
-            relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {
-                ...(hasAbilityBase ? {abilityKey:effect.ability} : {}),
-                attributeKey:attributeOption.key
-            }));
-        }
+        const applicableRollModifiers = getApplicableAdvantageRollModifiers(this.actor.items, {
+            ...(hasAbilityBase ? {abilityKey:effect.ability} : {}),
+            attributeKey:hasAbilityBase || hasAttributeBase ? attributeOption.key : "__none",
+            ...(sequenceRoll ? {rollCategory:"sequence"} : poolType === "determination" ? {rollCategory:"determination"} : {})
+        });
+        relevantPowers.push(...applicableRollModifiers);
 
         this._saveScrollPosition();
         const activeFlaws = artifact.system.sealingProtocol?.intact === false
@@ -2606,7 +2653,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const flawNote = activeFlaws.map(flaw =>
             `Flaw (${getSealedArtifactFlawLabel(flaw.type)}): ${getSealedArtifactFlawRule(flaw.type, artifact.system.grade)}`
         ).join("\n");
-        return rollD10Pool({
+        const rollResult = await rollD10Pool({
             basePool,
             abilityValue,
             sheetBonus,
@@ -2630,6 +2677,35 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             successDescription:String(effect.successEffect ?? "").trim(),
             powerDescription:[String(effect.successEffect ?? "").trim(), flawNote].filter(Boolean).join("\n\n")
         });
+        if (Number(rollResult?.successes) > 0) {
+            await this._activateSealedArtifactTogglesForRoll(artifact, effectIndex);
+        }
+        return rollResult;
+    }
+
+    async _activateSealedArtifactTogglesForRoll(artifact, rollIndex) {
+        if (!this.isEditable || artifact?.type !== "SealedArtifact" || !Number.isInteger(rollIndex)) return;
+        const activated = getSealedArtifactModifierSources([artifact]).flatMap(source =>
+            normalizePowerToggles(source.system?.toggles)
+                .filter(toggle => toggle.rollIndex !== "" && Number(toggle.rollIndex) === rollIndex)
+                .map(toggle => ({key:`${source.id}:${toggle.id}`, toggle}))
+        );
+        if (!activated.length) return;
+        const states = {...(this.actor.getFlag("Beyond", POWER_TOGGLE_STATES_FLAG) ?? {})};
+        for (const entry of activated) states[entry.key] = true;
+        try {
+            await this.actor.setFlag("Beyond", POWER_TOGGLE_STATES_FLAG, states);
+            await syncConditionalTiedItems(this.actor);
+            const activatedKeys = new Set(activated.map(entry => entry.key));
+            this.element.querySelectorAll("[data-power-toggle-state]").forEach(input => {
+                if (!activatedKeys.has(String(input.dataset.powerToggleState ?? ""))) return;
+                input.checked = true;
+                input.closest(".actor-power-toggle-control")?.classList.add("active");
+            });
+        } catch (error) {
+            console.error("Beyond | Could not activate a Sealed Artifact Toggle after a successful roll", error);
+            ui.notifications.warn("The roll succeeded, but its artifact Toggle could not be activated.");
+        }
     }
 
     async _onRemoveInventoryItem(event) {
@@ -4606,9 +4682,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         event.stopPropagation();
         if (!this.isEditable) return;
 
+        const baseMaximum = Math.max(0, Math.trunc(Number(this.actor.system?.determination?.determination?.max) || 0));
         const pool = getEffectiveDeterminationMax(this.actor);
-        if (pool <= 0) {
-            ui.notifications.warn("Effective maximum Determination is 0, so no Determination roll is available.");
+        if (baseMaximum <= 0) {
+            ui.notifications.warn("Maximum Determination is 0, so no Determination roll is available.");
             return;
         }
 
@@ -5951,7 +6028,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             difficultyReductionResolver:formData => {
                 const activeAnchorCount = countSelectedAnchors(formData, anchors, activeAnchorLimit, "lossAnchor-");
                 const masteryReduction = checked(formData.actingMethodMastery)
-                    ? Math.min(2, rules.determinationPenalty)
+                    ? Math.min(2, Math.max(0, Math.trunc(Number(formData.lossControlDeterminationPenalty) || 0)))
                     : 0;
                 return activeAnchorCount + masteryReduction;
             },
@@ -6162,15 +6239,18 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const resourceSplitIndex = itemId.lastIndexOf("#");
         const sourceResourceId = resourceSplitIndex >= 0 ? itemId.slice(0, resourceSplitIndex) : itemId;
         const extraResourceId = resourceSplitIndex >= 0 ? itemId.slice(resourceSplitIndex + 1) : null;
-        const [sourceItemId, artifactEffectKey] = sourceResourceId.split(":");
+        const [sourceItemId] = sourceResourceId.split(":");
         const item = this.actor.items.get(sourceItemId);
+        const sealedArtifactSource = item?.type === "SealedArtifact"
+            ? getSealedArtifactModifierSources([item]).find(source => source.id === sourceResourceId)
+            : null;
         const sequence = this.actor.system.pathway?.sequence?.number;
         const resourceGroup = item?.type === "BeyonderPower"
             ? getEffectiveBeyonderPowerVersion(item.system, sequence).newResource
             : ["Advantage", "Transgression", "Derangement"].includes(item?.type)
                 ? normalizeNewResource(item.system?.newResource)
-                : item?.type === "SealedArtifact" && ["mainEffect", "flaw"].includes(artifactEffectKey)
-                    ? normalizeNewResource(item.system?.[artifactEffectKey]?.newResource)
+                : item?.type === "SealedArtifact"
+                    ? normalizeNewResource(sealedArtifactSource?.system?.newResource)
                 : null;
         const resource = extraResourceId
             ? resourceGroup?.additionalResources?.find(candidate => candidate.id === extraResourceId)

@@ -55,8 +55,8 @@ export function getAdvantageIcon(polarity) {
 
 function makeSealedArtifactFlawModifierSystem(item, flaw) {
     const grade = Number(item?.system?.grade ?? 3);
-    const abilityModifiers = {};
-    const attributeModifiers = {};
+    const abilityModifiers = foundry.utils.deepClone(flaw?.abilityModifiers ?? {});
+    const attributeModifiers = foundry.utils.deepClone(flaw?.attributeModifiers ?? {});
     const setting = modifier => ({
         enabled:true,
         activeByDefault:true,
@@ -66,25 +66,36 @@ function makeSealedArtifactFlawModifierSystem(item, flaw) {
         doubleDice:false,
         description:"Sealed Artifact Flaw"
     });
+    const addBuiltIn = (settings, key, modifier) => {
+        const existing = settings[key] ?? {};
+        settings[key] = {
+            ...existing,
+            ...setting(modifier + (Number(existing.modifier) || 0)),
+            difficultyReduction:Number(existing.difficultyReduction) || 0,
+            automaticSuccesses:Number(existing.automaticSuccesses) || 0,
+            doubleDice:existing.doubleDice === true,
+            description:String(existing.description || "Sealed Artifact Flaw")
+        };
+    };
 
     if (flaw.type === "whispers") {
-        attributeModifiers.mental_perception = setting(grade >= 2 ? -1 : -2);
+        addBuiltIn(attributeModifiers, "mental_perception", grade >= 2 ? -1 : -2);
     }
     if (flaw.type === "mark" && grade >= 2) {
         const sceneId = String(globalThis.canvas?.scene?.id ?? globalThis.game?.scenes?.current?.id ?? "world");
         const sceneCount = Math.max(0, Math.trunc(Number(item.parent?.getFlag?.("Beyond", "narrativeSceneCount")) || 0));
         if (String(flaw.markedScene ?? "") === `${sceneId}:${sceneCount}`) {
-            abilityModifiers.skills_Stealth = setting(-2);
-            abilityModifiers.talents_Subterfuge = setting(-2);
+            addBuiltIn(abilityModifiers, "skills_Stealth", -2);
+            addBuiltIn(abilityModifiers, "talents_Subterfuge", -2);
         }
     }
 
     return {
         ...flaw,
         abilityModifiers,
-        abilityModifiersConfigured:Object.values(abilityModifiers).some(entry => entry.enabled),
+        abilityModifiersConfigured:flaw?.abilityModifiersConfigured === true || Object.values(abilityModifiers).some(entry => entry.enabled),
         attributeModifiers,
-        attributeModifiersConfigured:Object.values(attributeModifiers).some(entry => entry.enabled)
+        attributeModifiersConfigured:flaw?.attributeModifiersConfigured === true || Object.values(attributeModifiers).some(entry => entry.enabled)
     };
 }
 
@@ -103,7 +114,7 @@ export function getSealedArtifactModifierSources(items) {
             },
             ...(item.system?.sealingProtocol?.intact === false
                 ? getSealedArtifactFlaws(item.system).map((flaw, index) => ({
-                    id:`${item.id}:flaw:${index}`,
+                    id:`${item.id}:flaw:${flaw.storage}:${flaw.index}`,
                     name:`${item.name} · Flaw: ${getSealedArtifactFlawLabel(flaw.type)}`,
                     sourceCategory:"sealedArtifact",
                     item,

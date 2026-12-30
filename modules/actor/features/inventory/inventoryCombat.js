@@ -210,7 +210,7 @@ async function rollAttack(attacker, weapon, target, options, index) {
         basePool:safeCount(ability.value),
         abilityValue:safeCount(ability.value),
         sheetBonus:(Number(ability.bonus) || 0) + conditionPenalty + untrainedPenalty,
-        situational:fastPenalty + improvisedPenalty + rangeAdjustment.penalty,
+        situational:fastPenalty + improvisedPenalty,
         difficulty:6,
         label:`${attackName} vs. ${target?.name ?? "Target"}`,
         baseLabel:"Ability Rating",

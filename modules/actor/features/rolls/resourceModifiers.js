@@ -50,7 +50,7 @@ export function getActiveNewResourceTiedModifiers(actor) {
     return active;
 }
 
-/** Return tied modifiers for any active Toggle on a Power or Advantage. */
+/** Return tied modifiers for any active Toggle on a Power, Advantage, or carried Sealed Artifact effect. */
 export function getActiveToggleTiedModifiers(actor) {
     if (!actor) return [];
     const sequence = actor.system?.pathway?.sequence?.number;
@@ -73,6 +73,27 @@ export function getActiveToggleTiedModifiers(actor) {
                     resourceId:`${item.id}:${toggle.id}`,
                     sourceName:item.name,
                     sourceCategory:item.type,
+                    isToggle:true,
+                    toggle
+                });
+            }
+        }
+    }
+
+    for (const source of getSealedArtifactModifierSources(actor.items)) {
+        for (const [toggleIndex, toggle] of normalizePowerToggles(source.system?.toggles).entries()) {
+            const toggleStateKey = `${source.id}:${toggle.id}`;
+            if (states[toggleStateKey] !== true) continue;
+            for (const [index, tied] of Array.from(toggle.tiedModifiers ?? []).entries()) {
+                active.push({
+                    item:source.item,
+                    resource:{name:toggle.name || `Toggle ${toggleIndex + 1}`},
+                    tied,
+                    index,
+                    current:1,
+                    resourceId:toggleStateKey,
+                    sourceName:source.name,
+                    sourceCategory:"SealedArtifact",
                     isToggle:true,
                     toggle
                 });

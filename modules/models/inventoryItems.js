@@ -165,7 +165,8 @@ export class SealedArtifactData extends foundry.abstract.TypeDataModel {
         const flawSchema = () => new fields.SchemaField({
             type:new fields.StringField({required:true, choices:Object.fromEntries(SEALED_ARTIFACT_FLAW_OPTIONS.map(option => [option.value, option.label])), initial:"hunger"}),
             description:new fields.StringField({required:true, blank:true, initial:""}),
-            markedScene:new fields.StringField({required:true, blank:true, initial:""})
+            markedScene:new fields.StringField({required:true, blank:true, initial:""}),
+            ...createModifierSchema()
         });
         const activeEffectSchema = new fields.SchemaField({
             name:new fields.StringField({required:true, blank:true, initial:""}),
@@ -193,6 +194,7 @@ export class SealedArtifactData extends foundry.abstract.TypeDataModel {
                 type:new fields.StringField({required:true, blank:true, choices:Object.fromEntries([["", "No flaw selected"], ...SEALED_ARTIFACT_FLAW_OPTIONS.map(option => [option.value, option.label])]), initial:""}),
                 description:new fields.StringField({required:true, blank:true, initial:""}),
                 markedScene:new fields.StringField({required:true, blank:true, initial:""}),
+                ...createModifierSchema()
             }),
             flaws:new fields.ArrayField(flawSchema(), {initial:() => []}),
             activeEffects:new fields.ArrayField(activeEffectSchema, {initial:() => []}),

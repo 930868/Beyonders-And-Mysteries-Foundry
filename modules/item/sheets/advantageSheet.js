@@ -1920,6 +1920,14 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
                 field.value = String(settings[damageType]?.rules?.[ruleIndex]?.amount ?? 1);
                 return;
             }
+        } else if (property === "limit") {
+            const raw = String(field.value ?? "").trim();
+            value = raw === "" ? null : Number(raw);
+            if (value !== null && (!Number.isInteger(value) || value < 1 || value > 100)) {
+                ui.notifications.warn("Damage immunity limit must be empty or a whole number from 1 to 100.");
+                field.value = settings[damageType]?.rules?.[ruleIndex]?.limit ?? "";
+                return;
+            }
         } else if (property === "changeTo") {
             if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === field.value)) return;
             value = field.value;

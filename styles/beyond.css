@@ -3699,6 +3699,13 @@ h3 {
     text-align:center;
 }
 
+.beyond-roll-dialog .beyond-roll-effects-help {
+    margin:5px 0 0;
+    color:#a99070;
+    font-size:11px;
+    line-height:1.2;
+}
+
 .beyond-roll-dialog .beyond-roll-effects > summary::after,
 .beyond-roll-dialog .beyond-roll-powers > summary::after {
     justify-self:end;
@@ -3730,6 +3737,35 @@ h3 {
 
 .beyond-roll-dialog .beyond-roll-effects li strong {
     color: #d9b875;
+}
+
+.beyond-roll-dialog .beyond-roll-effects .beyond-roll-derived-effect > label {
+    display:grid;
+    grid-template-columns:16px minmax(0, 1fr);
+    align-items:start;
+    gap:2px 7px;
+    width:100%;
+    cursor:pointer;
+}
+
+.beyond-roll-dialog .beyond-roll-effects .beyond-roll-derived-effect input[type="checkbox"] {
+    width:14px;
+    height:14px;
+    margin:1px 0 0;
+    accent-color:#c3a067;
+}
+
+.beyond-roll-dialog .beyond-roll-effects .beyond-roll-derived-effect label > span,
+.beyond-roll-dialog .beyond-roll-effects .beyond-roll-derived-effect label > span > strong,
+.beyond-roll-dialog .beyond-roll-effects .beyond-roll-derived-effect label > span > small {
+    display:block;
+}
+
+.beyond-roll-dialog .beyond-roll-effects .beyond-roll-derived-effect label > span > small {
+    margin-top:1px;
+    color:#c6bba8;
+    font-size:11px;
+    line-height:1.25;
 }
 
 
@@ -11472,6 +11508,45 @@ h3 {
     margin-left:0;
 }
 
+.sealed-artifact-summary-toggles {
+    display:flex;
+    flex:1 1 100%;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:4px;
+    padding:3px 0 1px 18px;
+}
+
+.sealed-artifact-summary-toggles .actor-power-toggle-control {
+    max-width:min(100%, 220px);
+}
+
+.sealed-artifact-resource-list {
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    margin:4px 0;
+    padding:7px 8px;
+    border:1px solid #554833;
+    background:#211f27;
+}
+
+.sealed-artifact-resource-list > h4 {
+    margin:0;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:14px;
+}
+
+.sealed-artifact-resource-entry {
+    padding:4px 0;
+    border-top:1px solid #554833;
+}
+
+.sealed-artifact-resource-entry .new-resource-entry-header {
+    margin-bottom:3px;
+}
+
 .sealed-artifact-summary-actions button {
     min-height:26px;
     padding:3px 8px;
@@ -11527,6 +11602,7 @@ h3 {
 }
 
 .sealed-artifact-grade-note,
+.sealed-artifact-flaw-modifier-note,
 .sealed-artifact-flaw-rule,
 .sealed-artifact-empty {
     margin:6px 0 10px;

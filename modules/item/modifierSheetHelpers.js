@@ -300,7 +300,7 @@ export function changeDamageImmunityRules(settings, {damageType, action, ruleInd
     if (!DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return null;
     const normalized = normalizeDamageImmunities(settings);
     const rules = normalized[damageType].rules;
-    if (action === "add") rules.push({effect:"reduce", amount:1, changeTo:"bashing", description:""});
+    if (action === "add") rules.push({effect:"reduce", amount:1, limit:null, changeTo:"bashing", description:""});
     else if (action === "remove" && Number.isInteger(ruleIndex) && rules[ruleIndex]) rules.splice(ruleIndex, 1);
     else return null;
     return normalized;

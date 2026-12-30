@@ -217,6 +217,16 @@
                                                 <span class="load-item-name">{{artifact.name}}</span>
                                                 <span class="load-item-summary">{{artifact.gradeLabel}} · {{artifact.effectTierLabel}}</span>
                                                 <span class="load-item-slots">{{artifact.slots}} slots</span>
+                                                {{#if artifact.toggles.length}}
+                                                    <span class="sealed-artifact-summary-toggles">
+                                                        {{#each artifact.toggles as |toggle|}}
+                                                            <label class="actor-power-toggle-control {{#if toggle.isActive}}active{{/if}}" title="{{toggle.rollTriggerTitle}}">
+                                                                <input type="checkbox" data-power-toggle-state="{{toggle.key}}" aria-label="{{toggle.name}}" {{#if toggle.isActive}}checked{{/if}} {{#unless @root.editable}}disabled{{/unless}}>
+                                                                <span>{{toggle.name}}</span>
+                                                            </label>
+                                                        {{/each}}
+                                                    </span>
+                                                {{/if}}
                                                 {{#if artifact.activeEffects.length}}
                                                     <span class="sealed-artifact-summary-actions">
                                                         {{#each artifact.activeEffects as |effect|}}<button type="button" class="sealed-artifact-use-button" title="Use {{effect.name}}" aria-label="Use {{effect.name}}" data-use-sealed-artifact-effect="{{effect.artifactId}}" data-sealed-artifact-effect-index="{{effect.index}}" {{#unless @root.editable}}disabled{{/unless}}>Use</button>{{/each}}
@@ -225,6 +235,25 @@
                                             </summary>
                                             <div class="load-item-details">
                                                 {{#if artifact.mainEffectDescription}}<p class="load-item-description"><strong>Passive Effects:</strong> {{artifact.mainEffectDescription}}</p>{{/if}}
+                                                {{#if artifact.resources.length}}
+                                                    <div class="sealed-artifact-resource-list">
+                                                        <h4>Artifact Resources</h4>
+                                                        {{#each artifact.resources as |resource|}}
+                                                            <article class="new-resource-entry sealed-artifact-resource-entry" data-new-resource-id="{{resource.itemId}}">
+                                                                <header class="new-resource-entry-header"><strong>{{resource.name}}</strong><small>{{resource.sourceLabel}}</small></header>
+                                                                <div class="new-resource-entry-controls">
+                                                                    <div class="new-resource-track" aria-label="{{resource.name}}: {{resource.current}} of {{resource.maximum}}">
+                                                                        {{#each resource.dots as |dot|}}<button type="button" class="new-resource-dot {{#if dot.active}}active{{/if}} {{#if dot.belowMinimum}}below-minimum{{/if}}" data-new-resource-dot="{{dot.value}}" title="{{../name}} {{dot.value}}" {{#unless @root.editable}}disabled{{/unless}}>{{dot.value}}</button>{{/each}}
+                                                                        {{#if resource.showPlus}}<button type="button" class="new-resource-dot new-resource-plus {{#if resource.plusActive}}active{{/if}}" data-new-resource-plus title="Increase {{resource.name}} beyond 10" {{#if resource.plusDisabled}}disabled{{/if}}>+</button>{{/if}}
+                                                                    </div>
+                                                                    <label class="new-resource-current-field">Current
+                                                                        <span class="new-resource-current-control"><input type="number" min="{{resource.minimum}}" max="{{resource.maximum}}" step="1" value="{{resource.current}}" data-new-resource-current {{#unless @root.editable}}disabled{{/unless}}><span>/ {{resource.maximum}}</span></span>
+                                                                    </label>
+                                                                </div>
+                                                            </article>
+                                                        {{/each}}
+                                                    </div>
+                                                {{/if}}
                                                 <p><strong>Effect Tier:</strong> {{artifact.effectTierLabel}} · <strong>Grade:</strong> {{artifact.gradeLabel}}</p>
                                                 {{#each artifact.flaws as |flaw|}}
                                                     <p class="load-item-description"><strong>Flaw · {{flaw.label}}:</strong> {{flaw.rule}}</p>

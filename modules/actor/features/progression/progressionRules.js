@@ -161,7 +161,8 @@ export function getConditionRollModifiers(actor, {
     targetActor = null,
     targetAdjacent = false,
     isLossOfControlRoll = false,
-    isSequenceRoll = false
+    isSequenceRoll = false,
+    disabledModifierIds = []
 } = {}) {
     const own = actor?.system?.conditions ?? {};
     const physical = own.physical ?? {};
@@ -181,13 +182,14 @@ export function getConditionRollModifiers(actor, {
     const mentalDamage = Math.max(0, Math.min(6, Math.trunc(Number(actor?.system?.determination?.mentalDamage) || 0)));
     const loadOverage = getInventoryLoadOverage(actor);
     const loadDifficultyPenalty = loadOverage >= 4 ? 2 : loadOverage > 0 ? 1 : 0;
+    const disabled = disabledModifierIds instanceof Set ? disabledModifierIds : new Set(disabledModifierIds ?? []);
     let dice = 0;
     let difficultyPenalty = 0;
     let difficultyReduction = 0;
     let automaticFailure = "";
     const effects = [];
 
-    if (mentalDamage > 0) {
+    if (mentalDamage > 0 && !disabled.has("condition:mental-damage")) {
         const condition = getMentalDamageCondition(mentalDamage);
         const category = attributeCategory(attributeKey);
         const penalty = category === "mental" ? condition.mentalPenalty : category === "social" ? condition.socialPenalty : 0;
@@ -197,22 +199,22 @@ export function getConditionRollModifiers(actor, {
         }
     }
 
-    if (conditionActive(actor, "mental.frightened", mental.frightened, ignoredLevels)) {
+    if (!disabled.has("condition:frightened") && conditionActive(actor, "mental.frightened", mental.frightened, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Frightened", description:"−2 dice while the source is visible."});
     }
 
-    if (isPhysical && conditionActive(actor, "lastingEffects.poisoned", lastingEffects.poisoned, ignoredLevels)) {
+    if (!disabled.has("condition:poisoned") && isPhysical && conditionActive(actor, "lastingEffects.poisoned", lastingEffects.poisoned, ignoredLevels)) {
         dice -= 1;
         effects.push({source:"Poisoned", description:"−1 die on Physical rolls while the poison lasts."});
     }
-    if (isPhysical && conditionActive(actor, "lastingEffects.sick", lastingEffects.sick, ignoredLevels)) {
+    if (!disabled.has("condition:sick") && isPhysical && conditionActive(actor, "lastingEffects.sick", lastingEffects.sick, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Sick", description:"−2 dice on Physical rolls."});
     }
 
     const exhaustion = Math.max(0, Math.min(3, Math.trunc(Number(physical.exhausted) || 0) - (ignoredLevels.get("physical.exhausted") ?? 0)));
-    if (exhaustion > 0) {
+    if (!disabled.has("condition:exhaustion") && exhaustion > 0) {
         const penalty = isPhysical
             ? [-2, -3, -4][exhaustion - 1]
             : exhaustion === 1 ? 0 : exhaustion === 2 ? -1 : -2;
@@ -222,76 +224,78 @@ export function getConditionRollModifiers(actor, {
         }
     }
 
-    if ((isAttack || context === "shieldBlock") && conditionActive(actor, "physical.grappled", physical.grappled, ignoredLevels)) {
+    if (!disabled.has("condition:grappled") && (isAttack || context === "shieldBlock") && conditionActive(actor, "physical.grappled", physical.grappled, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Grappled", description:"−2 dice on actions that require the arms."});
     }
-    if (isAttack && conditionActive(actor, "physical.prone", physical.prone, ignoredLevels)) {
+    if (!disabled.has("condition:prone-self") && isAttack && conditionActive(actor, "physical.prone", physical.prone, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Prone", description:"−2 dice on melee and ranged attacks."});
     }
-    if (context === "dodge" && conditionActive(actor, "physical.immobilized", physical.immobilized, ignoredLevels)) {
+    if (!disabled.has("condition:immobilized") && context === "dodge" && conditionActive(actor, "physical.immobilized", physical.immobilized, ignoredLevels)) {
         dice -= 2;
         effects.push({source:"Immobilized", description:"−2 dice on Dodge."});
     }
-    if ((isAttack || context === "dodge") && conditionActive(actor, "physical.blinded", physical.blinded, ignoredLevels)) {
+    if (!disabled.has("condition:blinded") && (isAttack || context === "dodge") && conditionActive(actor, "physical.blinded", physical.blinded, ignoredLevels)) {
         difficultyPenalty += 3;
         effects.push({source:"Blinded", description:"+3 difficulty on attacks and Dodge."});
     }
 
-    if (isAttack && conditionActive(targetActor, "physical.paralyzed", targetPhysical.paralyzed, targetIgnoredLevels)) {
+    if (!disabled.has("targetCondition:paralyzed") && isAttack && conditionActive(targetActor, "physical.paralyzed", targetPhysical.paralyzed, targetIgnoredLevels)) {
         difficultyReduction += 2;
         effects.push({source:"Paralyzed", description:"Attacks against this target have −2 difficulty."});
     }
-    if (context === "meleeAttack" && conditionActive(targetActor, "physical.flanked", targetPhysical.flanked, targetIgnoredLevels)) {
+    if (!disabled.has("targetCondition:flanked") && context === "meleeAttack" && conditionActive(targetActor, "physical.flanked", targetPhysical.flanked, targetIgnoredLevels)) {
         difficultyReduction += 1;
         effects.push({source:"Flanked", description:"−1 difficulty on melee attacks against this target."});
     }
-    if (isAttack && targetAdjacent && conditionActive(targetActor, "physical.prone", targetPhysical.prone, targetIgnoredLevels)) {
+    if (!disabled.has("targetCondition:prone") && isAttack && targetAdjacent && conditionActive(targetActor, "physical.prone", targetPhysical.prone, targetIgnoredLevels)) {
         difficultyReduction += 1;
         effects.push({source:"Prone", description:"Adjacent attackers have −1 difficulty."});
     }
-    if (isLossOfControlRoll && conditionActive(actor, "lastingEffects.corrupted", lastingEffects.corrupted, ignoredLevels)) {
+    if (!disabled.has("condition:corrupted") && isLossOfControlRoll && conditionActive(actor, "lastingEffects.corrupted", lastingEffects.corrupted, ignoredLevels)) {
         difficultyPenalty += 1;
         effects.push({source:"Corrupted", description:"+1 difficulty on rolls against Loss of Control."});
     }
 
-    if (controlRung >= 1 && ["mental", "social"].includes(attributeCategory(attributeKey))) {
+    if (!disabled.has("condition:loss-of-control") && controlRung >= 1 && ["mental", "social"].includes(attributeCategory(attributeKey))) {
         const penalty = controlRung >= 2 ? 2 : 1;
         dice -= penalty;
         effects.push({source:`Loss of Control ${controlRung}`, description:`−${penalty} die${penalty === 1 ? "" : "s"} on mental and social rolls.`});
     }
-    if (controlRung === 1 && isSequenceRoll) {
+    if (!disabled.has("condition:instability") && controlRung === 1 && isSequenceRoll) {
         difficultyPenalty += 1;
         effects.push({source:"Instability", description:"+1 difficulty on Sequence rolls."});
     }
 
-    if (loadOverage > 0 && isPhysical) {
+    if (!disabled.has("load:physical") && loadOverage > 0 && isPhysical) {
         difficultyPenalty += loadDifficultyPenalty;
         effects.push({source:"Overloaded Load", description:`Over capacity by ${loadOverage} slots: +${loadDifficultyPenalty} difficulty on Physical rolls.`});
     }
-    if (loadOverage >= 4 && context === "dodge") {
+    if (!disabled.has("load:dodge") && loadOverage >= 4 && context === "dodge") {
         dice -= 1;
         effects.push({source:"Overloaded Load", description:"−1 die on Dodge while 4–6 slots over capacity."});
     }
-    if (loadOverage >= 7 && String(attributeKey ?? "").split(".").at(-1) === "dexterity") {
+    if (!disabled.has("load:dexterity") && loadOverage >= 7 && String(attributeKey ?? "").split(".").at(-1) === "dexterity") {
         automaticFailure = "Over capacity by 7 or more slots: Dexterity rolls automatically fail.";
         effects.push({source:"Overloaded Load", description:automaticFailure});
     }
 
-    const socialModifiers = getSocialConditionEffects(actor, {
-        rollContext:context,
-        abilityKey,
-        attributeKey,
-        targetActor,
-        ignoredLevels
-    });
-    dice += Number(socialModifiers.dice) || 0;
-    difficultyPenalty += Number(socialModifiers.difficultyPenalty) || 0;
-    difficultyReduction += Number(socialModifiers.difficultyReduction) || 0;
-    effects.push(...(socialModifiers.effects ?? []));
+    if (!disabled.has("social:conditions")) {
+        const socialModifiers = getSocialConditionEffects(actor, {
+            rollContext:context,
+            abilityKey,
+            attributeKey,
+            targetActor,
+            ignoredLevels
+        });
+        dice += Number(socialModifiers.dice) || 0;
+        difficultyPenalty += Number(socialModifiers.difficultyPenalty) || 0;
+        difficultyReduction += Number(socialModifiers.difficultyReduction) || 0;
+        effects.push(...(socialModifiers.effects ?? []));
+    }
     const socialVector = String(context).split(":")[1] ?? actor?.system?.socialCombat?.attackVector;
-    if (context.startsWith("socialAttack") && socialVector === "exposeContradiction" && conditionActive(targetActor, "social.exposed", targetActor?.system?.conditions?.social?.exposed, targetIgnoredLevels)) {
+    if (!disabled.has("targetCondition:social-exposed") && context.startsWith("socialAttack") && socialVector === "exposeContradiction" && conditionActive(targetActor, "social.exposed", targetActor?.system?.conditions?.social?.exposed, targetIgnoredLevels)) {
         dice += 2;
         effects.push({source:"Exposed", description:"+2 dice on Expose Contradiction against an Exposed target."});
     }

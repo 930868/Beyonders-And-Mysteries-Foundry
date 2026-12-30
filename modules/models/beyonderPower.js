@@ -144,6 +144,7 @@ export const INTEGRITY_RECOVERY_TARGETS = Object.freeze({
 
 export const DAMAGE_IMMUNITY_EFFECTS = Object.freeze({
     reduce:"Reduce amount",
+    halve:"Split damage in half",
     change:"Change type",
     ignore:"Ignore completely"
 });
@@ -386,6 +387,7 @@ function createDamageImmunityEntrySchema() {
     return new fields.SchemaField({
         effect:new fields.StringField({required:true, choices:DAMAGE_IMMUNITY_EFFECTS, initial:"reduce"}),
         amount:new fields.NumberField({required:true, nullable:false, integer:true, min:1, max:100, initial:1}),
+        limit:new fields.NumberField({required:true, nullable:true, integer:true, min:1, max:100, initial:null}),
         changeTo:new fields.StringField({required:true, choices:DAMAGE_TYPE_CHOICES, initial:"bashing"}),
         description:new fields.StringField({required:true, blank:true, initial:""})
     });
@@ -743,6 +745,7 @@ export function createDefaultDamageImmunities() {
         enabled:false,
         effect:"reduce",
         amount:1,
+        limit:null,
         changeTo:"bashing",
         description:""
     }]));
@@ -762,6 +765,9 @@ export function normalizeDamageImmunities(settings) {
             rules:rules.map(rule => ({
                 effect:Object.hasOwn(DAMAGE_IMMUNITY_EFFECTS, rule.effect) ? rule.effect : "reduce",
                 amount:Math.max(1, Math.min(100, Math.trunc(Number(rule.amount) || 1))),
+                limit:rule.limit === null || rule.limit === undefined || rule.limit === ""
+                    ? null
+                    : Math.max(1, Math.min(100, Math.trunc(Number(rule.limit) || 1))),
                 changeTo:DAMAGE_TYPE_OPTIONS.some(type => type.value === rule.changeTo) ? rule.changeTo : "bashing",
                 description:String(rule.description ?? "")
             }))

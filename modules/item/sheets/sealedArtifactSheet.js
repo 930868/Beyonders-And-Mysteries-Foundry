@@ -2,12 +2,16 @@ import {
     BEYONDER_MODIFIER_TYPES,
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS,
+    ATTRIBUTE_CAP_TARGET_OPTIONS,
+    RITUALISTIC_MAGIC_ROLL_TARGETS,
+    DIVINATION_ROLL_TARGETS,
     normalizeAttackModifiers,
     normalizeDamagePenaltyReduction,
-    normalizeIntegrityRecovery,
+    normalizeMovementSpeedIncrease,
     normalizeOnTheBrinkModifier,
     normalizeRollModifierSettings,
     normalizeSanityPenaltyReduction,
+    normalizeTargetedRollModifierSettings,
     normalizeUnspecifiedRollModifier
 } from "../../models/beyonderPower.js";
 import {AdvantageSheet, getModifierTypes} from "./advantageSheet.js";
@@ -20,8 +24,14 @@ import {
     buildIgnoreConditionOptions,
     buildModifierGroups,
     makeAvailableModifierOptions,
+    makeAttackModifierTrackContext,
+    makeAttributeCapIncreaseContext,
+    makeIntegrityRecoveryContext,
     makeModifierSectionContext,
-    makeNewResourceContext
+    makeNewResourceContext,
+    makePowerToggleContext,
+    makeTiedItemContext,
+    bindModifierTypeSearch
 } from "../modifierSheetHelpers.js";
 import {captureSheetViewState, preserveSheetViewState} from "../../sheets/sheetViewState.js";
 import {
@@ -36,25 +46,37 @@ import {
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ItemSheetV2} = foundry.applications.sheets;
 
-function makeModifierContext(system, editable) {
+function makeModifierContext(system, editable, activeEffects = []) {
     const modifierSections = makeModifierSectionContext(getModifierTypes(system));
     const ignoreConditionContext = buildIgnoreConditionOptions(system.ignoreConditions);
+    const ritualisticMagicRollModifier = normalizeTargetedRollModifierSettings(system.ritualisticMagicRollModifier, RITUALISTIC_MAGIC_ROLL_TARGETS);
+    const divinationRollModifier = normalizeTargetedRollModifierSettings(system.divinationRollModifier, DIVINATION_ROLL_TARGETS);
     return {
         item:{name:"Artifact Modifier", type:"Advantage", img:""},
         system,
         isModifierMark:false,
         editable,
-        integrityRecovery:normalizeIntegrityRecovery(system.integrityRecovery),
-        attackModifiers:normalizeAttackModifiers(system.attackModifiers),
+        integrityRecovery:makeIntegrityRecoveryContext(system.integrityRecovery, activeEffects),
+        attackModifiers:makeAttackModifierTrackContext(normalizeAttackModifiers(system.attackModifiers)),
         unspecifiedRoll:normalizeUnspecifiedRollModifier(system.unspecifiedRoll),
+        lossOfControlRollModifier:normalizeRollModifierSettings(system.lossOfControlRollModifier),
         stabilityRollModifier:normalizeRollModifierSettings(system.stabilityRollModifier),
         determinationRollModifier:normalizeRollModifierSettings(system.determinationRollModifier),
         sequenceRollModifier:normalizeRollModifierSettings(system.sequenceRollModifier),
+        ritualisticMagicRollModifier,
+        divinationRollModifier,
+        ritualisticMagicTargetOptions:Object.entries(RITUALISTIC_MAGIC_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:ritualisticMagicRollModifier.target === value})),
+        divinationTargetOptions:Object.entries(DIVINATION_ROLL_TARGETS).map(([value, label]) => ({value, label, selected:divinationRollModifier.target === value})),
         damagePenaltyReduction:normalizeDamagePenaltyReduction(system.damagePenaltyReduction),
+        movementSpeedIncrease:normalizeMovementSpeedIncrease(system.movementSpeedIncrease),
+        tiedItem:makeTiedItemContext(system.tiedItem),
         mentalDamageBuffer:Math.max(0, Math.min(100, Math.trunc(Number(system.mentalDamageBuffer) || 0))),
         sanityPenaltyReduction:normalizeSanityPenaltyReduction(system.sanityPenaltyReduction),
         onTheBrinkModifier:normalizeOnTheBrinkModifier(system.onTheBrinkModifier),
-        newResource:makeNewResourceContext(system.newResource),
+        newResource:makeNewResourceContext(system.newResource, activeEffects),
+        toggles:makePowerToggleContext(system.toggles, activeEffects),
+        attributeCapIncreases:makeAttributeCapIncreaseContext(system.attributeCapIncreases),
+        attributeCapTargetOptions:ATTRIBUTE_CAP_TARGET_OPTIONS,
         abilityGroups:buildModifierGroups(ABILITY_GROUPS, BEYONDER_POWER_ABILITY_OPTIONS, system.abilityModifiers, {allLabel:"All Abilities"}),
         attributeGroups:buildModifierGroups(ATTRIBUTE_GROUPS, BEYONDER_POWER_ATTRIBUTE_OPTIONS, system.attributeModifiers, {allLabel:"All Attributes"}),
         modifierSections,
@@ -70,6 +92,21 @@ function makeModifierContext(system, editable) {
         ignoreConditions:ignoreConditionContext.selected,
         availableIgnoreConditions:ignoreConditionContext.available
     };
+}
+
+async function renderModifierEditor(system, sectionKey, viewKey, editable, activeEffects) {
+    const rendered = await renderTemplate("systems/Beyond/templates/item/advantage/sheet.hbs", makeModifierContext(system, editable, activeEffects));
+    const parsed = new DOMParser().parseFromString(rendered, "text/html");
+    const modifierEditor = parsed.querySelector(".beyonder-power-version");
+    if (!modifierEditor) return "";
+    const heading = modifierEditor.querySelector(".beyonder-power-version-header h3");
+    if (heading) heading.textContent = "Modifiers";
+    const help = modifierEditor.querySelector(".beyonder-power-version-header p");
+    if (help) help.textContent = "Configured modifiers use the same rules as Power and Advantage modifiers.";
+    modifierEditor.querySelectorAll("[data-view-state-key]").forEach(element => {
+        element.dataset.viewStateKey = `${viewKey}-${element.dataset.viewStateKey}`;
+    });
+    return `<div data-sealed-artifact-modifier-section="${sectionKey}">${modifierEditor.outerHTML}</div>`;
 }
 
 export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
@@ -96,25 +133,9 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
         context.system = this.document.system;
         context.editable = this.isEditable;
         context.modifierBlocks = [];
-        const passiveEffects = this.document.system?.mainEffect ?? {};
-        const rendered = await renderTemplate("systems/Beyond/templates/item/advantage/sheet.hbs", makeModifierContext(passiveEffects, this.isEditable));
-        const parsed = new DOMParser().parseFromString(rendered, "text/html");
-        const modifierEditor = parsed.querySelector(".beyonder-power-version");
-        modifierEditor?.querySelectorAll("[data-view-state-key]").forEach(element => {
-            element.dataset.viewStateKey = `sealed-artifact-passive-${element.dataset.viewStateKey}`;
-        });
-        context.passiveModifierEditor = modifierEditor
-            ? `<div data-sealed-artifact-modifier-section="mainEffect">${modifierEditor.outerHTML}</div>`
-            : "";
         context.gradeOptions = SEALED_ARTIFACT_GRADE_OPTIONS.map(option => ({...option, selected:Number(context.system.grade) === option.value}));
         context.effectTierOptions = SEALED_ARTIFACT_EFFECT_TIER_OPTIONS.map(option => ({...option, selected:String(context.system.effectTier) === option.value}));
         context.flawTypeOptions = SEALED_ARTIFACT_FLAW_OPTIONS;
-        context.flaws = getSealedArtifactFlaws(context.system).map((flaw, index) => ({
-            ...flaw,
-            displayIndex:index,
-            label:SEALED_ARTIFACT_FLAW_OPTIONS.find(option => option.value === flaw.type)?.label ?? flaw.type,
-            rule:getSealedArtifactFlawRule(flaw.type, context.system.grade)
-        }));
         context.activeEffects = Array.from(context.system.activeEffects ?? []).map((effect, index) => {
             const poolType = SEALED_ARTIFACT_ACTIVE_POOL_TYPES[effect.poolType] ? effect.poolType : "ability";
             return {
@@ -131,6 +152,23 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
                 abilityOptions:[{value:"none", label:"None", selected:effect.ability === "none"}, ...BEYONDER_POWER_ABILITY_OPTIONS.map(option => ({value:option.value, label:option.label, selected:option.value === effect.ability}))]
             };
         });
+        context.passiveModifierEditor = await renderModifierEditor(
+            context.system.mainEffect ?? {}, "mainEffect", "sealed-artifact-passive", this.isEditable, context.activeEffects
+        );
+        context.flaws = await Promise.all(getSealedArtifactFlaws(context.system).map(async (flaw, index) => ({
+            ...flaw,
+            displayIndex:index,
+            modifierSectionKey:flaw.storage === "legacy" ? "flaw" : `flaws.${flaw.index}`,
+            modifierEditor:await renderModifierEditor(
+                flaw,
+                flaw.storage === "legacy" ? "flaw" : `flaws.${flaw.index}`,
+                `sealed-artifact-flaw-${flaw.storage}-${flaw.index}`,
+                this.isEditable,
+                context.activeEffects
+            ),
+            label:SEALED_ARTIFACT_FLAW_OPTIONS.find(option => option.value === flaw.type)?.label ?? flaw.type,
+            rule:getSealedArtifactFlawRule(flaw.type, context.system.grade)
+        })));
         return context;
     }
 
@@ -143,6 +181,7 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
     async _onRender(context, options) {
         await super._onRender(context, options);
         preserveSheetViewState(this);
+        bindModifierTypeSearch(this.element);
         const form = this.element.querySelector(".inventory-item-editor");
         if (form && Number.isFinite(this._savedScrollTop)) form.scrollTop = this._savedScrollTop;
         this.element.querySelectorAll("[data-sealed-artifact-field]").forEach(field => {
@@ -182,6 +221,7 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
         const changeHandlers = [
             ["[data-advantage-modifier]", "_onModifierChange"],
             ["[data-advantage-attack-modifier]", "_onAttackModifierChange"],
+            ["[data-advantage-tied-item-field]", "_onTiedItemFieldChange"],
             ["[data-advantage-unspecified-roll]", "_onUnspecifiedRollModifierChange"],
             ["[data-advantage-unspecified-roll-rule]", "_onUnspecifiedRollRuleFieldChange"],
             ["[data-advantage-special-roll]", "_onSpecialRollModifierChange"],
@@ -192,11 +232,15 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
             ["[data-advantage-digestion-target-reduction]", "_onDigestionTargetReductionChange"],
             ["[data-advantage-on-the-brink]", "_onOnTheBrinkModifierChange"],
             ["[data-advantage-new-resource-field]", "_onNewResourceFieldChange"],
+            ["[data-advantage-additional-resource-field]", "_onAdditionalResourceFieldChange"],
+            ["[data-advantage-integrity-recovery-entry-field]", "_onIntegrityRecoveryEntryChange"],
+            ["[data-advantage-toggle-field], [data-advantage-toggle-tied-field]", "_onToggleFieldChange"],
             ["[data-advantage-add-modifier-target]", "_onModifierTargetChange"],
             ["[data-advantage-immunity]", "_onDamageImmunityChange"],
             ["[data-advantage-ability-category-field]", "_onAbilityCategoryChangeField"],
             ["[data-advantage-damage-conversion-field]", "_onDamageLevelConversionField"],
-            ["[data-advantage-ignore-condition-levels]", "_onIgnoreConditionLevelChange"]
+            ["[data-advantage-ignore-condition-levels]", "_onIgnoreConditionLevelChange"],
+            ["[data-advantage-attribute-cap-field]", "_onAttributeCapIncreaseFieldChange"]
         ];
         for (const [selector, method] of changeHandlers) {
             this.element.querySelectorAll(`[data-sealed-artifact-modifier-section] ${selector}`).forEach(field => {
@@ -205,13 +249,21 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
         }
 
         const clickHandlers = [
+            ["[data-advantage-modifier-variation-action]", "_onModifierVariationAction"],
+            ["[data-advantage-attack-variation-action]", "_onAttackVariationAction"],
             ["[data-advantage-unspecified-roll-action]", "_onUnspecifiedRollRuleAction"],
+            ["[data-advantage-special-roll-action]", "_onSpecialRollVariationAction"],
+            ["[data-advantage-tied-item-configure]", "_onTiedItemConfigure"],
+            ["[data-advantage-additional-resource-action]", "_onAdditionalResourceAction"],
+            ["[data-advantage-integrity-recovery-action]", "_onIntegrityRecoveryAction"],
             ["[data-advantage-new-resource-tied-action]", "_onNewResourceTiedAction"],
+            ["[data-advantage-toggle-action]", "_onToggleAction"],
             ["[data-advantage-modifier-section-action]", "_onModifierSectionAction"],
             ["[data-advantage-damage-immunity-action]", "_onDamageImmunityAction"],
             ["[data-advantage-ability-category-action]", "_onAbilityCategoryChangeAction"],
             ["[data-advantage-damage-conversion-action]", "_onDamageLevelConversionAction"],
-            ["[data-advantage-ignore-condition-action]", "_onIgnoreConditionAction"]
+            ["[data-advantage-ignore-condition-action]", "_onIgnoreConditionAction"],
+            ["[data-advantage-attribute-cap-action]", "_onAttributeCapIncreaseAction"]
         ];
         for (const [selector, method] of clickHandlers) {
             this.element.querySelectorAll(`[data-sealed-artifact-modifier-section] ${selector}`).forEach(button => {
@@ -228,12 +280,12 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
     async _runModifierHandler(event, method) {
         if (!this.isEditable || typeof AdvantageSheet.prototype[method] !== "function") return;
         const section = event.currentTarget.closest("[data-sealed-artifact-modifier-section]")?.dataset.sealedArtifactModifierSection;
-        if (!["mainEffect", "flaw"].includes(section)) return;
+        if (!/^(?:mainEffect|flaw|flaws\.\d+)$/.test(String(section ?? ""))) return;
         const document = this.document;
         const existingItemDescriptor = Object.getOwnPropertyDescriptor(this, "item");
         const scopedItem = new Proxy(document, {
             get:(target, property) => {
-                if (property === "system") return target.system?.[section] ?? {};
+                if (property === "system") return foundry.utils.getProperty(target.system, section) ?? {};
                 if (property === "update") return changes => {
                     const scopedChanges = Object.fromEntries(Object.entries(changes ?? {}).map(([key, value]) => [
                         key.startsWith("system.") ? `system.${section}.${key.slice("system.".length)}` : key,
@@ -262,6 +314,18 @@ export class SealedArtifactSheet extends HandlebarsApplicationMixin(ItemSheetV2)
             if (existingItemDescriptor) Object.defineProperty(this, "item", existingItemDescriptor);
             else delete this.item;
         }
+    }
+
+    _updateNewResource(resource) {
+        return AdvantageSheet.prototype._updateNewResource.call(this, resource);
+    }
+
+    _getCustomModifierEntries(property, options) {
+        return AdvantageSheet.prototype._getCustomModifierEntries.call(this, property, options);
+    }
+
+    _saveCustomModifierEntries(property, entries, options) {
+        return AdvantageSheet.prototype._saveCustomModifierEntries.call(this, property, entries, options);
     }
 
     async _onFieldChange(event) {
