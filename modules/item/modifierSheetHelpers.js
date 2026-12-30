@@ -56,6 +56,7 @@ export function makeAttackModifierTrackContext(attackModifiers) {
             variations:(setting.variations ?? []).map((variation, index) => ({
                 ...variation,
                 index,
+                displayNumber:index + 1,
                 damageTypeLevels:DAMAGE_TYPE_OPTIONS.map(option => ({
                     ...option,
                     amount:Math.max(0, Math.min(100, Math.trunc(Number(variation.damageLevels?.[option.value]) || 0)))
@@ -356,6 +357,11 @@ export function makeNewResourceContext(value, premadeRolls = []) {
         return {
             ...modifier,
             index,
+            variations:modifier.variations.map((variation, variationIndex) => ({
+                ...variation,
+                index:variationIndex,
+                displayNumber:variationIndex + 1
+            })),
             isAbilities:modifier.modifierType === "abilities",
             isAttributes:modifier.modifierType === "attributes",
             isAttackModifiers:modifier.modifierType === "attackModifiers",

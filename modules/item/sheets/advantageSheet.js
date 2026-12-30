@@ -1655,6 +1655,25 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             else if (action === "remove-modifier") {
                 if (!Number.isInteger(tiedIndex) || !toggle.tiedModifiers[tiedIndex]) return;
                 toggle.tiedModifiers.splice(tiedIndex, 1);
+            } else if (action === "add-tied-variation" || action === "remove-tied-variation") {
+                const modifier = toggle.tiedModifiers[tiedIndex];
+                if (!modifier || !["abilities", "attributes"].includes(modifier.modifierType)) return;
+                modifier.variations ??= [];
+                const variationIndex = Number(button.dataset.advantageToggleVariationIndex);
+                if (action === "add-tied-variation") {
+                    modifier.variations.push({modifier:0, difficultyReduction:0, automaticSuccesses:0, doubleDice:false, activeByDefault:false, description:""});
+                } else if (Number.isInteger(variationIndex) && modifier.variations[variationIndex]) modifier.variations.splice(variationIndex, 1);
+                else return;
+            } else if (action === "add-attack-variation" || action === "remove-attack-variation") {
+                const modifier = toggle.tiedModifiers[tiedIndex];
+                const track = button.dataset.advantageToggleAttackTrack;
+                if (!modifier || !["attack", "damage"].includes(track)) return;
+                modifier.attackModifiers = normalizeAttackModifiers(modifier.attackModifiers);
+                const variations = modifier.attackModifiers[track].variations;
+                const variationIndex = Number(button.dataset.advantageToggleVariationIndex);
+                if (action === "add-attack-variation") variations.push(createDefaultAttackModifierVariation(track));
+                else if (Number.isInteger(variationIndex) && variations[variationIndex]) variations.splice(variationIndex, 1);
+                else return;
             } else if (action === "add-special-roll-variation" || action === "remove-special-roll-variation") {
                 const modifier = toggle.tiedModifiers[tiedIndex];
                 const modifierKey = button.dataset.advantageToggleSpecialRoll;
@@ -1730,6 +1749,10 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             } else value = String(field.value ?? "");
             if (path === "modifierType" && !Object.hasOwn(NEW_RESOURCE_TIED_MODIFIER_TYPES, value)) return;
             if (path === "attributeKey" && !isValidAttributeModifierTarget(value)) return;
+            if (path === "endOfRoundCard") {
+                value = String(value ?? "").slice(0, 2000);
+                field.value = value;
+            }
             foundry.utils.setProperty(tied, path, value);
         }
         this._saveScrollPosition();

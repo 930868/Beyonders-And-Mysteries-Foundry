@@ -267,6 +267,7 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             damagePenaltyReductionDescription:"",
             modifierActiveByDefault:false
         };
+        const tiedVariations = [];
 
         if (tied.modifierType === "abilities" && abilityKey && (tied.abilityKey === "all" || abilityKey === tied.abilityKey)) {
             modifier.abilityModifier = tied.modifier;
@@ -274,6 +275,20 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.abilityAutomaticSuccesses = tied.automaticSuccesses;
             modifier.abilityActiveByDefault = true;
             modifier.abilityDescription = appliesWhen;
+            for (const [variationIndex, variation] of Array.from(tied.variations ?? []).entries()) {
+                tiedVariations.push({
+                    ...modifier,
+                    id:`${id}:variation:${variationIndex}`,
+                    name:`${name} · Variation ${variationIndex + 1}`,
+                    abilityModifier:variation.modifier,
+                    abilityDifficultyReduction:variation.difficultyReduction,
+                    abilityAutomaticSuccesses:variation.automaticSuccesses,
+                    abilityActiveByDefault:variation.activeByDefault === true,
+                    abilityDescription:variation.description || appliesWhen,
+                    attributeModifiers:[],
+                    modifierActiveByDefault:false
+                });
+            }
         } else if (tied.modifierType === "changeAbilityCategory" && abilityKey) {
             modifier.abilityCategoryChange = normalizeAbilityCategoryChanges(tied.abilityCategoryChanges).find(change => change.abilityKey === abilityKey) ?? null;
             modifier.abilityCategoryChangeDescription = appliesWhen;
@@ -295,6 +310,30 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
                 doubleDice:tied.doubleDice,
                 description:appliesWhen
             });
+            for (const [variationIndex, variation] of Array.from(tied.variations ?? []).entries()) {
+                tiedVariations.push({
+                    ...modifier,
+                    id:`${id}:variation:${variationIndex}`,
+                    name:`${name} · Variation ${variationIndex + 1}`,
+                    abilityModifier:0,
+                    abilityDifficultyReduction:0,
+                    abilityAutomaticSuccesses:0,
+                    abilityActiveByDefault:false,
+                    abilityDescription:"",
+                    attributeModifiers:[{
+                        key:appliedAttributeKey,
+                        category:attribute?.category ?? "",
+                        label:attribute?.label ?? appliedAttributeKey,
+                        activeByDefault:variation.activeByDefault === true,
+                        modifier:variation.modifier,
+                        difficultyReduction:variation.difficultyReduction,
+                        automaticSuccesses:variation.automaticSuccesses,
+                        doubleDice:variation.doubleDice === true,
+                        description:variation.description || appliesWhen
+                    }],
+                    modifierActiveByDefault:false
+                });
+            }
         } else if (tied.modifierType === "integrityRecovery") {
             modifier.integrityRecovery = tied.integrityRecovery;
             modifier.allowStandaloneIntegrityRecovery = true;
@@ -308,6 +347,27 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
             modifier.attackDamageLevels = setting?.damageMode === "level" ? {...setting.damageLevels} : {};
             modifier.attackActiveByDefault = true;
             modifier.attackDescription = String(setting?.description || appliesWhen);
+            for (const [variationIndex, variation] of Array.from(setting?.variations ?? []).entries()) {
+                tiedVariations.push({
+                    ...modifier,
+                    id:`${id}:attack:${rollType}:variation:${variationIndex}`,
+                    name:`${name} · ${rollType === "attack" ? "Attack" : "Damage"} variation ${variationIndex + 1}`,
+                    abilityModifier:0,
+                    abilityDifficultyReduction:0,
+                    abilityAutomaticSuccesses:0,
+                    abilityActiveByDefault:false,
+                    abilityDescription:"",
+                    attributeModifiers:[],
+                    attackModifier:Number(variation.modifier) || 0,
+                    attackDifficultyReduction:Number(variation.difficultyReduction) || 0,
+                    attackAutomaticSuccesses:Number(variation.automaticSuccesses) || 0,
+                    attackDamageMode:rollType === "damage" && setting?.damageMode === "level" ? "level" : "roll",
+                    attackDamageLevels:rollType === "damage" && setting?.damageMode === "level" ? {...variation.damageLevels} : {},
+                    attackActiveByDefault:variation.activeByDefault === true,
+                    attackDescription:variation.description || appliesWhen,
+                    modifierActiveByDefault:false
+                });
+            }
         } else if (tied.modifierType === "unspecifiedRoll") {
             modifier.unspecifiedRoll = tied.unspecifiedRoll;
             modifier.modifierActiveByDefault = tied.unspecifiedRoll?.activeByDefault === true;
@@ -319,6 +379,28 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
                     : normalizeRollModifierSettings(tied[`${rollCategory}RollModifier`]);
             if (!["ritualisticMagic", "divination"].includes(rollCategory) || targeted.target === "all" || targeted.target === rollSubtype) {
                 modifier.targetedRoll = targeted;
+                for (const [variationIndex, variation] of Array.from(targeted.variations ?? []).entries()) {
+                    tiedVariations.push({
+                        ...modifier,
+                        id:`${id}:${rollCategory}:variation:${variationIndex}`,
+                        name:`${name} · ${rollCategory} variation ${variationIndex + 1}`,
+                        abilityModifier:0,
+                        abilityDifficultyReduction:0,
+                        abilityAutomaticSuccesses:0,
+                        abilityActiveByDefault:false,
+                        abilityDescription:"",
+                        attributeModifiers:[],
+                        attackModifier:0,
+                        attackDifficultyReduction:0,
+                        attackAutomaticSuccesses:0,
+                        attackActiveByDefault:false,
+                        attackDescription:"",
+                        attackDamageMode:"roll",
+                        attackDamageLevels:{},
+                        targetedRoll:{...variation, target:targeted.target},
+                        modifierActiveByDefault:false
+                    });
+                }
             }
         } else if (tied.modifierType === "reduceDamagePenalty" && (!attributeKey ||
             BEYONDER_POWER_ATTRIBUTE_OPTIONS.some(option => option.value === normalizedAttributeKey && option.category === "physical"))) {
@@ -334,6 +416,7 @@ export function getActorTiedResourceRollModifiers(actor, abilityKey = null, attr
         if (hasRollModifierEffect(modifier, {includeOnTheBrink:true})) {
             modifiers.push(modifier);
         }
+        modifiers.push(...tiedVariations.filter(variation => hasRollModifierEffect(variation, {includeOnTheBrink:true})));
     }
     return modifiers;
 }
