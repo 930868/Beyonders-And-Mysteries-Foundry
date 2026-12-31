@@ -38,6 +38,7 @@ export class BaseActor extends foundry.abstract.TypeDataModel {
                 attackPool: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:10}),
                 maneuver: new fields.StringField({required:true, initial:""}),
                 initiativeSuccesses: new fields.NumberField({required:true, integer:true, nullable:true, initial:null, min:0}),
+                initiativePresence: new fields.NumberField({required:true, integer:true, nullable:true, initial:null, min:0, max:10}),
                 captivatedBy: new fields.StringField({required:true, initial:""}),
                 nextDefensePenalty: new fields.NumberField({required:true, integer:true, initial:0, min:0, max:100}),
                 nextAttackTargetUuid: new fields.StringField({required:true, initial:""}),

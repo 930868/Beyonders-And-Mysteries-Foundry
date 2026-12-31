@@ -1,6 +1,9 @@
 import {getEffectiveConditionLevel, isConditionIgnored} from "../progression/progressionRules.js";
 import {escapeHTML as escape, safeCount} from "../../../utils.js";
 import {DAMAGE_TYPE_LABELS} from "../../../models/damageTypes.js";
+import {registerCombatTurnChangeHandler} from "../combat/combatTurnDispatcher.js";
+import {applyDamage} from "./damageApplication.js";
+import {getWorldSetting} from "../../../settings/worldSettings.js";
 
 const processedCombatRounds = new Map();
 const LASTING_DAMAGE_FLAG = "lastingEffectDamage";
@@ -10,7 +13,8 @@ function renderLastingDamageCard(round, entries) {
             .filter(([, levels]) => safeCount(levels) > 0)
             .map(([type, levels]) => `${safeCount(levels)} ${DAMAGE_TYPE_LABELS[type] ?? type}`)
             .join(", ");
-        return `<li><strong>${escape(entry.actorName)}</strong><span>R${safeCount(entry.round)} | ${escape(damage)}</span></li>`;
+        const status = entry.applied ? " · applied" : "";
+        return `<li><strong>${escape(entry.actorName)}</strong><span>R${safeCount(entry.round)} | ${escape(damage)}${status}</span></li>`;
     }).join("");
     return `<div class="lasting-effects-round-summary"><h3>End of Round ${safeCount(round)}</h3><ul>${rows}</ul></div>`;
 }
@@ -40,7 +44,7 @@ export function initializeLastingEffectCombatHook() {
         oldSummary.outerHTML = renderLastingDamageCard(oldData.round, oldData.entries);
     });
 
-    Hooks.on("combatTurnChange", async (combat, prior, current) => {
+    registerCombatTurnChangeHandler("lasting-effects-round-card", async (combat, prior, current) => {
         if (!game.user.isGM) return;
 
         const activeGM = game.users.activeGM ?? Array.from(game.users ?? []).find(user => user.active && user.isGM);
@@ -71,7 +75,16 @@ export function initializeLastingEffectCombatHook() {
             for (const actor of actors.values()) {
                 const damage = prepareLastingEffectRoundDamage(actor);
                 if (!damage) continue;
-                entries.push({actorName:actor.name, round:tickRound, damage});
+                const entry = {actorName:actor.name, round:tickRound, damage, applied:false};
+                if (getWorldSetting("automaticLastingDamage")) {
+                    for (const [type, levels] of Object.entries(damage)) {
+                        if (safeCount(levels) > 0) {
+                            await applyDamage(actor, levels, type, "Lasting Effect", {forceApply:true});
+                        }
+                    }
+                    entry.applied = true;
+                }
+                entries.push(entry);
             }
         }
 

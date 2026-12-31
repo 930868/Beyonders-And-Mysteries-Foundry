@@ -1,3 +1,5 @@
+import {getWorldSetting} from "../../../settings/worldSettings.js";
+
 function collectionContents(collection) {
     if (!collection) return [];
     if (Array.isArray(collection.contents)) return collection.contents;
@@ -46,11 +48,13 @@ async function getAvailableBeyonderPowers() {
  * so the source sequence number must be greater than the character's number.
  *
  * Example: a character at Sequence 5 receives powers assigned to 9, 8, 7 and 6.
- * Granted powers remain on the Actor if the sequence is later changed backwards.
+ * Granting and cleanup follow the corresponding world settings: auto-granting
+ * can be disabled, and generated Powers above a lowered Sequence can be removed.
  */
 export async function grantEligibleBeyonderPowers(actor, {
     includeCurrentSequence = false,
-    restoreRemoved = false
+    restoreRemoved = false,
+    force = false
 } = {}) {
     if (!actor || actor.documentName !== "Actor") return [];
 
@@ -78,7 +82,21 @@ export async function grantEligibleBeyonderPowers(actor, {
         actor.getFlag("Beyond", "removedBeyonderPowerKeys") ?? []
     );
 
-    const ownedPowers = actor.items.filter(item => item.type === "BeyonderPower");
+    let ownedPowers = actor.items.filter(item => item.type === "BeyonderPower");
+    if (getWorldSetting("removeHigherSequencePowers")) {
+        const ineligible = ownedPowers.filter(item => {
+            const grant = item.flags?.Beyond?.pathwayPowerGrant;
+            return grant?.granted === true &&
+                normalizeName(grant.pathwayName ?? item.system?.pathwayName) === normalizedPathway &&
+                Number(grant.sequence ?? item.system?.sequence) < sequenceNumber;
+        });
+        if (ineligible.length) {
+            await actor.deleteEmbeddedDocuments("Item", ineligible.map(item => item.id));
+            const removedIds = new Set(ineligible.map(item => item.id));
+            ownedPowers = ownedPowers.filter(item => !removedIds.has(item.id));
+        }
+    }
+    if (!force && !getWorldSetting("autoGrantPathwayPowers")) return [];
     const ownedSourceUuids = new Set(
         ownedPowers
             .map(item => item.flags?.Beyond?.pathwayPowerGrant?.sourceUuid)

@@ -22,16 +22,24 @@ import {initializeIntegrityConsequences} from "./modules/actor/features/integrit
 import {initializeExtendedRollChatActions} from "./modules/rolls/extendedRolls.js";
 import {initializeDivinationChatActions} from "./modules/actor/features/mysticism/divination.js";
 import {applyCombatTokenSize, COMBAT_SIZE_OPTIONS, getCombatPosition} from "./modules/actor/features/combat/combatPosition.js";
+import {getWorldSetting, registerWorldSettings} from "./modules/settings/worldSettings.js";
 
 console.log("Beyond | main.js loaded");
 
 Hooks.once("init", () => {
     console.log("Beyond | Initializing system");
+    registerWorldSettings();
 
     Hooks.on("preCreateScene", (scene, data) => {
-        if (typeof data?.tokenVision === "boolean") return;
-        if (data && typeof data === "object") data.tokenVision = false;
-        scene.updateSource({tokenVision:false});
+        if (!data || typeof data !== "object") return;
+        const tokenVision = getWorldSetting("newSceneTokenVision") === true;
+        const gridUnits = String(getWorldSetting("newSceneGridUnits") || "M");
+        const gridDistance = Math.max(0.01, Number(getWorldSetting("newSceneGridDistance")) || 1.5);
+        data.tokenVision = tokenVision;
+        data.grid ??= {};
+        data.grid.units = gridUnits;
+        data.grid.distance = gridDistance;
+        scene.updateSource({tokenVision, grid:{...data.grid, units:gridUnits, distance:gridDistance}});
     });
 
     Hooks.on("renderTokenHUD", (app, html) => {
@@ -55,6 +63,12 @@ Hooks.once("init", () => {
                 ui.notifications.error("Could not change the token size.");
             }
         });
+    });
+
+    Hooks.on("renderChatMessageHTML", (_message, html) => {
+        if (!html?.querySelectorAll) return;
+        html.querySelectorAll(".beyond-roll-card, .scene-end-rule-reminder, .lasting-effects-round-summary, .beyond-round-reminder-card")
+            .forEach(card => card.classList.toggle("beyond-world-compact-chat", getWorldSetting("compactChatCards") === true));
     });
 
     // Keep each Beyonder Power's item image matched to its assigned Pathway.

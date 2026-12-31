@@ -1,4 +1,6 @@
 import {escapeHTML as escape} from "../../../utils.js";
+import {getConditionDefinition, getConditionLabel} from "./conditionCatalog.js";
+import {getWorldSetting} from "../../../settings/worldSettings.js";
 
 const CONDITION_END_TEXT = Object.freeze({
     // Physical Conditions, Table 8.13
@@ -43,21 +45,14 @@ const CONDITION_END_TEXT = Object.freeze({
     outraged:"Shakes it off with a success on Control Feelings against difficulty 6 at the start of their own turn, or with an ally's Calm Emotions"
 });
 
-const CONDITION_KEY_ALIASES = Object.freeze({
-    grapple:"grappled",
-    bleedingLevel:"bleeding",
-    burningMystical:"burning",
-    sickMystical:"sick"
-});
-const CONDITION_LABELS = Object.freeze({offGuard:"Off-Guard"});
-
 export async function postConditionReminder(actor, conditionKey) {
+    if (!getWorldSetting("conditionReminders")) return false;
     if (!actor || !game.combat?.started) return false;
-    const rawKey = String(conditionKey ?? "").split(".").at(-1);
-    const key = CONDITION_KEY_ALIASES[rawKey] ?? rawKey;
+    const definition = getConditionDefinition(conditionKey);
+    const key = definition?.key ?? String(conditionKey ?? "").split(".").at(-1);
     const howItEnds = CONDITION_END_TEXT[key];
     if (!howItEnds) return false;
-    const label = CONDITION_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, char => char.toUpperCase());
+    const label = getConditionLabel(key);
     const whisper = Array.from(game.users ?? []).filter(user => user.isGM).map(user => user.id);
     if (!whisper.length) return false;
     await ChatMessage.create({

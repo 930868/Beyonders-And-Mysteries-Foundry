@@ -1,3 +1,5 @@
+import {getWorldSetting} from "../settings/worldSettings.js";
+
 // Add data-view-scroll to new custom scroll regions so they are tracked without scanning every element's computed styles.
 const SCROLL_CONTAINER_SELECTOR = "[data-view-scroll], .sheet-page, .pathway-item-sheet, .beyonder-power-editor, .inventory-item-editor";
 
@@ -74,6 +76,7 @@ function getState(app) {
 
 /** Save current scroll positions. Native <details> states are saved by their toggle listeners. */
 export function captureSheetViewState(app) {
+    if (!getWorldSetting("preserveSheetViewState")) return;
     const root = app?.element;
     if (!root) return;
 
@@ -92,6 +95,7 @@ export function captureSheetViewState(app) {
 
 /** Track scroll and fold changes as they happen, then restore state after render. */
 export function preserveSheetViewState(app) {
+    if (!getWorldSetting("preserveSheetViewState")) return;
     const root = app?.element;
     if (!root) return;
 

@@ -68,6 +68,7 @@ import {
     DIVINATION_QUESTIONS,
     getDivinationPageContext
 } from "./features/mysticism/divination.js";
+import {getConvergenceState} from "./features/mysticism/convergence.js";
 import {getApplicableAdvantageRollModifiers, getSealedArtifactModifierSources} from "../models/advantage.js";
 import {
     getSealedArtifactFlawLabel,
@@ -80,8 +81,9 @@ import {
 } from "../models/sealedArtifacts.js";
 import {getActorRollModifiers, hasAbilityCategoryChange, getDigestionTarget} from "./features/rolls/rollModifiers.js";
 import {applyConfiguredIntegrityRecovery, applyIntegrityHealing} from "./features/integrity/integrityRecovery.js";
-import {applyDamage, withIntegrityUpdateLock} from "./features/integrity/damageApplication.js";
+import {applyDamage, isSpiritualDamageBacklashActive, withIntegrityUpdateLock} from "./features/integrity/damageApplication.js";
 import {getMentalDamageBufferMaximum} from "./features/integrity/mentalDamageBuffer.js";
+import {getMentalDamageRecovery, getWorldDayIndex, recoverMentalDamage} from "./features/integrity/mentalDamageRecovery.js";
 import {
     finishIntegrityScene,
     getIntegrityState,
@@ -104,6 +106,9 @@ import {
     updateCombatPosition
 } from "./features/combat/combatPosition.js";
 import {requestTargetOwner} from "./features/combat/targetOwnerRequests.js";
+import {PHYSICAL_CONDITIONS, MENTAL_CONDITIONS} from "./features/combat/conditionCatalog.js";
+import {ACTOR_FLAG_KEYS} from "./features/actorStateKeys.js";
+import {getWorldSetting} from "../settings/worldSettings.js";
 import {COMBAT_MANEUVER_OPTIONS, reloadWeapon, runWeaponAttack, useCombatManeuver} from "./features/inventory/inventoryCombat.js";
 import {grantTiedItem, syncConditionalTiedItems} from "./features/inventory/tiedItems.js";
 import {SOCIAL_ATTACK_VECTORS, SOCIAL_CONDITION_OPTIONS, SOCIAL_MANEUVER_OPTIONS, rollSocialInitiative, runSocialAttack} from "./features/social/socialCombat.js";
@@ -187,50 +192,9 @@ class InlineCharacterJournalSheet extends foundry.applications.sheets.journal.Jo
     }
 }
 
-function getConvergenceSequenceAmount(sequence) {
-    if (sequence === null || sequence === undefined || sequence === "") return 0;
-    const number = Number(sequence);
-    if (!Number.isInteger(number) || number < 0 || number > 9) return 0;
-    if (number >= 8) return 0;
-    if (number >= 5) return 1;
-    if (number >= 2) return 2;
-    if (number === 1) return 3;
-    return 4;
-}
-
-function getConvergenceState(actor, looseOverride = undefined) {
-    const stored = actor?.system?.mysticism?.convergence ?? {};
-    const looseCharacteristics = looseOverride === undefined
-        ? Math.max(0, Math.trunc(Number(stored.looseCharacteristics) || 0))
-        : Math.max(0, Math.trunc(Number(looseOverride) || 0));
-    const carriedHighGradeArtifacts = Array.from(actor?.items ?? []).filter(item =>
-        item.type === "SealedArtifact" &&
-        item.system?.carried !== false &&
-        Number(item.system?.grade) <= 2
-    ).length;
-    const artifactBonus = Math.max(0, carriedHighGradeArtifacts - 1);
-    const bearingUniqueness = stored.bearingUniqueness === true;
-    const bearingSefirah = stored.bearingSefirah === true;
-    const fromSequence = getConvergenceSequenceAmount(actor?.system?.pathway?.sequence?.number);
-    const baseLevel = bearingSefirah ? 6 : fromSequence;
-    const uniquenessBonus = bearingUniqueness ? 2 : 0;
-    return {
-        fromSequence,
-        baseLevel,
-        looseCharacteristics,
-        carriedHighGradeArtifacts,
-        artifactBonus,
-        bearingUniqueness,
-        uniquenessBonus,
-        bearingSefirah,
-        canReduceLoose:looseCharacteristics > 0,
-        currentLevel:baseLevel + looseCharacteristics + artifactBonus + uniquenessBonus
-    };
-}
-
 function getNarrativeSceneKey(actor) {
     const sceneId = String(canvas?.scene?.id ?? game.scenes?.current?.id ?? "world");
-    const sceneCount = Math.max(0, Math.trunc(Number(actor?.getFlag?.("Beyond", "narrativeSceneCount")) || 0));
+    const sceneCount = Math.max(0, Math.trunc(Number(actor?.getFlag?.("Beyond", ACTOR_FLAG_KEYS.narrativeSceneCount)) || 0));
     return `${sceneId}:${sceneCount}`;
 }
 
@@ -390,32 +354,6 @@ function getInterludeAdvancementOptions(actor) {
 
     return options;
 }
-
-const PHYSICAL_CONDITIONS = [
-    {key:"prone", name:"Prone", description:"−2d on melee and ranged attacks; adjacent attackers receive −1 difficulty against them."},
-    {key:"grappled", name:"Grappled", description:"Zero movement and −2d on everything that requires the arms. Whoever grapples is also occupied."},
-    {key:"immobilized", name:"Immobilized", description:"Zero movement, −2d on Dodge, but the arms respond if they are free."},
-    {key:"stunned", name:"Stunned", description:"Loses the main action of the next turn and cannot react until acting again."},
-    {key:"slowed", name:"Slowed", description:"Half movement and no running or jumping action."},
-    {key:"blinded", name:"Blinded", description:"Automatic failure on everything that depends on seeing. +3 to attack and Dodge difficulty; cannot choose a target beyond touch range."},
-    {key:"deafened", name:"Deafened", description:"Automatic failure on everything that depends on hearing. Immune to effects that require listening, including beneficial ones."},
-    {key:"silenced", name:"Silenced", description:"Does not speak, chant, or cast anything that requires voice, incantation, or declared concentration. An effect already in progress continues."},
-    {key:"paralyzed", name:"Paralyzed", description:"Conscious and with no action at all, not even reactive. Attacks against them receive −2 difficulty."},
-    {key:"petrified", name:"Petrified", description:"Turned to stone. Does not act, does not perceive, and does not age; counts as an object with hardness equivalent to Stamina 8. Aggravated damage suffered in this state is permanent."},
-    {key:"offGuard", name:"Off-Guard", description:"Loses the benefit of Dodge and cover against one specific attack."},
-    {key:"flanked", name:"Flanked", description:"Attacked by two or more enemies from opposite directions. −1 to the difficulty of melee attacks against them."}
-];
-
-const MENTAL_CONDITIONS = [
-    {key:"frightened", name:"Frightened", description:"Cannot voluntarily approach the source and suffers −2d on every roll while able to see it."},
-    {key:"confused", name:"Confused", description:"Loses fine control of their action: the Narrator chooses a plausible target or direction among those available, and the character cannot cast a Beyonder Effect."},
-    {key:"apathetic", name:"Apathetic", description:"Takes no initiative. Only reacts, and only to what affects them directly."},
-    {key:"asleep", name:"Asleep", description:"Unconscious and Off-Guard. Dreams, and is therefore accessible to dream effects."},
-    {key:"charmed", name:"Charmed", description:"Does not attack the source nor act against its declared interest, and treats it as a trusted person. Does not obey absurd orders nor kill themself."},
-    {key:"dominated", name:"Dominated", description:"Obeys direct orders from the source, including in combat. An order that demands their own death or betrays a mental anchor grants a new immediate roll."},
-    {key:"possessed", name:"Possessed", description:"Another consciousness operates the body. The player loses control of the character and the Narrator runs them."},
-    {key:"maddened", name:"Maddened", description:"Loses their reason for a scene: acts on the compulsion the effect planted, does not recognize allies, and does not cast with precision. Imposes 1 Stability roll at the end."}
-];
 
 const EXHAUSTION_DESCRIPTION = "Accumulates levels of Exhaustion from 1 to 3. If checked without a number, it is level 1. Level 1: −2d on physical rolls and −1 to the usable Spirituality pool. Level 2: −3d on physical rolls, −1d on all other rolls, and −2 to the usable pool. Level 3: −4d on physical rolls, −2d on all other rolls, and −3 to the usable pool; cannot run or take a complex action.";
 
@@ -632,7 +570,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     _showPage(page) {
         if (!page) return;
+        const enteringInterlude = page === "interlude" && this._activePage !== "interlude";
         this._activePage = page;
+        if (enteringInterlude && this.isEditable) void this._onInterludeEntered();
         this.element.querySelectorAll(".field-tab").forEach(tab => {
             tab.classList.toggle("active", tab.dataset.page === page);
         });
@@ -646,6 +586,18 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             requestAnimationFrame(() => void this._openCharacterJournal());
         } else {
             void this._closeCharacterJournal();
+        }
+    }
+
+    async _onInterludeEntered() {
+        try {
+            await this.actor.update({"system.mysticism.convergence.rollUsed":false});
+            if (Number(this.actor.system?.determination?.control?.value) === 1) {
+                await this._addTransgressionPoint();
+            }
+        } catch (error) {
+            console.error("Beyond | Could not apply Interlude progression rules", error);
+            ui.notifications.error("Could not update Interlude progression.");
         }
     }
 
@@ -837,7 +789,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
         const advanceButton = section.querySelector("[data-advance-pathway]");
         const sequenceNumber = Number(this.actor.system.pathway?.sequence?.number);
-        const canAdvance = digestion >= 60 && Boolean(this.actor.system.pathway?.pathway?.name) &&
+        const digestionThreshold = Math.max(0, Math.trunc(Number(getWorldSetting("digestionAdvanceThreshold")) || 0));
+        const canAdvance = digestion >= digestionThreshold && Boolean(this.actor.system.pathway?.pathway?.name) &&
             Number.isInteger(sequenceNumber) && sequenceNumber > 0;
         if (advanceButton) advanceButton.disabled = !this.isEditable || !canAdvance;
     }
@@ -930,6 +883,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         context.actor = this.actor;
         context.system = this.actor.system;
         context.editable = this.isEditable;
+        context.experienceEditable = this.isEditable && (getWorldSetting("xpOwnerEditing") || game.user.isGM);
+        context.advantageousSequenceRuleAvailable = getWorldSetting("advantageousSequences") === true;
         context.isGM = game.user.isGM;
         const creationDraftSource = this._characterCreationDraft ?? this.actor.getFlag("Beyond", CHARACTER_CREATION_DRAFT_FLAG);
         if (creationDraftSource?.active === true && this.isEditable) {
@@ -986,7 +941,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             return legendary > 0 ? Math.min(10, 5 + legendary) : Math.max(0, Math.trunc(Number(background?.value) || 0));
         };
         context.socialCombatPage = {
-            barVisible:socialState.active === true,
+            barVisible:getWorldSetting("socialCombatTracker") && socialState.active === true,
             round:Math.max(1, Math.trunc(Number(socialState.round) || 1)),
             mainActionUsed:socialState.mainActionUsed === true,
             reactionUsed:socialState.reactionUsed === true,
@@ -1263,7 +1218,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             digestionOverflow,
             canIncreaseDigestion:digestionValue < digestionTarget,
             canDecreaseDigestion:digestionValue > 0,
-            canAdvance:digestionValue >= 60 && Boolean(pathwaySystem.pathway?.name) &&
+            canAdvance:digestionValue >= Math.max(0, Math.trunc(Number(getWorldSetting("digestionAdvanceThreshold")) || 0)) && Boolean(pathwaySystem.pathway?.name) &&
                 Number.isInteger(Number(pathwaySystem.sequence?.number)) && Number(pathwaySystem.sequence.number) > 0,
             transgressions:transgressionValue,
             transgressionOverflow,
@@ -1329,7 +1284,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 timestampLabel:entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ""
             }));
         context.stabilityHistoryCount = stabilityHistory.length;
-        const pendingCogitation = this.actor.getFlag("Beyond", "stabilityCogitationPending") ?? {};
+        const pendingCogitation = this.actor.getFlag("Beyond", ACTOR_FLAG_KEYS.stabilityCogitationPending) ?? {};
         context.stabilityCogitation = {
             active:Math.max(0, Math.trunc(Number(pendingCogitation.difficultyReduction) || 0)) > 0 || pendingCogitation.preventsDerangement === true,
             difficultyReduction:Math.max(0, Math.trunc(Number(pendingCogitation.difficultyReduction) || 0)),
@@ -1640,6 +1595,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         context.mentalDamage = mentalDamage;
         context.mentalDamageDots = Array.from({length:6}, (_, index) => ({value:index + 1, active:mentalDamage >= index + 1}));
         context.mentalDamageCondition = getMentalDamageCondition(mentalDamage);
+        context.mentalDamageAggravated = Math.min(mentalDamage, Math.max(0, Math.trunc(Number(context.system.determination?.mentalDamageAggravated) || 0)));
+        const mentalRecovery = getMentalDamageRecovery(this.actor, 1);
+        const mentalRecoveryDay = getWorldDayIndex();
+        context.canCogitateMentalRecovery = mentalRecovery.recoverable > 0 && this.actor.getFlag("Beyond", ACTOR_FLAG_KEYS.mentalDamageCogitationDay) !== mentalRecoveryDay;
+        context.canSleepMentalRecovery = mentalRecovery.recoverable > 0 && this.actor.getFlag("Beyond", ACTOR_FLAG_KEYS.mentalDamageSleepRecoveryDay) !== mentalRecoveryDay;
         context.mentalDamageBufferMaximum = getMentalDamageBufferMaximum(this.actor);
         context.mentalDamageBufferDamage = Math.min(context.mentalDamageBufferMaximum,
             Math.max(0, Math.trunc(Number(context.system.determination?.mentalDamageBufferDamage) || 0)));
@@ -2054,6 +2014,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 })),
                 sealingProtocolDescription:String(item.system?.sealingProtocol?.description ?? "").trim(),
                 protocolIntact:item.system?.sealingProtocol?.intact !== false,
+                showNarrativeReminder:getWorldSetting("narrativeReminders"),
                 contaminationFailures:Math.max(0, Math.min(3, Math.trunc(Number(item.system?.contaminationFailures) || 0))),
                 contaminationFailureDots:Array.from({length:3}, (_, index) => ({
                     value:index + 1,
@@ -2580,8 +2541,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             baseLabel = "Ability Rating";
             bonusLabel = "Ability Bonus";
             const conditionPenalty = attributeOption.category === "physical" ? getIntegrityPenalty(this.actor) : 0;
-            const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
-            sheetBonus = (Number(abilityRecord.bonus) || 0) + conditionPenalty + untrainedPenalty;
+            sheetBonus = (Number(abilityRecord.bonus) || 0) + conditionPenalty;
             attributeSelector = {selected:attributeOption.key, options:[{
                 value:attributeOption.key,
                 label:attributeOption.label,
@@ -3025,17 +2985,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             return;
         }
         const abilityValue = Math.max(0, Math.trunc(Number(abilityRecord.value) || 0));
-        if (abilityCategory === "knowledges" && abilityValue === 0 && !hasAbilityCategoryChange(this.actor, task.abilityKey, task.attributeKey)) {
-            ui.notifications.warn("An untrained Knowledge cannot be used for a crafting or repair roll.");
-            return;
-        }
-
         const attributeValue = Math.max(0, Math.trunc(Number(attributeRecord.value) || 0));
         const abilityBonus = Math.trunc(Number(abilityRecord.bonus) || 0);
         const conditionPenalty = attributeOption.category === "physical" ? getIntegrityPenalty(this.actor) : 0;
         const untrained = abilityValue === 0;
-        const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
-        const selectedAttribute = {value:attributeOption.value, label:attributeOption.label, attributeValue, sheetBonus:abilityBonus + conditionPenalty + untrainedPenalty};
+        const selectedAttribute = {value:attributeOption.value, label:attributeOption.label, attributeValue, sheetBonus:abilityBonus + conditionPenalty};
         const relevantPowers = this.actor.items
             .filter(item => item.type === "BeyonderPower")
             .map(item => {
@@ -3514,11 +3468,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (!result) return;
         const successes = Math.max(0, Math.trunc(Number(result.successes) || 0));
         if (!successes) {
-            await this.actor.unsetFlag("Beyond", "stabilityCogitationPending");
+            await this.actor.unsetFlag("Beyond", ACTOR_FLAG_KEYS.stabilityCogitationPending);
             ui.notifications.info("Cogitation produced no bonus for the next Stability roll.");
             return;
         }
-        await this.actor.setFlag("Beyond", "stabilityCogitationPending", {
+        await this.actor.setFlag("Beyond", ACTOR_FLAG_KEYS.stabilityCogitationPending, {
             difficultyReduction:successes,
             preventsDerangement:successes >= 2,
             successes,
@@ -3527,10 +3481,63 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         ui.notifications.info(`Cogitation prepared: −${successes} difficulty on the next Stability roll${successes >= 2 ? ", and protection from its Catastrophic Failure Derangement" : ""}.`);
     }
 
+    async _onMentalDamageCogitationRecovery(event) {
+        event?.preventDefault?.();
+        if (!this.isEditable) return;
+        const day = getWorldDayIndex();
+        if (this.actor.getFlag("Beyond", ACTOR_FLAG_KEYS.mentalDamageCogitationDay) === day) {
+            ui.notifications.warn("Mental Damage can be recovered by Cogitation once per in-world day.");
+            return;
+        }
+        const recovery = getMentalDamageRecovery(this.actor, 1);
+        if (recovery.recoverable <= 0) {
+            ui.notifications.info("Only Aggravated Mental Damage remains; it needs a specific treatment.");
+            return;
+        }
+        const wisdom = this.actor.system?.attributes?.mental?.wisdom;
+        const meditation = this.actor.system?.abilities?.skills?.Meditation;
+        if (!wisdom || !meditation) {
+            ui.notifications.warn("Cogitation recovery needs Wisdom and Meditation on the character sheet.");
+            return;
+        }
+        this._saveScrollPosition();
+        const wisdomValue = Math.max(0, Math.trunc(Number(wisdom.value) || 0));
+        const meditationValue = Math.max(0, Math.trunc(Number(meditation.value) || 0));
+        const sheetBonus = (Number(wisdom.bonus) || 0) + (Number(meditation.bonus) || 0);
+        const result = await rollD10Pool({
+            basePool:meditationValue,
+            abilityValue:meditationValue,
+            difficulty:6,
+            label:"Cogitation: Mental Damage Recovery",
+            baseLabel:"Meditation",
+            bonusLabel:"Ability Bonus",
+            actor:this.actor,
+            maxPool:100,
+            minDifficulty:3,
+            maxDifficulty:10,
+            allowDifficultyEdit:false,
+            abilityKey:"skills.Meditation",
+            rollContext:"cogitationRecovery",
+            relevantPowers:getActorRollModifiers(this.actor, "skills.Meditation", "wisdom", "general"),
+            attributeSelector:{selected:"wisdom", options:[{value:"wisdom", label:"Wisdom", attributeValue:wisdomValue, sheetBonus}]},
+            successDescription:"Each success recovers one non-Aggravated Mental Damage level, once per in-world day."
+        });
+        if (!result) return;
+        await this.actor.setFlag("Beyond", ACTOR_FLAG_KEYS.mentalDamageCogitationDay, day);
+        const applied = await recoverMentalDamage(this.actor, result.successes);
+        await ChatMessage.create({
+            speaker:ChatMessage.getSpeaker({actor:this.actor}),
+            content:`<div class="beyond-roll-card"><div class="beyond-roll-header"><h2>Cogitation Recovery</h2></div><p>Recovered ${applied.recovered} non-Aggravated Mental Damage level${applied.recovered === 1 ? "" : "s"}. ${applied.aggravated} Aggravated level${applied.aggravated === 1 ? "" : "s"} remain protected from ordinary recovery.</p></div>`
+        });
+    }
+
     _refreshConvergenceDisplay(looseOverride = undefined) {
         const convergence = getConvergenceState(this.actor, looseOverride);
         const currentLevel = this.element.querySelector("[data-convergence-current-level]");
         if (currentLevel) currentLevel.textContent = String(convergence.currentLevel);
+        this.element.querySelectorAll("[data-convergence-roll]").forEach(button => {
+            button.disabled = !this.isEditable || !convergence.canRoll;
+        });
         const looseInput = this.element.querySelector("[data-convergence-loose]");
         if (looseInput && looseOverride !== undefined) looseInput.value = String(convergence.looseCharacteristics);
         this.element.querySelectorAll("[data-convergence-loose-adjust]").forEach(button => {
@@ -3946,6 +3953,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             current:null,
             history:nextHistory
         });
+        if (Number(current.gap) >= 3 && !["cancelled", "expired"].includes(outcome)) {
+            const now = Math.max(1, Math.trunc(Number(game.time?.worldTime) || 0));
+            const windowDays = Math.max(0, Math.trunc(Number(getWorldSetting("convergenceRitualWindowDays")) || 0));
+            const windowSeconds = windowDays ? windowDays * 86400 : Number.POSITIVE_INFINITY;
+            const recent = (this.actor.system?.mysticism?.convergence?.ritualBonusHistory ?? [])
+                .map(Number)
+                .filter(timestamp => Number.isFinite(timestamp) && timestamp > 0 && now - timestamp <= windowSeconds);
+            await this.actor.update({"system.mysticism.convergence.ritualBonusHistory":[...recent, now]});
+        }
 
         const effectText = outcome === "full"
             ? "The requested Beyonder Effect is produced at its requested Sequence."
@@ -3956,8 +3972,14 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 : outcome === "expired"
                     ? "The ritual expired after its one-day suspension window. Progress and components are lost; Spirituality already spent is not returned."
                     : "The ritual fails.";
-        const catastropheText = catastrophic ? `<p><strong>Catastrophic failure:</strong> ${foundry.utils.escapeHTML(target.failure)}</p>` : "";
-        const failureText = failureNote ? `<p>${foundry.utils.escapeHTML(failureNote)}</p>` : "";
+        const catastropheText = catastrophic
+            ? getWorldSetting("narrativeReminders")
+                ? `<p><strong>Catastrophic failure:</strong> ${foundry.utils.escapeHTML(target.failure)}</p>`
+                : "<p>Resolve catastrophic consequences with the Narrator.</p>"
+            : "";
+        const failureText = failureNote && getWorldSetting("narrativeReminders")
+            ? `<p>${foundry.utils.escapeHTML(failureNote)}</p>`
+            : "";
         const honorificText = String(current.honorific) === "2" ? "The target learns who performed the ritual." : "";
         const sacrificeLabel = current.sacrifice === "souls"
             ? `${sacrifice.label} (${Math.max(1, Math.trunc(Number(current.soulHundreds) || 1))} × 100)`
@@ -4309,6 +4331,15 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     async _onConvergenceRoll(event) {
         event?.preventDefault?.();
         if (!this.isEditable) return;
+        const convergence = getConvergenceState(this.actor);
+        if (convergence.currentLevel < 1) {
+            ui.notifications.info("At Convergence Level 0, skip the roll.");
+            return;
+        }
+        if (getWorldSetting("convergenceOncePerInterlude") && convergence.rollUsed) {
+            ui.notifications.info("Convergence can only be rolled once per Interlude.");
+            return;
+        }
         const wisdom = this.actor.system.attributes?.mental?.wisdom;
         const occult = this.actor.system.abilities?.knowledges?.Occult;
         if (!wisdom || !occult) {
@@ -4317,10 +4348,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }
         const wisdomValue = Math.max(0, Math.trunc(Number(wisdom.value) || 0));
         const occultValue = Math.max(0, Math.trunc(Number(occult.value) || 0));
-        const level = getConvergenceState(this.actor).currentLevel;
+        const level = convergence.currentLevel;
         const sheetBonus = (Number(wisdom.bonus) || 0) + (Number(occult.bonus) || 0);
         this._saveScrollPosition();
-        await rollD10Pool({
+        const result = await rollD10Pool({
             basePool:occultValue,
             abilityValue:occultValue,
             difficulty:6,
@@ -4362,6 +4393,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             extraDialogContent:`<p class="convergence-roll-dialog-note">Convergence Level: +${level} dice.</p>`,
             successDescription:"Nothing converges this time."
         });
+        if (result) await this.actor.update({"system.mysticism.convergence.rollUsed":true});
     }
 
     async _onStabilityRoll({triggerName = null, allowRepeat = false} = {}) {
@@ -4399,7 +4431,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         ).join("");
         const stabilityPenalty = getStabilityValue(this.actor) === 1 ? 1 : 0;
         const residuePenalty = this.actor.system.determination?.transgressions?.residuePending === true ? 1 : 0;
-        const pendingCogitation = this.actor.getFlag("Beyond", "stabilityCogitationPending") ?? {};
+        const pendingCogitation = this.actor.getFlag("Beyond", ACTOR_FLAG_KEYS.stabilityCogitationPending) ?? {};
         const cogitationDifficultyReduction = Math.max(0, Math.trunc(Number(pendingCogitation.difficultyReduction) || 0));
         const cogitationPreventsDerangement = pendingCogitation.preventsDerangement === true;
         const pool = getEffectiveDeterminationMax(this.actor);
@@ -4552,7 +4584,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         situation?.value
                     );
                     if (exposureOutput) exposureOutput.textContent = setup ? String(setup.exposure) : "—";
-                    const restReduction = this.actor.getFlag("Beyond", "shortRestDeterminationPending") === true ? 1 : 0;
+                    const restReduction = this.actor.getFlag("Beyond", ACTOR_FLAG_KEYS.shortRestDeterminationPending) === true ? 1 : 0;
                     const reductions = Math.min(3, (setup?.habituation ?? 0) + restReduction + cogitationDifficultyReduction);
                     const finalDifficulty = setup
                         ? Math.min(10, Math.max(3, setup.difficulty + setup.difficultyPenalty - reductions))
@@ -4576,7 +4608,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             return;
         }
         if (cogitationDifficultyReduction || cogitationPreventsDerangement) {
-            await this.actor.unsetFlag("Beyond", "stabilityCogitationPending");
+            await this.actor.unsetFlag("Beyond", ACTOR_FLAG_KEYS.stabilityCogitationPending);
         }
 
         const {trigger, baseDifficulty, exposure} = selectedStabilitySetup;
@@ -4783,8 +4815,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             ui.notifications.warn("This Actor has no lower Sequence to advance to.");
             return;
         }
-        if (digestion < 60) {
-            ui.notifications.warn("At least 60 Digestion is required to advance.");
+        const digestionThreshold = Math.max(0, Math.trunc(Number(getWorldSetting("digestionAdvanceThreshold")) || 0));
+        if (digestion < digestionThreshold) {
+            ui.notifications.warn(`At least ${digestionThreshold} Digestion is required to advance.`);
             return;
         }
 
@@ -4821,7 +4854,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             );
             if (!attributeScores) return;
 
-            const transgressionsGained = Math.max(0, Math.floor((100 - digestion) / 10));
+            const transgressionsGained = getWorldSetting("lowDigestionTransgression")
+                ? Math.max(0, Math.floor((100 - digestion) / 10))
+                : 0;
             const update = {
                 "system.pathway.pathway.name":pathwayItem.name,
                 "system.pathway.pathway.profile":profile,
@@ -5023,7 +5058,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     async _spendPowerSpirituality(power) {
         const currentSequence = this.actor.system.pathway?.sequence?.number;
-        const cost = getEffectiveBeyonderPowerSpiritualityCost(power?.system, currentSequence);
+        const baseCost = getEffectiveBeyonderPowerSpiritualityCost(power?.system, currentSequence);
+        const cost = baseCost * (isSpiritualDamageBacklashActive(this.actor) ? 2 : 1);
         if (!cost) return true;
         if (!this.isEditable) {
             ui.notifications.warn("You need permission to spend this character's Spirituality.");
@@ -5111,6 +5147,37 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         });
     }
 
+    async _onShowBeyonderPower(event) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const power = this.actor.items.get(event.currentTarget.dataset.showBeyonderPower);
+        if (!power || power.type !== "BeyonderPower") return;
+        const currentSequence = this.actor.system.pathway?.sequence?.number;
+        const activeVersion = getEffectiveBeyonderPowerVersion(power.system, currentSequence);
+        const description = String(power.system.description ?? "").trim();
+        const enhancementDescription = String(activeVersion.enhancementDescription ?? "").trim();
+        await ChatMessage.create({
+            speaker:ChatMessage.getSpeaker({actor:this.actor}),
+            content:`
+                <div class="beyond-roll-card beyond-power-use-card beyond-power-show-card">
+                    <div class="beyond-roll-header">
+                        <h2>${foundry.utils.escapeHTML(power.name)}</h2>
+                    </div>
+                    <details class="beyond-roll-power-description">
+                        <summary>Ability Description</summary>
+                        ${description
+                            ? `<p>${foundry.utils.escapeHTML(description)}</p>`
+                            : `<p>No description configured.</p>`}
+                        ${enhancementDescription ? `
+                            <p><strong>S.${activeVersion.sequence} Enhancement:</strong> ${foundry.utils.escapeHTML(enhancementDescription)}</p>
+                        ` : ""}
+                    </details>
+                </div>
+            `
+        });
+    }
+
     _refreshEffectMaker() {
         const root = this.element.querySelector("[data-effect-maker]");
         if (!root) return;
@@ -5160,6 +5227,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             else if (document.activeElement !== field) field.value = String(value ?? "");
         });
         const conditionSelect = root.querySelector('[data-effect-maker-field="conditionKey"]');
+        const aggravatedDamageRow = root.querySelector(".effect-maker-aggravated-damage");
+        if (aggravatedDamageRow) aggravatedDamageRow.hidden = !["mental", "spiritual"].includes(state.damageType);
         if (conditionSelect) {
             conditionSelect.replaceChildren();
             if (conditionOptions.length) {
@@ -5326,6 +5395,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 silentDeterminationSpend:determinationSpend,
                 silentMythicRollScope:mythicScope,
                 isSequenceRoll:true,
+                isBeyonderEffectRoll:true,
                 actor:this.actor,
                 onRollResolved:rollResult => {
                     // Store the result before rollD10Pool updates spent resources. Those updates can refresh this sheet.
@@ -5557,8 +5627,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             const conditionPenalty = attributeOption.category === "physical"
                 ? getIntegrityPenalty(this.actor)
                 : 0;
-            const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
-            sheetBonus = (Number(abilityRecord.bonus) || 0) + conditionPenalty + untrainedPenalty;
+            sheetBonus = (Number(abilityRecord.bonus) || 0) + conditionPenalty;
             attributeSelector = {
                 selected:attributeOption.key,
                 options:[{
@@ -5600,62 +5669,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     : "Sequence Points";
         const rollLabel = `${power.name}: ${premadeRoll.name || poolSummary}`;
 
-        if (hasAbilityBase && abilityCategory === "knowledges" && untrained &&
-            !hasAbilityCategoryChange(this.actor, premadeRoll.ability, attributeOption?.key)) {
-            let shouldSpendPowerCost = spiritualityCost > 0;
-            if (spiritualityCost > 0) {
-                const availableSpirituality = getUsableSpirituality(this.actor);
-                const canPay = availableSpirituality >= spiritualityCost;
-                const costChoice = await foundry.applications.api.DialogV2.input({
-                    window:{title:`${power.name}: Automatic Failure`},
-                    rejectClose:false,
-                    content:`
-                        <div class="beyond-power-cost-choice">
-                            <label>
-                                <input type="checkbox" name="payPowerCost" ${canPay ? "checked" : ""} ${canPay ? "" : "disabled"}>
-                                Pay this Power's ${spiritualityCost} Spirituality cost
-                            </label>
-                            <p>${canPay ? "You can leave this unchecked to use the Power without paying its cost." : `This character has ${availableSpirituality} Spirituality, so the cost will be skipped.`}</p>
-                        </div>
-                    `
-                });
-                if (!costChoice) return;
-                shouldSpendPowerCost = costChoice.payPowerCost === true ||
-                    costChoice.payPowerCost === "true" ||
-                    costChoice.payPowerCost === "on";
-            }
-            this._saveScrollPosition();
-            const integrityRecoveryResult = await applyConfiguredIntegrityRecovery(this.actor, [{
-                id:power.id,
-                name:power.name,
-                integrityRecovery:activeVersion.integrityRecovery
-            }], {canEdit:this.isEditable});
-            await ChatMessage.create({
-                speaker:ChatMessage.getSpeaker({actor:this.actor}),
-                content:`
-                    <div class="beyond-roll-card beyond-auto-failure">
-                        <div class="beyond-roll-header">
-                            <h2>${foundry.utils.escapeHTML(rollLabel)}</h2>
-                        </div>
-                        <div class="beyond-roll-successes automatic-failure">
-                            <span>RESULT</span>
-                            <strong>Automatic Failure</strong>
-                            <span>No points in ${foundry.utils.escapeHTML(abilityOption.label)}</span>
-                        </div>
-                        ${spiritualityCost > 0 ? `<p class="beyond-roll-cost-result">${shouldSpendPowerCost ? `Spent ${spiritualityCost} Spirituality.` : "Power cost skipped."}</p>` : ""}
-                        ${integrityRecoveryResult?.message ? `<div class="beyond-roll-success-description beyond-roll-integrity-recovery"><strong>Integrity Recovery:</strong><p>${foundry.utils.escapeHTML(integrityRecoveryResult.message)}</p></div>` : ""}
-                        ${chatPowerDescription ? `<details class="beyond-roll-power-description"><summary>Ability Description</summary><p>${foundry.utils.escapeHTML(chatPowerDescription)}</p></details>` : ""}
-                        ${successDescription ? `<div class="beyond-roll-success-description"><strong>success:</strong><p>${foundry.utils.escapeHTML(successDescription)}</p></div>` : ""}
-                    </div>
-                `
-            });
-            if (hasAbilityBase && abilityCategory === "knowledges" && !game.combat?.started &&
-                this.actor.getFlag("Beyond", "reposeSkillBonusPending") === true) {
-                await this.actor.unsetFlag("Beyond", "reposeSkillBonusPending");
-            }
-            if (shouldSpendPowerCost) await this._spendPowerSpirituality(power);
-            return;
-        }
 
         const currentSequence = this.actor.system.pathway?.sequence?.number;
         const relevantPowers = hasAbilityBase || hasAttributeBase
@@ -5710,6 +5723,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             fixedSpiritualityCost:spiritualityCost,
             allowFixedSpiritualityCostToggle:true,
             allowSpiritualitySpending:true,
+            isBeyonderEffectRoll:true,
             allowExtendedRoll:true,
             maxPool:100,
             allowDifficultyEdit:true,
@@ -7101,10 +7115,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 const ruptureReminder = transgressionBeforeScene >= 9
                     ? `<p><strong>Rupture:</strong> after adding the point, reset Transgressions to 0 and reduce Loss of Control by one rung.</p>`
                     : "";
-                await ChatMessage.create({
-                    speaker:ChatMessage.getSpeaker({actor:this.actor}),
-                    content:`<div class="scene-end-rule-reminder"><h3>${foundry.utils.escapeHTML(this.actor.name)} · Scene End</h3><p>Add 1 Transgression for spending the scene in Mythical Creature Form.</p>${ruptureReminder}</div>`
-                });
+                if (getWorldSetting("mythicalFormSceneReminders") && getWorldSetting("narrativeReminders")) {
+                    await ChatMessage.create({
+                        speaker:ChatMessage.getSpeaker({actor:this.actor}),
+                        content:`<div class="scene-end-rule-reminder"><h3>${foundry.utils.escapeHTML(this.actor.name)} · Scene End</h3><p>Add 1 Transgression for spending the scene in Mythical Creature Form.</p>${ruptureReminder}</div>`
+                    });
+                }
                 const sessionPenalty = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG)) || 0));
                 await this.actor.setFlag("Beyond", MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, sessionPenalty + 1);
                 const willState = this.actor.getFlag("Beyond", MYTHICAL_FORM_WILL_FLAG) ?? {};
@@ -7260,8 +7276,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         if (action === "scene") {
             if (this.isEditable) {
                 this._saveScrollPosition();
-                const sceneCount = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", "narrativeSceneCount")) || 0));
-                await this.actor.setFlag("Beyond", "narrativeSceneCount", sceneCount + 1);
+                const sceneCount = Math.max(0, Math.trunc(Number(this.actor.getFlag("Beyond", ACTOR_FLAG_KEYS.narrativeSceneCount)) || 0));
+                await this.actor.setFlag("Beyond", ACTOR_FLAG_KEYS.narrativeSceneCount, sceneCount + 1);
                 await postEffectDurationSceneReminder(this.actor);
                 const integrityScene = await finishIntegrityScene(this.actor);
                 if (integrityScene.gainsExhaustion) {
@@ -7311,7 +7327,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 "system.health.damage.lethal":Math.max(0, (Number(damage.lethal) || 0) - lethalHealed),
                 "system.health.damage.aggravated":Math.max(0, (Number(damage.aggravated) || 0) - aggravatedHealed)
             });
-            await this.actor.setFlag("Beyond", "shortRestDeterminationPending", true);
+            await this.actor.setFlag("Beyond", ACTOR_FLAG_KEYS.shortRestDeterminationPending, true);
             ui.notifications.info(`Short Rest: healed ${lethalHealed} lethal and ${aggravatedHealed} aggravated damage${sick ? " (Sick halved the recovery)" : ""}. Your next Determination roll has −1 difficulty.`);
             return;
         }
@@ -7321,6 +7337,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             const sick = this.actor.system.conditions?.lastingEffects?.sick === true && !isConditionIgnored(this.actor, "lastingEffects.sick");
             const spiritualityRecovery = getSpiritualityRecovery(this.actor);
             const spiritualityRestHours = spiritualityRecovery.restHours;
+            const mentalRecovery = getMentalDamageRecovery(this.actor, 1);
+            const mentalRecoveryDay = getWorldDayIndex();
+            const canRecoverMentalDamageBySleep = mentalRecovery.recoverable > 0 &&
+                this.actor.getFlag("Beyond", ACTOR_FLAG_KEYS.mentalDamageSleepRecoveryDay) !== mentalRecoveryDay;
             const lethalRecovery = sick ? Math.ceil(stamina / 2) : stamina;
             const normalAggravatedRecovery = Math.ceil(stamina / 2);
             const aggravatedRecovery = sick ? Math.ceil(normalAggravatedRecovery / 2) : normalAggravatedRecovery;
@@ -7336,6 +7356,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         </select>
                     </label>
                     <p>Long Rest ${sick ? "heals half of Bashing damage" : "heals all Bashing damage"}, restores 1 Temporary Determination, and reduces Stability by 1.${sick ? " Sick halves the additional damage recovery as well." : ""}</p>
+                    ${canRecoverMentalDamageBySleep ? '<label class="beyond-rest-choice-label"><input type="checkbox" name="safeCleanSleep"> This included safe, spiritually clean sleep (recover 1 non-Aggravated Mental Damage)</label>' : ""}
                     ${spiritualityRestHours ? `<p>At Spirituality Background ${spiritualityRecovery.rating}, this rest restores the full Spirituality reservoir after ${spiritualityRestHours} hours.</p>` : ""}
                 `
             });
@@ -7374,6 +7395,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 update["system.determination.determination.temp"] = Math.min(availableMaximum, currentTemporary + 1);
             }
             await this.actor.update(update);
+            if (canRecoverMentalDamageBySleep && (damageChoice.safeCleanSleep === true || damageChoice.safeCleanSleep === "on" || damageChoice.safeCleanSleep === "true")) {
+                const recovered = await recoverMentalDamage(this.actor, 1);
+                await this.actor.setFlag("Beyond", ACTOR_FLAG_KEYS.mentalDamageSleepRecoveryDay, mentalRecoveryDay);
+                if (recovered.recovered) ui.notifications.info("Safe, spiritually clean sleep recovered 1 non-Aggravated Mental Damage level.");
+            }
             await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_LOCKED_SPIRITUALITY_FLAG);
             await this.actor.unsetFlag("Beyond", MYTHICAL_FORM_RECOVERY_FLAG);
             await this.actor.unsetFlag("Beyond", RITUAL_OPEN_STABILITY_PENALTY_FLAG);
@@ -7468,7 +7494,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         if (response.reposeType === "eating") {
             if (response.mealMethod === "ready") {
-                await this.actor.setFlag("Beyond", "reposeSkillBonusPending", true);
+                await this.actor.setFlag("Beyond", ACTOR_FLAG_KEYS.reposeSkillBonusPending, true);
                 ui.notifications.info("Meal eaten. Your next Skill or Knowledge roll outside combat gets +1 die.");
                 return;
             }
@@ -7484,16 +7510,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             const abilityValue = Math.max(0, Math.trunc(Number(ability.value) || 0));
             const cookingAbilityKey = abilityPath.join(".");
             const cookingRollModifiers = getActorRollModifiers(this.actor, cookingAbilityKey, attributeKey);
-            if (abilityValue === 0 && abilityPath[0] === "knowledges" &&
-                !hasAbilityCategoryChange(this.actor, cookingAbilityKey, attributeKey)) {
-                ui.notifications.warn("Cooking with an untrained Knowledge automatically fails.");
-                return;
-            }
-            const untrainedPenalty = abilityValue === 0 && abilityPath[0] === "skills" ? -1 : 0;
             const result = await rollD10Pool({
                 basePool:abilityValue,
                 abilityValue,
-                sheetBonus:(Number(ability.bonus) || 0) + untrainedPenalty,
+                sheetBonus:Number(ability.bonus) || 0,
                 difficulty,
                 label:"Meal Preparation",
                 actor:this.actor,
@@ -7509,12 +7529,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         value:attributeKey,
                         label:attributeKey === "intelligence" ? "Intelligence" : "Wisdom",
                         attributeValue:Math.max(0, Math.trunc(Number(attribute.value) || 0)),
-                        sheetBonus:(Number(ability.bonus) || 0) + untrainedPenalty
+                        sheetBonus:Number(ability.bonus) || 0
                     }]
                 }
             });
             if (result?.successes > 0) {
-                await this.actor.setFlag("Beyond", "reposeSkillBonusPending", true);
+                await this.actor.setFlag("Beyond", ACTOR_FLAG_KEYS.reposeSkillBonusPending, true);
                 ui.notifications.info("Meal prepared. Your next Skill or Knowledge roll outside combat gets +1 die.");
             } else if (result) {
                 ui.notifications.info("The meal was not prepared; the Eating benefit was not gained.");
@@ -7657,6 +7677,10 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     async _openInterludePage() {
         if (!this.isEditable) {
+            this._showPage("interlude");
+            return false;
+        }
+        if (!getWorldSetting("characterCreationPrompt")) {
             this._showPage("interlude");
             return false;
         }
@@ -8393,6 +8417,9 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         this.element.querySelector("[data-cogitation-roll]")?.addEventListener("click", event => {
             void this._onCogitationRoll(event);
         });
+        this.element.querySelector("[data-mental-damage-cogitation]")?.addEventListener("click", event => {
+            void this._onMentalDamageCogitationRecovery(event);
+        });
 
         this.element.querySelector("[data-determination-roll]")?.addEventListener("click", event => {
             void this._onDeterminationRoll(event);
@@ -8849,7 +8876,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                     let actionLabel;
                     if (amount > 0) {
                         actionLabel = "Deal";
-                        summary = await applyDamage(this.actor, amount, damageType, "Integrity adjustment");
+                        summary = await applyDamage(this.actor, amount, damageType, "Integrity adjustment", {manualAction:true});
                         if (summary === null) return;
                     } else {
                         actionLabel = "Heal";
@@ -9038,8 +9065,13 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 if (!this.isEditable) return;
                 const selected = Math.max(1, Math.min(6, Number(event.currentTarget.dataset.mentalDamage) || 1));
                 const current = Math.max(0, Math.min(6, Math.trunc(Number(this.actor.system.determination?.mentalDamage) || 0)));
+                const aggravated = Math.min(current, Math.max(0, Math.trunc(Number(this.actor.system.determination?.mentalDamageAggravated) || 0)));
+                const next = selected === current ? selected - 1 : selected;
                 this._saveScrollPosition();
-                await this.actor.update({"system.determination.mentalDamage":selected === current ? selected - 1 : selected});
+                await this.actor.update({
+                    "system.determination.mentalDamage":next,
+                    "system.determination.mentalDamageAggravated":Math.min(aggravated, next)
+                });
             });
         });
         this.element.querySelectorAll("[data-mental-buffer-adjust]").forEach(button => {
@@ -9166,6 +9198,12 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                 event.stopPropagation();
                 const power = this.actor.items.get(event.currentTarget.dataset.openBeyonderPower);
                 power?.sheet?.render(true);
+            });
+        });
+
+        this.element.querySelectorAll("[data-show-beyonder-power]").forEach(button => {
+            button.addEventListener("click", event => {
+                void this._onShowBeyonderPower(event);
             });
         });
 
@@ -9412,33 +9450,6 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         .filter(power => power.abilityModifier !== 0 || power.abilityDifficultyReduction !== 0 || power.abilityAutomaticSuccesses !== 0 || power.abilityCategoryChange || power.attributeModifiers.some(attribute => attribute.modifier !== 0 || attribute.difficultyReduction !== 0 || attribute.automaticSuccesses !== 0 || attribute.doubleDice));
                     relevantPowers.push(...getApplicableAdvantageRollModifiers(this.actor.items, {abilityKey}));
 
-                    // Untrained Knowledges fail unless a modifier changes their category.
-                    if (category === "knowledges" && untrained && !hasAbilityCategoryChange(this.actor, abilityKey, attributeKey)) {
-                        this._saveScrollPosition();
-
-                        await ChatMessage.create({
-                            speaker: ChatMessage.getSpeaker({actor: this.actor}),
-                            content: `
-                                <div class="beyond-roll-card beyond-auto-failure">
-                                    <div class="beyond-roll-header">
-                                        <h2>${foundry.utils.escapeHTML(abilityLabel)} Roll</h2>
-                                    </div>
-                                    <div class="beyond-roll-successes automatic-failure">
-                                        <span>RESULT</span>
-                                        <strong>Automatic Failure</strong>
-                                        <span>No points in this Knowledge</span>
-                                    </div>
-                                </div>
-                            `
-                        });
-
-                        if (!game.combat?.started && this.actor.getFlag("Beyond", "reposeSkillBonusPending") === true) {
-                            await this.actor.unsetFlag("Beyond", "reposeSkillBonusPending");
-                        }
-
-                        return;
-                    }
-
                     // Attribute score is a separate pool component.
                     // Attribute bonus is deliberately NOT included.
                     attributeSelector = {
@@ -9454,14 +9465,11 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                                 ? getIntegrityPenalty(this.actor)
                                 : 0;
 
-                            // Untrained Skills receive -1. Talents receive no penalty.
-                            const untrainedPenalty = category === "skills" && untrained ? -1 : 0;
-
                             return {
                                 value: attribute.key,
                                 label: attribute.label,
                                 attributeValue,
-                                sheetBonus: abilityBonus + conditionPenalty + untrainedPenalty
+                                sheetBonus: abilityBonus + conditionPenalty
                             };
                         })
                     };

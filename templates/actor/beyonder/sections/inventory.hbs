@@ -260,6 +260,7 @@
                                                     {{#if flaw.description}}<p class="load-item-description">{{flaw.description}}</p>{{/if}}
                                                 {{/each}}
                                                 {{#if artifact.sealingProtocolDescription}}<p class="load-item-description"><strong>Sealing Protocol:</strong> {{artifact.sealingProtocolDescription}}</p>{{/if}}
+                                                {{#if artifact.showNarrativeReminder}}<p class="load-item-description">Negotiation and protocol-breaking consequences are handled with the Narrator.</p>{{/if}}
                                                 <p class="load-item-summary">Protocol {{#if artifact.protocolIntact}}intact; Flaw dormant{{else}}broken; Flaw active{{/if}}</p>
                                                 {{#if artifact.activeEffects.length}}
                                                     <div class="sealed-artifact-actor-active-effects">
@@ -313,6 +314,7 @@
                                                     {{#if flaw.description}}<p class="load-item-description">{{flaw.description}}</p>{{/if}}
                                                 {{/each}}
                                                 {{#if artifact.sealingProtocolDescription}}<p class="load-item-description"><strong>Sealing Protocol:</strong> {{artifact.sealingProtocolDescription}}</p>{{/if}}
+                                                {{#if artifact.showNarrativeReminder}}<p class="load-item-description">Negotiation and protocol-breaking consequences are handled with the Narrator.</p>{{/if}}
                                                 <p class="load-item-summary">Not carried; its effects are inactive for this character.</p>
                                                 {{#if artifact.activeEffects.length}}
                                                     <div class="sealed-artifact-actor-active-effects">

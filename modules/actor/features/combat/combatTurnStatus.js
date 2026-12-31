@@ -1,6 +1,8 @@
 import {getMaxMovementMetersForActor, measureTokenMovementMeters} from "./movementRuler.js";
+import {registerCombatTurnChangeHandler} from "./combatTurnDispatcher.js";
+import {ACTOR_FLAG_KEYS} from "../actorStateKeys.js";
 
-const COMBAT_TURN_STATUS_FLAG = "combatTurnStatus";
+const COMBAT_TURN_STATUS_FLAG = ACTOR_FLAG_KEYS.combatTurnStatus;
 const priorTokenPositions = new WeakMap();
 
 function getActorCombatant(actor, combat = game.combat) {
@@ -76,7 +78,7 @@ export async function resetCombatTurnStatusForCombat(combat) {
 }
 
 export async function initializeCombatTurnStatusHooks() {
-    Hooks.on("combatTurnChange", async (combat, prior, current) => {
+    registerCombatTurnChangeHandler("combat-turn-status", async (combat, prior, current) => {
         const getTurnActor = turn => {
             if (!turn) return null;
             if (turn.combatant?.actor) return turn.combatant.actor;
@@ -112,7 +114,7 @@ export async function initializeCombatTurnStatusHooks() {
     Hooks.on("preUpdateCombatant", (combatant, changes) => {
         const initiative = changes?.initiative ?? changes?.["initiative"];
         if (initiative === undefined || !Number.isFinite(Number(initiative))) return;
-        changes["flags.Beyond.initiativeTieBreak"] = Math.random();
+        changes[`flags.Beyond.${ACTOR_FLAG_KEYS.initiativeTieBreak}`] = Math.random();
     });
 
     Hooks.on("preUpdateToken", (tokenDocument, changes) => {
@@ -161,10 +163,10 @@ export async function initializeCombatTurnStatusHooks() {
     if (!game.user.isGM || !game.combat) return;
     for (const combatant of game.combat.combatants ?? []) {
         const initiative = combatant.initiative;
-        const tieBreak = Number(combatant.getFlag("Beyond", "initiativeTieBreak"));
+        const tieBreak = Number(combatant.getFlag("Beyond", ACTOR_FLAG_KEYS.initiativeTieBreak));
         if (initiative === null || initiative === undefined || !Number.isFinite(Number(initiative)) || Number.isFinite(tieBreak)) continue;
         try {
-            await combatant.setFlag("Beyond", "initiativeTieBreak", Math.random());
+            await combatant.setFlag("Beyond", ACTOR_FLAG_KEYS.initiativeTieBreak, Math.random());
         } catch (error) {
             console.warn(`Beyond | Could not initialize initiative tiebreaker for ${combatant.name}`, error);
         }

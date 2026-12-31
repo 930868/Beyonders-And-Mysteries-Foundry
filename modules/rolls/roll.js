@@ -27,6 +27,7 @@ import {
     getMythicalCreatureForm
 } from "../actor/features/mysticism/mythicalCreatureForm.js";
 import {applyConfiguredIntegrityRecovery} from "../actor/features/integrity/integrityRecovery.js";
+import {isSpiritualDamageBacklashActive} from "../actor/features/integrity/damageApplication.js";
 import {grantTiedItem} from "../actor/features/inventory/tiedItems.js";
 import {
     getActorRollModifiers,
@@ -44,7 +45,10 @@ import {
 import {normalizeIntegrityRecovery, normalizeOnTheBrinkModifier, normalizeRollModifierSettings, normalizeUnspecifiedRollModifier} from "../models/beyonderPower.js";
 import {evaluateSuccesses, countSuccesses} from "./rollMath.js";
 import {escapeHTML as escape} from "../utils.js";
+import {getAbilityCategory, getUntrainedAbilityRule} from "../actor/features/abilities/abilityRules.js";
 import {DAMAGE_TYPE_LABELS} from "../models/damageTypes.js";
+import {ACTOR_FLAG_KEYS} from "../actor/features/actorStateKeys.js";
+import {getWorldSetting} from "../settings/worldSettings.js";
 export {evaluateSuccesses, countSuccesses};
 
 const MINIMUM_ROLL_DIFFICULTY = 3;
@@ -134,6 +138,7 @@ function formatIntegrityRecoverySummary(value, compact = false) {
 }
 
 export function getAdvantageousSequenceSuccesses(actor, {isStabilityRoll = false, sequenceOpponent = null} = {}) {
+    if (!getWorldSetting("advantageousSequences")) return 0;
     if (isStabilityRoll && !sequenceOpponent) return 0;
     const combatRules = actor?.system?.combatRules;
     const opponentRules = sequenceOpponent?.system?.combatRules;
@@ -149,6 +154,7 @@ export function getAdvantageousSequenceSuccesses(actor, {isStabilityRoll = false
         return Math.max(0, Number(opponentSequenceValue) - Number(currentSequenceValue));
     }
 
+    if (!getWorldSetting("advantageousSequenceAverageFallback")) return 0;
     const averageEnemySequenceValue = combatRules?.averageEnemySequence;
     if (currentSequenceValue === null || currentSequenceValue === undefined || currentSequenceValue === "" ||
         averageEnemySequenceValue === null || averageEnemySequenceValue === undefined || averageEnemySequenceValue === "") return 0;
@@ -224,6 +230,7 @@ export async function rollD10Pool({
     isLossOfControlRoll = false,
     isStabilityRoll = false,
     isDeterminationRoll = false,
+    isBeyonderEffectRoll = false,
     rollCategory = null,
     rollSubtype = null,
     abilityKey = null,
@@ -328,15 +335,15 @@ export async function rollD10Pool({
         ? (selectedAbilityOption?.abilityValue ?? Math.max(0, Math.trunc(Number(abilityValue) || 0)))
         : null;
     let showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll &&
-        abilityKeyText.startsWith("skills.") && initialAbilityValue === 0;
+        ["skills.", "knowledges."].some(prefix => abilityKeyText.startsWith(prefix)) && initialAbilityValue === 0;
     let mythicProficiencyReduction = isAbilityRoll
         ? getMythicProficiencyDifficultyReduction(actor, abilityKeyText)
         : 0;
     let isSkillOrKnowledgeRoll = abilityKeyText.startsWith("skills.") || abilityKeyText.startsWith("knowledges.");
     const isOutsideCombat = !game.combat?.started;
-    const eatingBonusPending = actor?.getFlag?.("Beyond", "reposeSkillBonusPending") === true;
+    const eatingBonusPending = actor?.getFlag?.("Beyond", ACTOR_FLAG_KEYS.reposeSkillBonusPending) === true;
     let reposeSkillBonusActive = Boolean(eatingBonusPending && isSkillOrKnowledgeRoll && isOutsideCombat);
-    const determinationDifficultyPending = actor?.getFlag?.("Beyond", "shortRestDeterminationPending") === true;
+    const determinationDifficultyPending = actor?.getFlag?.("Beyond", ACTOR_FLAG_KEYS.shortRestDeterminationPending) === true;
     const reposeDeterminationBonusActive = Boolean(isDeterminationRoll && determinationDifficultyPending);
     const reposeTraining = actor?.getFlag?.("Beyond", "reposeTraining");
     const trainingExpiresAt = Number(reposeTraining?.expiresAt) || 0;
@@ -515,13 +522,6 @@ export async function rollD10Pool({
             const abilityCategoryChange = isAbilityRoll && power.abilityCategoryChange?.abilityKey === selectedAbilityKey
                 ? power.abilityCategoryChange
                 : null;
-            const abilityCategoryAdjustment = abilityCategoryChange && initialAbilityValue === 0
-                ? (abilityKeyText.startsWith("skills.") && abilityCategoryChange.category !== "skills"
-                    ? 1
-                    : !abilityKeyText.startsWith("skills.") && abilityCategoryChange.category === "skills"
-                        ? -1
-                        : 0)
-                : 0;
             const attributeSetting = power.attributeModifiers?.find(attribute => attribute.key === selectedKey);
             const selectedAttributeModifier = Math.trunc(Number(attributeSetting?.modifier) || 0);
             const selectedAttributeDifficultyReduction = Math.max(-9, Math.min(9, Math.trunc(Number(attributeSetting?.difficultyReduction) || 0)));
@@ -574,7 +574,7 @@ export async function rollD10Pool({
                 ? Math.max(0, Math.trunc(Number(attributeOptions.find(option => option.value === selectedKey)?.attributeValue) || 0))
                 : Math.max(0, Math.trunc(Number(basePool ?? pool) || 0));
             const doubledDice = doubleDice ? selectedAttributeScore : 0;
-            const modifier = abilityModifier + abilityCategoryAdjustment + selectedAttributeModifier + doubledDice + attackModifier + onTheBrinkModifier.extraDice + unspecifiedRollModifier + targetedRoll.modifier;
+            const modifier = abilityModifier + selectedAttributeModifier + doubledDice + attackModifier + onTheBrinkModifier.extraDice + unspecifiedRollModifier + targetedRoll.modifier;
             const difficultyReduction = abilityDifficultyReduction + selectedAttributeDifficultyReduction + attackDifficultyReduction + onTheBrinkModifier.difficultyReduction + unspecifiedRollDifficultyReduction + targetedRoll.difficultyReduction;
             const automaticSuccesses = abilityAutomaticSuccesses + selectedAttributeAutomaticSuccesses + attackAutomaticSuccesses + onTheBrinkModifier.automaticSuccesses + unspecifiedRollAutomaticSuccesses + targetedRoll.automaticSuccesses;
             const hasApplicableModifier = modifier !== 0 || difficultyReduction !== 0 || automaticSuccesses !== 0 || hasAttackDamageLevels;
@@ -598,12 +598,7 @@ export async function rollD10Pool({
             }
             if (abilityCategoryChange) {
                 const categoryLabel = {talents:"Talent", skills:"Skill", knowledges:"Knowledge"}[abilityCategoryChange.category] ?? abilityCategoryChange.category;
-                const categoryAdjustmentText = abilityCategoryAdjustment > 0
-                    ? "; removes the untrained Skill penalty (+1 die)"
-                    : abilityCategoryAdjustment < 0
-                        ? "; applies the untrained Skill penalty (−1 die)"
-                        : "";
-                sources.push(`Counts as ${categoryLabel}${categoryAdjustmentText}`);
+                sources.push(`Counts as ${categoryLabel}`);
                 if (power.abilityCategoryChangeDescription) {
                     sources.push(`Applies when: ${power.abilityCategoryChangeDescription}`);
                     applicabilityDescriptions.push(power.abilityCategoryChangeDescription);
@@ -690,7 +685,6 @@ export async function rollD10Pool({
                 tiedItem:power.tiedItem ?? null,
                 integrityRecovery,
                 abilityCategoryChange,
-                abilityCategoryAdjustment,
                 applicabilityDescription:applicabilityDescriptions.join("; "),
                 sourceDescription:[...sources, ...difficultySources].join("; ")
             };
@@ -704,6 +698,27 @@ export async function rollD10Pool({
         isAbilityRoll ? selectedAttributeOption?.value : attributeKey
     );
     let selectedPowerIds = new Set(powerOptions.filter(power => power.activeByDefault).map(power => power.id));
+
+    const getEffectiveAbilityCategory = () => {
+        const selectedChange = powerOptions
+            .filter(power => selectedPowerIds.has(power.id) && power.abilityCategoryChange?.abilityKey === abilityKeyText)
+            .at(-1)?.abilityCategoryChange;
+        return selectedChange?.category ?? getAbilityCategory(abilityKeyText);
+    };
+    const getCurrentUntrainedAbilityRule = (formData = {}) => {
+        if (!isAutomaticModifierEnabled("ability:untrained")) {
+            return {kind:"none", difficultyPenalty:0, automaticFailure:"", label:"", description:""};
+        }
+        return getUntrainedAbilityRule(
+            getEffectiveAbilityCategory(),
+            initialAbilityValue,
+            {
+                ignoreUntrainedSkillPenalty,
+                commonKnowledge:formData.commonKnowledge === true || formData.commonKnowledge === "on" || formData.commonKnowledge === "1"
+            }
+        );
+    };
+    showUntrained = getCurrentUntrainedAbilityRule().kind !== "none";
 
     // Attribute rolls use the same optional power selector as Ability rolls.
     const hasPowerCandidates = powerOptions.length > 0;
@@ -734,16 +749,19 @@ export async function rollD10Pool({
     ============================================ */
 
     const currentSpirituality = getUsableSpirituality(actor);
+    const spiritualDamageBacklashPresent = isBeyonderEffectRoll && isSpiritualDamageBacklashActive(actor);
+    const spiritualDamageBacklashEnabled = () => spiritualDamageBacklashPresent && isAutomaticModifierEnabled("damage:spiritual-backlash");
     const spiritualityInvestmentLimit = getSpiritualityInvestmentLimit(actor);
     const spiritualitySpendingLimit = spiritualitySpendingMax === null || spiritualitySpendingMax === undefined
         ? Number.POSITIVE_INFINITY
         : Math.max(0, Math.trunc(Number(spiritualitySpendingMax) || 0));
     const investmentOnlySpirituality = spiritualitySpendingPurpose === "investment";
-    const configuredSpiritualityCost = Math.trunc(Number(fixedSpiritualityCost) || 0);
-    if (!Number.isInteger(configuredSpiritualityCost) || configuredSpiritualityCost < 0) {
+    const baseConfiguredSpiritualityCost = Math.trunc(Number(fixedSpiritualityCost) || 0);
+    if (!Number.isInteger(baseConfiguredSpiritualityCost) || baseConfiguredSpiritualityCost < 0) {
         ui.notifications.warn("This Power has an invalid Spirituality cost.");
         return null;
     }
+    let configuredSpiritualityCost = baseConfiguredSpiritualityCost * (spiritualDamageBacklashEnabled() ? 2 : 1);
     if (configuredSpiritualityCost > currentSpirituality && !allowFixedSpiritualityCostToggle) {
         ui.notifications.warn(`This ${fixedSpiritualityCostLabel} costs ${configuredSpiritualityCost} Spirituality, but this character only has ${currentSpirituality}.`);
         return null;
@@ -841,7 +859,8 @@ export async function rollD10Pool({
         modifier,
         powerModifier = 0,
         selectedKey = null,
-        damagePenaltyReduction = 0
+        damagePenaltyReduction = 0,
+        formData = {}
     ) => {
         const effectiveSituationalModifier = modifier +
             (reposeSkillBonusActive && isAutomaticModifierEnabled("repose:eating") ? 1 : 0) +
@@ -877,10 +896,12 @@ export async function rollD10Pool({
             targetActor,
             targetAdjacent,
             isLossOfControlRoll,
+            isDeterminationRoll,
+            isStabilityRoll,
             isSequenceRoll,
             disabledModifierIds:disabledAutomaticModifierIds
         });
-        if (conditionModifiers.automaticFailure) return 0;
+        if (conditionModifiers.automaticFailure || getCurrentUntrainedAbilityRule(formData).automaticFailure) return 0;
         return Math.min(
             maxPool,
             Math.max(
@@ -898,8 +919,7 @@ export async function rollD10Pool({
                     (isAutomaticModifierEnabled("stability:pool") ? getStabilityPoolPenalty(actor, activeAttributeKey) : 0) +
                     (isAutomaticModifierEnabled("mythicalForm:recovery") ? getMythicalFormPhysicalPenalty(actor, activeAttributeKey) : 0) +
                     conditionModifiers.dice +
-                    (isSequenceRoll && isAutomaticModifierEnabled("stability:sequence") ? getSequenceStabilityPoolPenalty(actor) : 0) +
-                    (isAbilityRoll && showUntrained && !isAutomaticModifierEnabled("ability:untrained") ? 1 : 0)
+                    (isSequenceRoll && isAutomaticModifierEnabled("stability:sequence") ? getSequenceStabilityPoolPenalty(actor) : 0)
             )
         );
     };
@@ -912,8 +932,9 @@ export async function rollD10Pool({
     );
 
     let activeRollEffectsExpanded = false;
-    const getApplicableRollEffects = (selectedKey, spiritualitySpend = 0, determinationSpend = 0) => {
+    const getApplicableRollEffects = (selectedKey, spiritualitySpend = 0, determinationSpend = 0, formData = {}) => {
         const effects = [];
+        if (spiritualDamageBacklashPresent) effects.push({source:"Spiritual Damage", description:"This Beyonder Effect costs double Spirituality and has +2 difficulty for the rest of the scene."});
         if (spiritualitySpend > 0) {
             effects.push({source:"Spirituality", description:`-${spiritualitySpend} difficulty on this roll, subject to the overall reduction cap and difficulty floor.`});
         }
@@ -956,8 +977,9 @@ export async function rollD10Pool({
             });
         }
 
-        if (isAbilityRoll && showUntrained) {
-            effects.push({source:"Untrained Skill", description:"−1 die for using a Skill without points."});
+        const untrainedRule = getCurrentUntrainedAbilityRule(formData);
+        if (untrainedRule.kind !== "none") {
+            effects.push({source:untrainedRule.label, description:untrainedRule.description});
         }
 
         if (sizeRollModifier) {
@@ -1053,6 +1075,8 @@ export async function rollD10Pool({
             targetActor,
             targetAdjacent,
             isLossOfControlRoll,
+            isDeterminationRoll,
+            isStabilityRoll,
             isSequenceRoll
         });
         effects.push(...conditionModifiers.effects);
@@ -1148,10 +1172,11 @@ export async function rollD10Pool({
             const source = String(effect.source ?? "");
             const description = String(effect.description ?? "");
             if (source === "Wound Penalty") return "integrity:wound";
+            if (source === "Spiritual Damage") return "damage:spiritual-backlash";
             if (source === "Sanity Penalty" && description.startsWith("Stability reduces")) return "sanity:stability";
             if (source === "Mental Damage" && description.startsWith("Mental damage reduces")) return "sanity:mental-damage";
             if (source.startsWith("Mental Damage") && source !== "Mental Damage") return "condition:mental-damage";
-            if (source === "Untrained Skill") return "ability:untrained";
+            if (source === "Untrained Skill" || source === "Untrained Knowledge") return "ability:untrained";
             if (source === "Effect Maker Bonus") {
                 if (description.includes("difficulty")) return "effectMaker:difficulty";
                 if (description.includes("success")) return "effectMaker:successes";
@@ -1275,6 +1300,8 @@ export async function rollD10Pool({
             targetActor,
             targetAdjacent,
             isLossOfControlRoll,
+            isDeterminationRoll,
+            isStabilityRoll,
             isSequenceRoll,
             disabledModifierIds:disabledAutomaticModifierIds
         });
@@ -1282,6 +1309,7 @@ export async function rollD10Pool({
         if (typeof difficultyPenaltyResolver === "function") {
             additionalPenalty = Math.trunc(Number(difficultyPenaltyResolver(formData)) || 0);
         }
+        const untrainedRule = getCurrentUntrainedAbilityRule(formData);
         let otherReduction = 0;
         if (typeof difficultyReductionResolver === "function") {
             otherReduction = Math.max(0, Math.trunc(Number(difficultyReductionResolver(formData)) || 0));
@@ -1301,7 +1329,8 @@ export async function rollD10Pool({
             otherReduction +
             conditionModifiers.difficultyReduction +
             (reposeDeterminationBonusActive && isAutomaticModifierEnabled("repose:short-rest") ? 1 : 0);
-        const positivePenalty = Math.max(0, rollPenalty) + Math.max(0, additionalPenalty) +
+        const positivePenalty = Math.max(0, rollPenalty) + Math.max(0, additionalPenalty) + untrainedRule.difficultyPenalty +
+            (spiritualDamageBacklashEnabled() ? 2 : 0) +
             Math.max(0, situationalDifficultyValue) + Math.max(0, -signedPowerAdjustment) + conditionModifiers.difficultyPenalty +
             (isAutomaticModifierEnabled("target:cover") ? getTargetPositionDifficulty() : 0);
         const appliedReduction = Math.min(MAXIMUM_TOTAL_DIFFICULTY_REDUCTION, uncappedReduction);
@@ -1573,7 +1602,11 @@ export async function rollD10Pool({
                                     <div class="beyond-roll-pool-part beyond-roll-base beyond-roll-ability">
                                         <label data-selected-ability-label>${foundry.utils.escapeHTML(selectedAbilityOption?.label ?? "Ability")}</label>
                                         <output class="beyond-roll-number">${initialAbilityValue}</output>
-                                        <span class="beyond-roll-untrained" data-untrained-label ${showUntrained ? "" : "hidden"}>Untrained</span>
+                                        <span class="beyond-roll-untrained" data-untrained-label ${showUntrained ? "" : "hidden"}>${getCurrentUntrainedAbilityRule().label || "Untrained"}</span>
+                                        <label class="beyond-roll-common-knowledge" data-common-knowledge-row ${getEffectiveAbilityCategory() === "knowledges" && initialAbilityValue === 0 ? "" : "hidden"}>
+                                            <input type="checkbox" name="commonKnowledge" data-common-knowledge>
+                                            Common knowledge
+                                        </label>
                                         <input type="hidden" name="abilityValue" value="${initialAbilityValue}">
                                         <input type="hidden" name="basePool" value="${currentBasePool}">
                                     </div>
@@ -1638,7 +1671,7 @@ export async function rollD10Pool({
                             <div class="beyond-roll-resource-spend beyond-roll-optional-power-cost">
                                 <label>
                                     <input type="checkbox" name="payFixedSpiritualityCost" data-power-cost-toggle ${spiritualityCost > 0 ? "checked" : ""} ${configuredSpiritualityCost > currentSpirituality ? "disabled" : ""}>
-                                    Pay ${fixedSpiritualityCostLabel} cost (${configuredSpiritualityCost} Spirituality)
+                                    <span data-power-cost-label>Pay ${fixedSpiritualityCostLabel} cost (${configuredSpiritualityCost} Spirituality)</span>
                                 </label>
                                 <small>Uncheck this to use the Power without paying its Spirituality cost.</small>
                             </div>
@@ -1769,6 +1802,42 @@ export async function rollD10Pool({
             render: (event, dialog) => {
                 const root = dialog.element;
                 const effectsContainer = root.querySelector("[data-roll-effects-container]");
+                const updateSpiritualityCostFromAutomaticModifiers = () => {
+                    configuredSpiritualityCost = baseConfiguredSpiritualityCost * (spiritualDamageBacklashEnabled() ? 2 : 1);
+                    const powerCostToggle = root.querySelector("[data-power-cost-toggle]");
+                    if (powerCostToggle) {
+                        powerCostToggle.disabled = configuredSpiritualityCost > currentSpirituality;
+                        if (powerCostToggle.disabled) powerCostToggle.checked = false;
+                        spiritualityCost = powerCostToggle.checked ? configuredSpiritualityCost : 0;
+                    } else {
+                        spiritualityCost = configuredSpiritualityCost;
+                    }
+                    spiritualityAvailable = allowSpiritualitySpending
+                        ? Math.min(spiritualityInvestmentLimit, spiritualitySpendingLimit, Math.max(0, currentSpirituality - spiritualityCost))
+                        : 0;
+                    resourceSpendLimits.spiritualitySpent = spiritualityAvailable;
+                    resourceSpendValues.spiritualitySpent = Math.min(resourceSpendValues.spiritualitySpent, spiritualityAvailable);
+                    const spendHidden = root.querySelector('input[name="spiritualitySpent"]');
+                    const spendOutput = root.querySelector('[data-resource-value="spiritualitySpent"]');
+                    if (spendHidden) spendHidden.value = String(resourceSpendValues.spiritualitySpent);
+                    if (spendOutput) spendOutput.textContent = String(resourceSpendValues.spiritualitySpent);
+                    root.querySelectorAll('[data-resource-spend="spiritualitySpent"]').forEach(control => {
+                        const delta = Number(control.dataset.delta);
+                        control.disabled = delta < 0
+                            ? resourceSpendValues.spiritualitySpent <= 0
+                            : resourceSpendValues.spiritualitySpent >= spiritualityAvailable;
+                    });
+                    const note = root.querySelector("[data-power-cost-note]");
+                    if (note) note.textContent = `${spiritualityCost > 0
+                        ? `${fixedSpiritualityCostLabel} cost: ${spiritualityCost} Spirituality.`
+                        : `${fixedSpiritualityCostLabel} cost skipped.`}${allowSpiritualitySpending ? ` Available ${investmentOnlySpirituality ? "to invest" : "for difficulty reduction"}: ${spiritualityAvailable}.` : ""}`;
+                    const availableNote = root.querySelector("[data-spirituality-available-note]");
+                    if (availableNote) availableNote.textContent = investmentOnlySpirituality
+                        ? `Counts toward the crafting requirement; ${spiritualityAvailable} available`
+                        : `−1 difficulty each; ${spiritualityAvailable} available`;
+                    const costLabel = root.querySelector("[data-power-cost-label]");
+                    if (costLabel) costLabel.textContent = `Pay ${fixedSpiritualityCostLabel} cost (${configuredSpiritualityCost} Spirituality)`;
+                };
                 const bindRollEffectsDisclosure = () => {
                     root.querySelector("[data-active-roll-effects]")?.addEventListener("toggle", toggleEvent => {
                         activeRollEffectsExpanded = toggleEvent.currentTarget.open;
@@ -1783,7 +1852,8 @@ export async function rollD10Pool({
                     effectsContainer.innerHTML = getApplicableRollEffects(
                         selectedAttributeOption?.value ?? attributeKey,
                         investmentOnlySpirituality ? 0 : spiritualitySpend,
-                        determinationSpend
+                        determinationSpend,
+                        getCurrentFormValues()
                     );
                     bindRollEffectsDisclosure();
                     effectsContainer.querySelectorAll("[data-automatic-derived-modifier]").forEach(input => {
@@ -1792,6 +1862,7 @@ export async function rollD10Pool({
                             if (!id) return;
                             if (input.checked) disabledAutomaticModifierIds.delete(id);
                             else disabledAutomaticModifierIds.add(id);
+                            if (id === "damage:spiritual-backlash") updateSpiritualityCostFromAutomaticModifiers();
                             updateTotal();
                             updateDifficultyTotal();
                             updateDeterminationSpendAvailability();
@@ -1985,44 +2056,15 @@ export async function rollD10Pool({
                         modifier,
                         selectedPowerModifier,
                         selectedAttributeOption?.value ?? attributeKey,
-                        selectedPowerDamagePenaltyReduction
+                        selectedPowerDamagePenaltyReduction,
+                        getCurrentFormValues()
                     );
                 };
 
                 const powerCostToggle = root.querySelector("[data-power-cost-toggle]");
                 powerCostToggle?.addEventListener("change", () => {
                     spiritualityCost = powerCostToggle.checked ? configuredSpiritualityCost : 0;
-                    spiritualityAvailable = allowSpiritualitySpending
-                        ? Math.min(spiritualityInvestmentLimit, spiritualitySpendingLimit, Math.max(0, currentSpirituality - spiritualityCost))
-                        : 0;
-                    resourceSpendLimits.spiritualitySpent = spiritualityAvailable;
-                    resourceSpendValues.spiritualitySpent = Math.min(
-                        resourceSpendValues.spiritualitySpent,
-                        spiritualityAvailable
-                    );
-
-                    const spendHidden = root.querySelector('input[name="spiritualitySpent"]');
-                    const spendOutput = root.querySelector('[data-resource-value="spiritualitySpent"]');
-                    if (spendHidden) spendHidden.value = String(resourceSpendValues.spiritualitySpent);
-                    if (spendOutput) spendOutput.textContent = String(resourceSpendValues.spiritualitySpent);
-                    root.querySelectorAll('[data-resource-spend="spiritualitySpent"]').forEach(control => {
-                        const delta = Number(control.dataset.delta);
-                        control.disabled = delta < 0
-                            ? resourceSpendValues.spiritualitySpent <= 0
-                            : resourceSpendValues.spiritualitySpent >= spiritualityAvailable;
-                    });
-
-                    const note = root.querySelector("[data-power-cost-note]");
-                    if (note) {
-                        const availableDescription = investmentOnlySpirituality ? "to invest" : "for difficulty reduction";
-                        note.textContent = `${spiritualityCost > 0
-                            ? `${fixedSpiritualityCostLabel} cost: ${spiritualityCost} Spirituality.`
-                            : `${fixedSpiritualityCostLabel} cost skipped.`}${allowSpiritualitySpending ? ` Available ${availableDescription}: ${spiritualityAvailable}.` : ""}`;
-                    }
-                    const availableNote = root.querySelector("[data-spirituality-available-note]");
-                    if (availableNote) availableNote.textContent = investmentOnlySpirituality
-                        ? `Counts toward the crafting requirement; ${spiritualityAvailable} available`
-                        : `−1 difficulty each; ${spiritualityAvailable} available`;
+                    updateSpiritualityCostFromAutomaticModifiers();
                     updateTotal();
                     updateDifficultyTotal();
                     refreshActiveRollEffects();
@@ -2089,6 +2131,11 @@ export async function rollD10Pool({
                 root.querySelectorAll('input[name="difficultyChoice"]').forEach(input => {
                     input.addEventListener("change", updateDifficultyTotal);
                 });
+                root.querySelector("[data-common-knowledge]")?.addEventListener("change", () => {
+                    updateTotal();
+                    updateDifficultyTotal();
+                    refreshActiveRollEffects();
+                });
                 const updateSelectedPowerModifier = () => {
                     const selectedCheckboxes = [...root.querySelectorAll("[data-power-checkbox]:checked")];
                     selectedPowerIds = new Set(
@@ -2113,11 +2160,18 @@ export async function rollD10Pool({
                     if (powerAutomaticSuccessesOutput) powerAutomaticSuccessesOutput.textContent = selectedPowerAutomaticSuccesses > 0
                         ? `+${selectedPowerAutomaticSuccesses}`
                         : selectedPowerAutomaticSuccesses < 0 ? `-${Math.abs(selectedPowerAutomaticSuccesses)}` : "0";
-                    const categoryAdjustment = powerOptions.filter(power => selectedPowerIds.has(power.id)).reduce((total, power) => total + power.abilityCategoryAdjustment, 0);
-                    const baseUntrainedPenalty = abilityKeyText.startsWith("skills.") && initialAbilityValue === 0 ? -1 : 0;
-                    showUntrained = !ignoreUntrainedSkillPenalty && isAbilityRoll && baseUntrainedPenalty + categoryAdjustment < 0;
+                    const commonKnowledgeInput = root.querySelector("[data-common-knowledge]");
+                    const commonKnowledgeRow = root.querySelector("[data-common-knowledge-row]");
+                    const commonKnowledgeAvailable = getEffectiveAbilityCategory() === "knowledges" && initialAbilityValue === 0;
+                    if (commonKnowledgeRow) commonKnowledgeRow.hidden = !commonKnowledgeAvailable;
+                    if (!commonKnowledgeAvailable && commonKnowledgeInput) commonKnowledgeInput.checked = false;
+                    const currentUntrainedRule = getCurrentUntrainedAbilityRule(getCurrentFormValues());
+                    showUntrained = currentUntrainedRule.kind !== "none";
                     const untrainedLabel = root.querySelector("[data-untrained-label]");
-                    if (untrainedLabel) untrainedLabel.hidden = !showUntrained;
+                    if (untrainedLabel) {
+                        untrainedLabel.hidden = !showUntrained;
+                        untrainedLabel.textContent = currentUntrainedRule.label || "Untrained";
+                    }
                     updateDifficultyTotal();
 
                     if (powerModifierOutput) {
@@ -2265,7 +2319,8 @@ export async function rollD10Pool({
                     selectedAbilityOption = selected;
                     abilityKeyText = selected.value;
                     initialAbilityValue = selected.abilityValue;
-                    showUntrained = !ignoreUntrainedSkillPenalty && abilityKeyText.startsWith("skills.") && initialAbilityValue === 0;
+                    const currentUntrainedRule = getCurrentUntrainedAbilityRule(getCurrentFormValues());
+                    showUntrained = currentUntrainedRule.kind !== "none";
                     mythicProficiencyReduction = getMythicProficiencyDifficultyReduction(actor, abilityKeyText);
                     isSkillOrKnowledgeRoll = abilityKeyText.startsWith("skills.") || abilityKeyText.startsWith("knowledges.");
                     reposeSkillBonusActive = Boolean(eatingBonusPending && isSkillOrKnowledgeRoll && isOutsideCombat);
@@ -2297,10 +2352,18 @@ export async function rollD10Pool({
                     const abilityDisplay = root.querySelector(".beyond-roll-ability .beyond-roll-number");
                     const abilityHidden = root.querySelector('input[name="abilityValue"]');
                     const untrainedLabel = root.querySelector("[data-untrained-label]");
+                    const commonKnowledgeInput = root.querySelector("[data-common-knowledge]");
+                    const commonKnowledgeRow = root.querySelector("[data-common-knowledge-row]");
+                    const commonKnowledgeAvailable = getEffectiveAbilityCategory() === "knowledges" && initialAbilityValue === 0;
+                    if (commonKnowledgeRow) commonKnowledgeRow.hidden = !commonKnowledgeAvailable;
+                    if (!commonKnowledgeAvailable && commonKnowledgeInput) commonKnowledgeInput.checked = false;
                     if (abilityLabel) abilityLabel.textContent = selected.label;
                     if (abilityDisplay) abilityDisplay.textContent = String(initialAbilityValue);
                     if (abilityHidden) abilityHidden.value = String(initialAbilityValue);
-                    if (untrainedLabel) untrainedLabel.hidden = !showUntrained;
+                    if (untrainedLabel) {
+                        untrainedLabel.hidden = !showUntrained;
+                        untrainedLabel.textContent = currentUntrainedRule.label || "Untrained";
+                    }
                     if (baseDisplay) baseDisplay.textContent = String(currentBasePool);
                     if (baseHidden) baseHidden.value = String(currentBasePool);
                     if (attributeDisplay) attributeDisplay.textContent = String(currentAttributeValue);
@@ -2728,10 +2791,12 @@ export async function rollD10Pool({
         targetActor,
         targetAdjacent,
         isLossOfControlRoll,
+        isDeterminationRoll,
+        isStabilityRoll,
         isSequenceRoll,
         disabledModifierIds:disabledAutomaticModifierIds
     });
-    const automaticFailureReason = String(finalConditionModifiers.automaticFailure ?? "");
+    const automaticFailureReason = String(finalConditionModifiers.automaticFailure || getCurrentUntrainedAbilityRule(formData).automaticFailure || "");
     const mythicAttributeKey = isAbilityRoll ? selectedAttributeKey : attributeKey;
     const mythicAttributeScore = isAbilityRoll
         ? attributeValueValue
@@ -3080,7 +3145,7 @@ export async function rollD10Pool({
 
             </div>
 
-            ${selectedPowerModifiers.length ? `
+            ${getWorldSetting("activeRollModifierDetails") && selectedPowerModifiers.length ? `
                 <div class="beyond-roll-breakdown-powers">
                     ${selectedPowerModifiers.map(power => `
                         <div class="beyond-roll-stat">
@@ -3270,8 +3335,8 @@ export async function rollD10Pool({
 
         if (actor && (reposeDeterminationBonusActive || reposeSkillBonusActive)) {
             try {
-                if (reposeDeterminationBonusActive) await actor.unsetFlag("Beyond", "shortRestDeterminationPending");
-                if (reposeSkillBonusActive) await actor.unsetFlag("Beyond", "reposeSkillBonusPending");
+                if (reposeDeterminationBonusActive) await actor.unsetFlag("Beyond", ACTOR_FLAG_KEYS.shortRestDeterminationPending);
+                if (reposeSkillBonusActive) await actor.unsetFlag("Beyond", ACTOR_FLAG_KEYS.reposeSkillBonusPending);
             } catch (flagError) {
                 console.warn("Beyond | Could not clear a used rest benefit:", flagError);
             }

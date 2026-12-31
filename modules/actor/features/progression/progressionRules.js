@@ -1,9 +1,10 @@
-import {MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, MYTHICAL_FORM_RECOVERY_FLAG} from "../mysticism/mythicalCreatureForm.js";
+import {MYTHICAL_FORM_LOSS_CONTROL_PENALTY_FLAG, MYTHICAL_FORM_RECOVERY_FLAG, getMythicalCreatureForm} from "../mysticism/mythicalCreatureForm.js";
 import {getEffectiveBeyonderPowerVersion, normalizeIgnoreConditions} from "../../../models/beyonderPower.js";
 import {getSealedArtifactModifierSources} from "../../../models/advantage.js";
 import {getActiveTiedModifiers} from "../rolls/resourceModifiers.js";
 import {getSocialConditionEffects} from "../social/socialCombatRules.js";
 import {getSpiritualityMaximum as calculateSpiritualityMaximum} from "./spiritualityRules.js";
+import {getWorldSetting} from "../../../settings/worldSettings.js";
 
 export {getSpiritualityMaximum} from "./spiritualityRules.js";
 
@@ -139,13 +140,13 @@ function conditionActive(actor, conditionKey, enabled, ignoredLevels = null) {
 }
 
 const MENTAL_DAMAGE_CONDITION_STAGES = Object.freeze([
-    {minimum:0, name:"Clear", mentalPenalty:0, socialPenalty:0, effect:"No mental damage condition."},
-    {minimum:1, name:"Shaken", mentalPenalty:1, socialPenalty:1, effect:"−1 die on mental and social rolls."},
-    {minimum:2, name:"Confused", mentalPenalty:1, socialPenalty:1, effect:"−1 die on mental and social rolls."},
-    {minimum:3, name:"Fragmented", mentalPenalty:3, socialPenalty:2, effect:"−3 dice on mental rolls and −2 dice on social rolls."},
-    {minimum:4, name:"Alienated", mentalPenalty:4, socialPenalty:2, effect:"−4 dice on mental rolls and −2 dice on social rolls."},
-    {minimum:5, name:"Dissociated", mentalPenalty:5, socialPenalty:3, effect:"−5 dice on mental rolls and −3 dice on social rolls."},
-    {minimum:6, name:"Collapse", mentalPenalty:5, socialPenalty:3, effect:"Leaves the player's control; the Dissociated roll penalties remain."}
+    {minimum:0, name:"Clear", mentalPenalty:0, otherPenalty:0, effect:"No mental damage condition."},
+    {minimum:1, name:"Shaken", mentalPenalty:1, otherPenalty:1, effect:"−1 die on all rolls."},
+    {minimum:2, name:"Confused", mentalPenalty:1, otherPenalty:1, effect:"−1 die on all rolls."},
+    {minimum:3, name:"Fragmented", mentalPenalty:3, otherPenalty:2, effect:"−3 dice on Mental rolls and −2 dice on all other rolls."},
+    {minimum:4, name:"Alienated", mentalPenalty:4, otherPenalty:2, effect:"−4 dice on Mental rolls and −2 dice on all other rolls."},
+    {minimum:5, name:"Dissociated", mentalPenalty:5, otherPenalty:3, effect:"−5 dice on Mental rolls and −3 dice on all other rolls."},
+    {minimum:6, name:"Collapse", mentalPenalty:5, otherPenalty:3, effect:"Leaves the player's control; the Dissociated roll penalties remain."}
 ]);
 
 export function getMentalDamageCondition(level) {
@@ -161,9 +162,14 @@ export function getConditionRollModifiers(actor, {
     targetActor = null,
     targetAdjacent = false,
     isLossOfControlRoll = false,
+    isDeterminationRoll = false,
+    isStabilityRoll = false,
     isSequenceRoll = false,
     disabledModifierIds = []
 } = {}) {
+    if (!getWorldSetting("conditionRollPenalties")) {
+        return {dice:0, difficultyPenalty:0, difficultyReduction:0, automaticFailure:"", effects:[]};
+    }
     const own = actor?.system?.conditions ?? {};
     const physical = own.physical ?? {};
     const mental = own.mental ?? {};
@@ -192,7 +198,10 @@ export function getConditionRollModifiers(actor, {
     if (mentalDamage > 0 && !disabled.has("condition:mental-damage")) {
         const condition = getMentalDamageCondition(mentalDamage);
         const category = attributeCategory(attributeKey);
-        const penalty = category === "mental" ? condition.mentalPenalty : category === "social" ? condition.socialPenalty : 0;
+        const isMentalRoll = category === "mental" || isDeterminationRoll || isStabilityRoll ||
+            isLossOfControlRoll || context === "mentalDamageResistance" || context === "cogitation" ||
+            context === "cogitationRecovery";
+        const penalty = isMentalRoll ? condition.mentalPenalty : condition.otherPenalty;
         if (penalty > 0) {
             dice -= penalty;
             effects.push({source:`Mental Damage · ${condition.name}`, description:condition.effect});
@@ -310,6 +319,7 @@ export function getConditionActionBlockReason(actor, action = "action") {
     const integrityState = actor?.getFlag?.("Beyond", INTEGRITY_STATE_FLAG) ?? {};
     const ignoredLevels = collectConditionIgnoreLevels(actor);
     const hasAggravatedIntegrity = Math.max(0, Math.trunc(Number(actor?.system?.health?.damage?.aggravated) || 0)) > 0;
+    const mentalDamage = Math.max(0, Math.trunc(Number(actor?.system?.determination?.mentalDamage) || 0));
     const usesOnTheBrinkRules = actor?.type !== "Antagonist" || actor.system?.antagonist?.namedThreat !== false;
     const consciousAtZero = integrityState.awakeAfterBashing === true || (usesOnTheBrinkRules && integrityState.onTheBrink === true);
     if (integrityState.incapacitated === true || (getRemainingIntegrity(actor) === 0 && (!consciousAtZero || hasAggravatedIntegrity))) {
@@ -319,6 +329,7 @@ export function getConditionActionBlockReason(actor, action = "action") {
     if (conditionActive(actor, "physical.paralyzed", physical.paralyzed, ignoredLevels)) return "Paralyzed characters cannot act or react.";
     if (conditionActive(actor, "physical.stunned", physical.stunned, ignoredLevels)) return "Stunned characters cannot act or react until they act again.";
     if (conditionActive(actor, "mental.asleep", mental.asleep, ignoredLevels)) return "Sleeping characters cannot act or react.";
+    if (mentalDamage >= 6) return "Collapse: the player no longer controls this character; the Narrator decides their actions.";
     if (["action", "beyonderEffect"].includes(action) && conditionActive(actor, "mental.apathetic", mental.apathetic, ignoredLevels)) return "Apathetic characters can only react.";
     if (action === "beyonderEffect" && conditionActive(actor, "mental.confused", mental.confused, ignoredLevels)) return "Confused characters cannot cast a Beyonder Effect.";
     return "";
@@ -355,6 +366,7 @@ export function getInventoryMovementCapMeters(actor) {
 
 /** Current Load overage after carried containers add capacity. */
 export function getInventoryLoadOverage(actor) {
+    if (getMythicalCreatureForm(actor)) return 0;
     const items = Array.from(actor?.items ?? []);
     const strength = Math.max(0, Math.trunc(Number(actor?.system?.attributes?.physical?.strength?.value) || 0));
     const stamina = Math.max(0, Math.trunc(Number(actor?.system?.attributes?.physical?.stamina?.value) || 0));
@@ -405,13 +417,20 @@ export function getSequenceDifficultyPenalty(actor) {
     return transgressions !== null && transgressions >= 3 && transgressions <= 4 ? 1 : 0;
 }
 
+export function getActorSequencePoints(actor) {
+    const raw = actor?.system?.pathway?.sequence?.number;
+    if (raw === null || raw === undefined || raw === "") return 0;
+    const sequence = Number(raw);
+    return Number.isInteger(sequence) && sequence >= 0 && sequence <= 9 ? 10 - sequence : 0;
+}
+
 export function getLossOfControlRollRules(actor) {
     const rawSequence = actor?.system?.pathway?.sequence?.number;
     const sequenceNumber = rawSequence === null || rawSequence === undefined || rawSequence === ""
         ? null
         : Number(rawSequence);
     const hasSequence = Number.isInteger(sequenceNumber) && sequenceNumber >= 0 && sequenceNumber <= 9;
-    const sequencePoints = hasSequence ? 10 - sequenceNumber : null;
+    const sequencePoints = hasSequence ? getActorSequencePoints(actor) : null;
     const effectiveDetermination = getEffectiveDeterminationMax(actor);
     const determinationShortfall = sequencePoints === null
         ? 0

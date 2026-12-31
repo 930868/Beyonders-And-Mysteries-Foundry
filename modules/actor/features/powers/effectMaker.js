@@ -15,6 +15,7 @@ import {applyIntegrityHealing} from "../integrity/integrityRecovery.js";
 import {escapeHTML as escape} from "../../../utils.js";
 import {postConditionReminder} from "../combat/conditionReminders.js";
 import {DAMAGE_TYPE_OPTIONS} from "../../../models/damageTypes.js";
+import {EFFECT_MAKER_CONDITIONS} from "../combat/conditionCatalog.js";
 
 export {applyDamage};
 
@@ -30,6 +31,7 @@ export const EFFECT_MAKER_DEFAULT_STATE = {
     name:"",
     allocation:{damage:0, duration:0, targets:0, conditions:0, bonusDice:0, bonusDifficulty:0, bonusAutomatic:0},
     damageType:"bashing",
+    damageAggravated:false,
     conditionKey:"prone",
     burningMystical:false,
     sickMystical:false,
@@ -45,31 +47,7 @@ export const EFFECT_MAKER_ATTEMPTS = {
     farAbove: {difficulty:10, label:"Two or more Sequences above"}
 };
 
-export const EFFECT_MAKER_CONDITIONS = {
-    prone:{label:"Prone", severity:1, kind:"physical"},
-    slowed:{label:"Slowed", severity:1, kind:"physical"},
-    stunned:{label:"Stunned", severity:1, kind:"physical"},
-    deafened:{label:"Deafened", severity:1, kind:"physical"},
-    offGuard:{label:"Off-Guard", severity:1, kind:"physical"},
-    blinded:{label:"Blinded", severity:2, kind:"physical"},
-    silenced:{label:"Silenced", severity:2, kind:"physical"},
-    immobilized:{label:"Immobilized", severity:2, kind:"physical"},
-    frightened:{label:"Frightened", severity:2, kind:"mental"},
-    confused:{label:"Confused", severity:2, kind:"mental"},
-    burning:{label:"Burning", severity:2, kind:"physical"},
-    poisoned:{label:"Poisoned", severity:2, kind:"physical"},
-    bleeding:{label:"Bleeding", severity:2, kind:"physical"},
-    asleep:{label:"Asleep", severity:3, kind:"mental"},
-    charmed:{label:"Charmed", severity:3, kind:"mental"},
-    sick:{label:"Sick", severity:3, kind:"physical"},
-    exhausted:{label:"Exhausted", severity:3, kind:"physical"},
-    apathetic:{label:"Apathetic", severity:3, kind:"mental"},
-    paralyzed:{label:"Paralyzed", severity:4, kind:"physical"},
-    dominated:{label:"Dominated", severity:4, kind:"mental"},
-    possessed:{label:"Possessed", severity:5, kind:"mental"},
-    maddened:{label:"Maddened", severity:5, kind:"mental"},
-    petrified:{label:"Petrified", severity:5, kind:"physical"}
-};
+export {EFFECT_MAKER_CONDITIONS};
 
 export const EFFECT_MAKER_DURATIONS = [
     "Instantaneous",
@@ -163,6 +141,7 @@ export function prepareEffectMakerSheetContext({
                 ...DAMAGE_TYPE_OPTIONS,
                 {value:"healing", label:"Integrity healing"}
             ].map(option => ({...option, selected:option.value === effectMakerState.damageType})),
+            showSpecialDamageAggravated:["mental", "spiritual"].includes(effectMakerState.damageType),
             conditionOptions:availableConditions.map(option => ({
                 value:option.value,
                 label:option.label,
@@ -267,7 +246,7 @@ export function getEffectMakerDamageDescription(successes, type) {
     if (type === "aggravated") return `${count} level${count === 1 ? "" : "s"} of Aggravated damage.`;
     if (type === "mental" || type === "spiritual") return `${count} level${count === 1 ? "" : "s"} of ${type === "mental" ? "Mental" : "Spiritual"} damage.`;
     if (type === "healing") return `${Math.min(count, 5)} level${count === 1 ? "" : "s"} of Integrity healing.`;
-    const levels = count === 1 ? 1 : count * 2;
+    const levels = count * 2;
     return `${levels} level${levels === 1 ? "" : "s"} of ${type === "lethal" ? "Lethal" : "Bashing"} damage.`;
 }
 
@@ -743,7 +722,7 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
             let levels;
             if (["aggravated", "mental", "spiritual"].includes(damageType)) levels = allocation.damage;
             else if (damageType === "healing") levels = Math.min(5, allocation.damage);
-            else levels = allocation.damage === 1 ? 1 : allocation.damage * 2;
+            else levels = allocation.damage * 2;
             if (damageType === "healing") {
                 const damageState = target.system?.health?.damage ?? {};
                 let remaining = levels;
@@ -770,7 +749,7 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
                     summary.push(`${target.name}: their Mythical Creature Form is unaffected by this source.`);
                     continue;
                 }
-                const damageSummary = await applyDamage(target, levels, damageType, name || caster.name);
+                const damageSummary = await applyDamage(target, levels, damageType, name || caster.name, {aggravated:state.damageAggravated === true});
                 if (damageSummary === null) {
                     summary.push(`${target.name}: Damage was not applied because the immunity confirmation was cancelled.`);
                     continue;

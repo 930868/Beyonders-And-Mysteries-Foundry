@@ -118,7 +118,7 @@ export function getMythicalFormTokenSizeOptions(sequence) {
 }
 
 function tokenSizeInSquares(size) {
-    return ({Large:2, Huge:3, Colossal:4})[size] ?? null;
+    return ({Large:2, Huge:3, Colossal:6})[size] ?? null;
 }
 
 /** Resize the actor's prototype and all placed tokens, retaining their old dimensions for reversion. */

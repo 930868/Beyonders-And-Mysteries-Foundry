@@ -72,6 +72,7 @@
                 {{/each}}
             </select>
         </label>
+        <label class="effect-maker-aggravated-damage" {{#unless effectMaker.showSpecialDamageAggravated}}hidden{{/unless}}><input type="checkbox" data-effect-maker-field="damageAggravated" {{#if effectMaker.damageAggravated}}checked{{/if}}> Aggravated Mental/Spiritual damage</label>
         <p data-effect-maker-description="damage">{{effectMaker.damageDescription}}</p>
     </fieldset>
 

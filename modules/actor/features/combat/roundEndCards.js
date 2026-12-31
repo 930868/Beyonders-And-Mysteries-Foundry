@@ -10,6 +10,7 @@ import {getSpiritualityMaximum} from "../progression/progressionRules.js";
 import {getActiveTiedModifiers} from "../rolls/resourceModifiers.js";
 import {EFFECT_MAKER_ACTIVE_FLAG} from "../powers/effectMaker.js";
 import {escapeHTML as escape, safeCount as safeRound} from "../../../utils.js";
+import {registerCombatTurnChangeHandler} from "./combatTurnDispatcher.js";
 
 const processedCombatRounds = new Map();
 
@@ -98,7 +99,7 @@ export async function postEffectDurationSceneReminder(actor) {
 
 /** Post configured Power and Advantage reminders after each completed combat round. */
 export function initializeRoundEndCardHook() {
-    Hooks.on("combatTurnChange", async (combat, prior, current) => {
+    registerCombatTurnChangeHandler("round-end-reminders", async (combat, prior, current) => {
         if (!game.user.isGM) return;
         const activeGM = game.users.activeGM ?? Array.from(game.users ?? []).find(user => user.active && user.isGM);
         if (activeGM && activeGM.id !== game.user.id) return;

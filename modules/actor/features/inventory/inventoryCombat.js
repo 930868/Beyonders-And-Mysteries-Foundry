@@ -6,7 +6,7 @@ import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
 } from "../../../models/beyonderPower.js";
-import {getConditionActionBlockReason, getEffectiveDeterminationMax, getIntegrityPenalty, getUsableSpirituality, isConditionIgnored} from "../progression/progressionRules.js";
+import {getActorSequencePoints, getConditionActionBlockReason, getEffectiveDeterminationMax, getIntegrityPenalty, isConditionIgnored} from "../progression/progressionRules.js";
 import {getActorRollModifiers, getActorTiedResourceRollModifiers} from "../rolls/rollModifiers.js";
 import {escapeHTML as escape, safeCount} from "../../../utils.js";
 import {handleSocialTargetRequest} from "../social/socialCombat.js";
@@ -196,7 +196,6 @@ async function rollAttack(attacker, weapon, target, options, index) {
     const conditionPenalty = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === attributeKey)?.category === "physical"
         ? getIntegrityPenalty(attacker)
         : 0;
-    const untrainedPenalty = abilityKey.startsWith("skills.") && safeCount(ability.value) === 0 ? -1 : 0;
     const fastPenalty = options.attackCount > 1 ? -2 : 0;
     const improvisedPenalty = weapon.system.properties?.improvised === true ? -2 : 0;
     const rangeAdjustment = options.ranged && !options.throwWeapon
@@ -209,7 +208,7 @@ async function rollAttack(attacker, weapon, target, options, index) {
     return rollD10Pool({
         basePool:safeCount(ability.value),
         abilityValue:safeCount(ability.value),
-        sheetBonus:(Number(ability.bonus) || 0) + conditionPenalty + untrainedPenalty,
+        sheetBonus:(Number(ability.bonus) || 0) + conditionPenalty,
         situational:fastPenalty + improvisedPenalty,
         difficulty:6,
         label:`${attackName} vs. ${target?.name ?? "Target"}`,
@@ -226,7 +225,6 @@ async function rollAttack(attacker, weapon, target, options, index) {
         targetAdjacent:options.ranged && actorsAreAdjacent(attacker, target),
         rangePenalty:rangeAdjustment.penalty,
         rangePenaltyDescription:rangeAdjustment.description,
-        untrained:safeCount(ability.value) === 0,
         relevantPowers:getActorRollModifiers(attacker, abilityKey, attributeKey, "attack"),
         attributeSelector:{
             selected:attributeKey,
@@ -234,7 +232,7 @@ async function rollAttack(attacker, weapon, target, options, index) {
                 value:attributeKey,
                 label:BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === attributeKey)?.label ?? attributeKey,
                 attributeValue:safeCount(attribute.value),
-                sheetBonus:(Number(ability.bonus) || 0) + conditionPenalty + untrainedPenalty
+                sheetBonus:(Number(ability.bonus) || 0) + conditionPenalty
             }]
         }
     });
@@ -395,21 +393,22 @@ async function rollDamageResistance(actor, damageAfterArmor, source, damageType)
     const mental = damageType === "mental";
     const pool = mental
         ? getEffectiveDeterminationMax(actor)
-        : getUsableSpirituality(actor);
+        : getActorSequencePoints(actor);
     const result = await rollD10Pool({
         basePool:pool,
         difficulty:6,
-        label:`${mental ? "Determination" : "Spirituality"} Resistance (${source})`,
-        baseLabel:mental ? "Effective Determination" : "Current Spirituality",
+        label:`${mental ? "Determination" : "Sequence"} Resistance (${source})`,
+        baseLabel:mental ? "Effective Determination" : "Sequence Points",
         actor,
         maxPool:100,
         allowDifficultyEdit:false,
         allowWhenActionBlocked:true,
         isDeterminationRoll:mental,
+        isSequenceRoll:!mental,
         rollContext:mental ? "mentalDamageResistance" : "spiritualDamageResistance"
     });
     if (!result) return {cancelled:true};
-    return {successes:safeCount(result.successes), summary:`${mental ? "Determination" : "Spirituality"} resistance: ${safeCount(result.successes)} success${safeCount(result.successes) === 1 ? "" : "es"}.`};
+    return {successes:safeCount(result.successes), summary:`${mental ? "Determination" : "Sequence"} resistance: ${safeCount(result.successes)} success${safeCount(result.successes) === 1 ? "" : "es"}.`};
 }
 
 async function resolveDamageAtTarget(actor, payload) {
@@ -679,9 +678,8 @@ async function rollManeuverPool(actor, attributeKey, abilityKey, label, targetAc
     const attribute = getAttribute(actor, attributeKey);
     const ability = getAbility(actor, abilityKey);
     if (!attribute || !ability) return null;
-    const untrained = abilityKey.startsWith("skills.") && safeCount(ability.value) === 0;
     const physical = BEYONDER_POWER_ATTRIBUTE_OPTIONS.find(option => option.value === attributeKey)?.category === "physical";
-    const sheetBonus = (Number(ability.bonus) || 0) + (physical ? getIntegrityPenalty(actor) : 0) + (untrained ? -1 : 0);
+    const sheetBonus = (Number(ability.bonus) || 0) + (physical ? getIntegrityPenalty(actor) : 0);
     return rollD10Pool({
         basePool:safeCount(ability.value),
         abilityValue:safeCount(ability.value),
@@ -698,7 +696,6 @@ async function rollManeuverPool(actor, attributeKey, abilityKey, label, targetAc
         rollContext,
         targetActor,
         sequenceOpponent:targetActor,
-        untrained,
         relevantPowers:getActorRollModifiers(actor, abilityKey, attributeKey),
         attributeSelector:{selected:attributeKey, options:[{
             value:attributeKey,

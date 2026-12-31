@@ -7,6 +7,7 @@ import {
 import {getApplicableAdvantageRollModifiers} from "../../../models/advantage.js";
 import {getConditionActionBlockReason, getIntegrityPenalty, isConditionIgnored} from "../progression/progressionRules.js";
 import {resetCombatTurnStatusForCombat} from "./combatTurnStatus.js";
+import {ACTOR_FLAG_KEYS} from "../actorStateKeys.js";
 
 const SUPPORTED_ACTOR_TYPES = new Set(["Beyonder", "Antagonist"]);
 const INITIATIVE_ABILITY_KEY = "talents.Initiative";
@@ -132,8 +133,8 @@ export class BeyondCombat extends foundry.documents.Combat {
         const bDexterity = Number(b.actor?.system?.attributes?.physical?.dexterity?.value) || 0;
         if (aDexterity !== bDexterity) return bDexterity - aDexterity;
 
-        const aCoinFlip = Number(a.getFlag("Beyond", "initiativeTieBreak"));
-        const bCoinFlip = Number(b.getFlag("Beyond", "initiativeTieBreak"));
+        const aCoinFlip = Number(a.getFlag("Beyond", ACTOR_FLAG_KEYS.initiativeTieBreak));
+        const bCoinFlip = Number(b.getFlag("Beyond", ACTOR_FLAG_KEYS.initiativeTieBreak));
         if (Number.isFinite(aCoinFlip) && Number.isFinite(bCoinFlip) && aCoinFlip !== bCoinFlip) {
             return bCoinFlip - aCoinFlip;
         }

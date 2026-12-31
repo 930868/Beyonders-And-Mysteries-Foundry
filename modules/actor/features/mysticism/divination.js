@@ -1,4 +1,5 @@
 import {evaluateSuccesses} from "../../../rolls/rollMath.js";
+import {getWorldSetting} from "../../../settings/worldSettings.js";
 
 export const DIVINATION_PENDING_FLAG = "divinationResolution";
 
@@ -107,7 +108,6 @@ function getStoredDiceTerms(roll) {
 
 export async function createDivinationGMRequest(actor, {method, question, baseDifficulty, rollResult}) {
     const gms = Array.from(game.users ?? []).filter(user => user.isGM).map(user => user.id);
-    if (!gms.length) throw new Error("No GM account is available to resolve the hidden anti-divination adjustment.");
     if (!rollResult?.roll || !Array.isArray(rollResult.roll.dice)) throw new Error("The divination roll did not return usable dice results.");
 
     const selectedMethod = DIVINATION_METHODS.find(option => option.value === method) ?? DIVINATION_METHODS[0];
@@ -118,6 +118,34 @@ export async function createDivinationGMRequest(actor, {method, question, baseDi
         : null;
     const baseResult = evaluateSuccesses({dice:diceTerms}, baseDifficulty, {mythicExplodingTermIndex});
     const automaticSuccesses = Math.trunc(Number(rollResult.successes) || 0) - baseResult.successes;
+    if (!getWorldSetting("antiDivination")) {
+        const successes = Math.max(0, baseResult.successes + automaticSuccesses);
+        const timestamp = Date.now();
+        const description = getDivinationSuccessDescription(successes);
+        const history = Array.from(actor.system.mysticism?.divination?.history ?? []).map(entry => ({
+            id:String(entry.id ?? ""),
+            method:String(entry.method ?? ""),
+            question:String(entry.question ?? ""),
+            successes:Math.trunc(Number(entry.successes) || 0),
+            description:String(entry.description ?? ""),
+            timestamp:Math.max(0, Math.trunc(Number(entry.timestamp) || 0))
+        }));
+        history.push({id:foundry.utils.randomID(), method:selectedMethod.label, question:selectedQuestion.label, successes, description, timestamp});
+        await actor.update({
+            "system.mysticism.divination.resultAvailable":true,
+            "system.mysticism.divination.resultSuccesses":successes,
+            "system.mysticism.divination.resultDescription":description,
+            "system.mysticism.divination.resultQuestion":selectedQuestion.label,
+            "system.mysticism.divination.resultMethod":selectedMethod.label,
+            "system.mysticism.divination.resultTimestamp":timestamp,
+            "system.mysticism.divination.history":history
+        });
+        return ChatMessage.create({
+            speaker:ChatMessage.getSpeaker({actor}),
+            content:`<section class="beyond-divination-result-card"><h3>Divination resolved</h3><p>${escapeHTML(selectedMethod.label)} · ${escapeHTML(selectedQuestion.label)}</p><p>${successes} success${successes === 1 ? "" : "es"}: ${escapeHTML(description)}</p></section>`
+        });
+    }
+    if (!gms.length) throw new Error("No GM account is available to resolve the hidden anti-divination adjustment.");
     const request = {
         id:foundry.utils.randomID(),
         actorUuid:actor.uuid,
@@ -230,6 +258,12 @@ async function resolveDivinationMessage(message, html) {
                 content:`<section class="beyond-divination-gm-prompt"><h3>Divination resolved</h3><p>${escapeHTML(actor.name)} · ${escapeHTML(questionLabel)}</p><p>${forceFailure ? "The Narrator forced a failure." : `Adjustment applied: +${adjustment} difficulty. Final difficulty: ${finalDifficulty}.`}</p><p>${successes} success${successes === 1 ? "" : "es"}: ${escapeHTML(getDivinationSuccessDescription(successes))}</p></section>`,
                 [`flags.Beyond.${DIVINATION_PENDING_FLAG}`]:{...latestRequest, resolved:true, resolvedAt:Date.now(), resolvedBy:game.user.id}
             });
+            if (getWorldSetting("revealAntiDivination")) {
+                await ChatMessage.create({
+                    speaker:{alias:"Divination Resolution"},
+                    content:`<section class="beyond-divination-result-card"><h3>Anti-divination adjustment</h3><p>${escapeHTML(actor.name)} · ${escapeHTML(questionLabel)}</p><p>${forceFailure ? "The Narrator forced a failure." : `+${adjustment} difficulty (final difficulty ${finalDifficulty}).`}</p></section>`
+                });
+            }
             ui.notifications.info(`Divination result saved to ${actor.name}'s sheet.`);
         } catch (error) {
             console.error("Beyond | Could not resolve divination", error);

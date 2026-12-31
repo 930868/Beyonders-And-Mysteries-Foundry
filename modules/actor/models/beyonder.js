@@ -11,7 +11,12 @@ export class BeyonderData extends BaseActor {
                 convergence:new fields.SchemaField({
                     looseCharacteristics:new fields.NumberField({required:true, integer:true, min:0, initial:0}),
                     bearingUniqueness:new fields.BooleanField({required:true, initial:false}),
-                    bearingSefirah:new fields.BooleanField({required:true, initial:false})
+                    bearingSefirah:new fields.BooleanField({required:true, initial:false}),
+                    rollUsed:new fields.BooleanField({required:true, initial:false}),
+                    ritualBonusHistory:new fields.ArrayField(
+                        new fields.NumberField({required:true, integer:true, min:0, initial:0}),
+                        {initial:[]}
+                    )
                 }),
                 divination:new fields.SchemaField({
                     method:new fields.StringField({

@@ -212,6 +212,8 @@
                         <span>{{mentalDamage}} / 6</span>
                     </div>
                     {{#if mentalDamage}}<div class="mental-damage-condition"><strong>{{mentalDamageCondition.name}}</strong> · {{mentalDamageCondition.effect}}</div>{{/if}}
+                    {{#if mentalDamageAggravated}}<small>{{mentalDamageAggravated}} Aggravated levels do not recover through ordinary sleep or Cogitation.</small>{{/if}}
+                    <button type="button" data-mental-damage-cogitation {{#unless canCogitateMentalRecovery}}disabled{{/unless}} {{#unless editable}}disabled{{/unless}}>Cogitate to Recover</button>
                 </section>
             </div>
             <div class="spirituality">

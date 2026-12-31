@@ -13,6 +13,7 @@ import {
 } from "../../../models/beyonderPower.js";
 import {safeCount} from "../../../utils.js";
 import {postConditionReminder} from "../combat/conditionReminders.js";
+import {registerCombatTurnChangeHandler} from "../combat/combatTurnDispatcher.js";
 
 const pendingBrinkRolls = new Set();
 const pendingHealthUpdates = new Map();
@@ -451,7 +452,7 @@ export function initializeIntegrityConsequences() {
         });
     });
 
-    Hooks.on("combatTurnChange", async (combat, prior, current) => {
+    registerCombatTurnChangeHandler("on-the-brink-turn-roll", async (combat, prior, current) => {
         const currentTurn = current?.combatant ? current : current?.turns?.[Number(current?.turn) || 0];
         const combatant = currentTurn?.combatant ??
             (currentTurn?.actor ? currentTurn : null) ??

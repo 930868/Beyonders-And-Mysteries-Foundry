@@ -6,6 +6,7 @@
                     <span>Current Level</span>
                     <strong data-convergence-current-level>{{convergence.currentLevel}}</strong>
                 </div>
+                {{#if convergence.ritualBonus}}<small class="convergence-ritual-bonus">+{{convergence.ritualBonus}} from recent high-gap rituals</small>{{/if}}
                 <div class="convergence-fields">
                     <div class="convergence-field">
                         <span>From Sequence</span>
@@ -35,7 +36,7 @@
                     </label>
                 </div>
                 <p class="convergence-roll-rule">Roll Wisdom + Occult + Current Level at difficulty 6.</p>
-                <button type="button" class="convergence-roll-button" data-convergence-roll {{#unless editable}}disabled{{/unless}}>Convergence Roll</button>
+                <button type="button" class="convergence-roll-button" data-convergence-roll {{#unless convergence.canRoll}}disabled{{/unless}}>Convergence Roll</button>
             </section>
             <section class="beyonder-power-list mysticism-ritual" data-view-state-key="mysticism-ritual">
                 <h2>Ritualistic Magic</h2>

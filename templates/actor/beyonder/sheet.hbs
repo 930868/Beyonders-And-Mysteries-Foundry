@@ -7,7 +7,7 @@
     <div class="sheet-quick-actions">
         <div class="sheet-primary-actions">
             <button type="button" class="interlude-button" data-open-page="interlude">Interlude</button>
-            <section class="sheet-rule-controls" aria-label="Combat rules">
+            {{#if advantageousSequenceRuleAvailable}}<section class="sheet-rule-controls" aria-label="Combat rules">
                 <label class="sheet-rule-toggle">
                     <input type="checkbox" data-advantageous-sequences-toggle
                         data-tooltip="When your Sequence is more advanced, its Sequence Point difference adds automatic successes to rolls."
@@ -23,7 +23,7 @@
                         {{/each}}
                     </select>
                 {{/if}}
-            </section>
+            </section>{{/if}}
         </div>
         <div class="sheet-rest-actions">
             <button type="button" data-sheet-action="scene">Scene</button>
@@ -95,7 +95,7 @@
             </label>
 
             <label class="experience">
-                <input type="number" name="system.details.totalExperience" value="{{system.details.totalExperience}}" min="0" {{#unless editable}}disabled{{/unless}}>
+                <input type="number" name="system.details.totalExperience" value="{{system.details.totalExperience}}" min="0" {{#unless experienceEditable}}disabled{{/unless}}>
                 Total Experience
             </label>
         </div>

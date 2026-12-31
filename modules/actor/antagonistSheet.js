@@ -248,15 +248,6 @@ export class AntagonistSheet extends BeyonderSheet {
             ui.notifications.warn("That Ability is not available on this actor.");
             return;
         }
-        if (abilityKey && abilityCategory === "knowledges" && Number(ability.value) === 0) {
-            this._saveScrollPosition();
-            await ChatMessage.create({
-                speaker:ChatMessage.getSpeaker({actor:this.actor}),
-                content:`<div class="beyond-roll-card beyond-auto-failure"><div class="beyond-roll-header"><h2>${escapeHTML(label)}</h2></div><div class="beyond-roll-successes automatic-failure"><span>RESULT</span><strong>Automatic Failure</strong><span>No points in this Knowledge</span></div></div>`
-            });
-            return;
-        }
-
         if (!abilityKey) {
             await rollD10Pool({
                 basePool:Math.max(0, Math.trunc(Number(pool) || 0)),
@@ -278,10 +269,8 @@ export class AntagonistSheet extends BeyonderSheet {
         }
         const physicalPenalty = attributeOption.category === "physical" ? getIntegrityPenalty(this.actor) : 0;
         const attributeBonus = Number(ability.bonus) || 0;
-        const untrained = Number(ability.value) === 0;
-        const untrainedPenalty = abilityCategory === "skills" && untrained ? -1 : 0;
         const extraDice = Math.trunc(Number(additionalDice) || 0);
-        const rollSheetBonus = attributeBonus + physicalPenalty + untrainedPenalty + extraDice;
+        const rollSheetBonus = attributeBonus + physicalPenalty + extraDice;
         const relevantPowers = this.actor.items
             .filter(item => item.type === "BeyonderPower")
             .map(item => {
@@ -320,7 +309,6 @@ export class AntagonistSheet extends BeyonderSheet {
             abilityValue:Number(ability.value) || 0,
             abilityKey,
             attributeKey,
-            untrained,
             attributeSelector:{
                 selected:attributeKey,
                 options:[{

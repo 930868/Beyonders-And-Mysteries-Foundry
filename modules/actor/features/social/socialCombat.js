@@ -4,6 +4,8 @@ import {getEffectiveDeterminationMax, getIntegrityPenalty, isConditionIgnored} f
 import {getComposureTrack} from "./socialCombatRules.js";
 import {BEYONDER_POWER_ABILITY_OPTIONS, BEYONDER_POWER_ATTRIBUTE_OPTIONS} from "../../../models/beyonderPower.js";
 import {escapeHTML as escape, safeCount} from "../../../utils.js";
+import {getConditionDefinition} from "../combat/conditionCatalog.js";
+import {getWorldSetting} from "../../../settings/worldSettings.js";
 
 const ATTRIBUTE_LABELS = Object.fromEntries(BEYONDER_POWER_ATTRIBUTE_OPTIONS.map(option => [option.value, option.label]));
 const ABILITY_LABELS = Object.fromEntries(BEYONDER_POWER_ABILITY_OPTIONS.map(option => [option.value, option.label]));
@@ -43,10 +45,8 @@ export const SOCIAL_CONDITION_OPTIONS = [
     {key:"outraged", label:"Outraged", description:"+2 dice on Provocation and Coercion attacks; −3 dice on all defenses and Etiquette; cannot withdraw. Ends at scene end or when the attacker fails publicly / becomes Discredited."}
 ];
 
-const SOCIAL_CONDITION_KEYS = new Set(SOCIAL_CONDITION_OPTIONS.map(option => option.key));
-
 function conditionIsActive(actor, key) {
-    return SOCIAL_CONDITION_KEYS.has(key) && actor?.system?.conditions?.social?.[key] === true && !isConditionIgnored(actor, `social.${key}`);
+    return getConditionDefinition(key)?.category === "social" && actor?.system?.conditions?.social?.[key] === true && !isConditionIgnored(actor, `social.${key}`);
 }
 function backgroundRating(background) {
     const legendary = safeCount(background?.legendary);
@@ -131,15 +131,6 @@ async function rollSocialPool(actor, {attributeKey, abilityKey, basePool, label,
         ui.notifications.warn(`${actor.name} is missing the Attribute or Ability needed for this social roll.`);
         return null;
     }
-    const selectedAbility = abilityKey ? ability(actor, abilityKey) : null;
-    if (abilityKey?.startsWith("knowledges.") && selectedAbility && safeCount(selectedAbility.value) === 0) {
-        await ChatMessage.create({
-            speaker:ChatMessage.getSpeaker({actor}),
-            content:`<div class="beyond-roll-card beyond-auto-failure"><div class="beyond-roll-header"><h2>${escape(label)}</h2></div><div class="beyond-roll-successes automatic-failure"><span>RESULT</span><strong>Automatic Failure</strong><span>No points in this Knowledge</span></div></div>`
-        });
-        return {successes:0, automaticFailure:true};
-    }
-    const untrainedSkillPenalty = abilityKey?.startsWith("skills.") && selectedAbility && safeCount(selectedAbility.value) === 0 ? 1 : 0;
     let abilitySelector = null;
     let attributeSelector = pool.attributeSelector ?? null;
     if (Array.isArray(poolChoices) && poolChoices.length) {
@@ -154,15 +145,14 @@ async function rollSocialPool(actor, {attributeKey, abilityKey, basePool, label,
         ...pool,
         difficulty,
         situational,
-        situationalDifficulty:untrainedSkillPenalty,
         label,
         baseLabel:isDetermination ? "Maximum Determination" : "Base Pool",
         bonusLabel:"Sheet Bonus",
         actor,
         maxPool:100,
         allowDifficultyEdit,
-        ignoreUntrainedSkillPenalty:true,
-        untrained:false,
+        ignoreUntrainedSkillPenalty:false,
+        untrained:pool.untrained === true,
         abilityKey:abilityKey ?? null,
         rollContext,
         targetActor,
@@ -193,13 +183,35 @@ export async function rollSocialInitiative(actor) {
             ["manipulation", "talents.Subterfuge"]
         ]
     });
+    if (result && !getWorldSetting("socialCombatTracker")) return result;
     if (result) await actor.update({
         "system.socialCombat.initiativeSuccesses":safeCount(result.successes),
+        "system.socialCombat.initiativePresence":safeCount(actor.system?.attributes?.social?.presence?.value),
         "system.socialCombat.active":true,
         "system.socialCombat.round":1,
         "system.socialCombat.mainActionUsed":false,
         "system.socialCombat.reactionUsed":false
     });
+    if (result) {
+        const ownSuccesses = safeCount(result.successes);
+        const ownPresence = safeCount(actor.system?.attributes?.social?.presence?.value);
+        const ties = Array.from(game.actors ?? []).filter(other => other.id !== actor.id &&
+            other.system?.socialCombat?.active === true &&
+            safeCount(other.system?.socialCombat?.initiativeSuccesses) === ownSuccesses);
+        if (ties.length) {
+            const results = ties.map(other => {
+                const otherPresence = safeCount(other.system?.socialCombat?.initiativePresence ?? other.system?.attributes?.social?.presence?.value);
+                if (ownPresence === otherPresence) return `${escape(other.name)}: tied Presence ${ownPresence}; reroll between the tied characters.`;
+                return ownPresence > otherPresence
+                    ? `${escape(other.name)}: Presence ${otherPresence}; ${escape(actor.name)} wins the tie.`
+                    : `${escape(other.name)}: Presence ${otherPresence}; ${escape(other.name)} wins the tie.`;
+            });
+            await ChatMessage.create({
+                speaker:{alias:"Social Initiative"},
+                content:`<div class="beyond-roll-card"><div class="beyond-roll-header"><h2>Social Initiative Tie</h2></div><p>Tied at ${ownSuccesses} successes. Presence breaks the tie.</p><ul>${results.map(text => `<li>${text}</li>`).join("")}</ul></div>`
+            });
+        }
+    }
     return result;
 }
 
