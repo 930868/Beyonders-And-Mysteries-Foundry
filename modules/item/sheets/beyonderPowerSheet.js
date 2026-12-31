@@ -79,6 +79,7 @@ import {
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
 import {promptTiedItemConfiguration} from "../tiedItemDialog.js";
+import {refreshExistingTiedItem, syncConditionalTiedItems} from "../../actor/features/inventory/tiedItems.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ItemSheetV2} = foundry.applications.sheets;
@@ -3251,14 +3252,30 @@ export class BeyonderPowerSheet extends HandlebarsApplicationMixin(ItemSheetV2) 
         const configured = await promptTiedItemConfiguration(current, "Configure Tied Item");
         if (!configured) return;
         this._saveScrollPosition();
-        if (kind === "direct") {
-            await this._saveTiedItemForVersion(version, configured);
-        } else if (kind === "resource") {
-            tiedModifiers[tiedIndex] = {...tied, tiedItem:configured};
-            await this._updateNewResource(version, {tiedModifiers});
-        } else if (kind === "toggle") {
-            tied.tiedItem = configured;
-            await this._saveTogglesForVersion(version, toggles);
+        try {
+            if (kind === "direct") {
+                await this._saveTiedItemForVersion(version, configured);
+            } else if (kind === "resource") {
+                tiedModifiers[tiedIndex] = {...tied, tiedItem:configured};
+                await this._updateNewResource(version, {tiedModifiers});
+            } else if (kind === "toggle") {
+                tied.tiedItem = configured;
+                await this._saveTogglesForVersion(version, toggles);
+            }
+            const actor = this.item.parent;
+            if (actor?.createEmbeddedDocuments) {
+                if (kind === "direct") {
+                    const sequence = version === "base"
+                        ? Number(this.item.system.sequence)
+                        : Number(this.item.system.upgrades?.[Number(version)]?.sequence);
+                    await refreshExistingTiedItem(actor, configured, `direct:${this.item.id}:${sequence}`);
+                } else {
+                    await syncConditionalTiedItems(actor);
+                }
+            }
+        } catch (error) {
+            console.error("Beyond | Could not save Tied Item configuration", error);
+            ui.notifications.error("Could not save this Tied Item.");
         }
     }
 

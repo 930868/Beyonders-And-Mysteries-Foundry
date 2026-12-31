@@ -61,13 +61,48 @@ function makeItemData(settings, grantKey, conditional) {
     };
 }
 
+async function updateGrantedTiedItem(existing, data) {
+    const existingSystem = existing.system ?? {};
+    const system = {
+        ...data.system,
+        ...(existingSystem.carried === undefined ? {} : {carried:existingSystem.carried})
+    };
+    if (data.type === "Weapon") {
+        const remainingShots = Number(existingSystem.shotsRemaining);
+        system.shotsRemaining = Math.min(
+            Math.max(1, Math.trunc(Number(data.system.shots) || 1)),
+            Number.isFinite(remainingShots)
+                ? Math.max(0, Math.trunc(remainingShots))
+                : Math.max(1, Math.trunc(Number(data.system.shots) || 1))
+        );
+        system.jammed = existingSystem.jammed === true;
+    } else if (data.type === "Armor" && existingSystem.equipped !== undefined) {
+        system.equipped = existingSystem.equipped;
+    }
+    await existing.update({name:data.name, system});
+    return existing;
+}
+
+/** Refresh an already-granted copy without creating one when none exists. */
+export async function refreshExistingTiedItem(actor, settings, grantKey, {conditional = false} = {}) {
+    if (!actor?.items || !String(grantKey ?? "")) return null;
+    const data = makeItemData(settings, String(grantKey), conditional);
+    if (!data) return null;
+    const existing = Array.from(actor.items).find(item => item.flags?.Beyond?.[TIED_ITEM_FLAG]?.key === String(grantKey));
+    if (!existing) return null;
+    if (existing.type === data.type) return updateGrantedTiedItem(existing, data);
+    await actor.deleteEmbeddedDocuments("Item", [existing.id]);
+    const [created] = await actor.createEmbeddedDocuments("Item", [data]);
+    return created ?? null;
+}
+
 /** Add one configured Tied Item to an actor. A source key prevents duplicate copies. */
 export async function grantTiedItem(actor, settings, grantKey, {conditional = false} = {}) {
     if (!actor?.createEmbeddedDocuments || !String(grantKey ?? "")) return null;
     const data = makeItemData(settings, String(grantKey), conditional);
     if (!data) return null;
     const existing = Array.from(actor.items ?? []).find(item => item.flags?.Beyond?.[TIED_ITEM_FLAG]?.key === String(grantKey));
-    if (existing) return existing;
+    if (existing) return refreshExistingTiedItem(actor, settings, grantKey, {conditional});
     const [created] = await actor.createEmbeddedDocuments("Item", [data]);
     return created ?? null;
 }

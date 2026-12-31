@@ -77,6 +77,7 @@ import {
     cloneSheetData as cloneData
 } from "../modifierSheetHelpers.js";
 import {promptTiedItemConfiguration} from "../tiedItemDialog.js";
+import {refreshExistingTiedItem, syncConditionalTiedItems} from "../../actor/features/inventory/tiedItems.js";
 
 const {HandlebarsApplicationMixin} = foundry.applications.api;
 const {ItemSheetV2} = foundry.applications.sheets;
@@ -1249,6 +1250,11 @@ export class AdvantageSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
             } else if (kind === "toggle") {
                 tied.tiedItem = configured;
                 await this.item.update({"system.toggles":normalizePowerToggles(toggles), "system.togglesConfigured":true});
+            }
+            const actor = this.item.parent;
+            if (actor?.createEmbeddedDocuments) {
+                if (kind === "direct") await refreshExistingTiedItem(actor, configured, `direct:${this.item.id}:`);
+                else await syncConditionalTiedItems(actor);
             }
         } catch (error) {
             console.error("Beyond | Could not save Tied Item configuration", error);

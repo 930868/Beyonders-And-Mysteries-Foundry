@@ -31,7 +31,7 @@ export async function promptTiedItemConfiguration(current = null, title = "Confi
         content:`
             <div class="tied-item-editor">
                 <div class="form-group"><label>Item type</label><select name="itemType">${itemTypeOptions}</select></div>
-                <div class="form-group"><label>Name</label><input type="text" name="name" maxlength="100" value="${escape(item.name)}" required></div>
+                <div class="form-group"><label>Name</label><input type="text" name="name" maxlength="100" value="${escape(item.name)}"></div>
                 <div class="form-group"><label>Slots</label><input type="number" name="slots" min="0" max="100" step="1" value="${item.slots}"></div>
                 <div class="form-group"><label>Description</label><textarea name="description" rows="3">${escape(item.description)}</textarea></div>
                 <details><summary>Weapon details</summary>
@@ -51,7 +51,9 @@ export async function promptTiedItemConfiguration(current = null, title = "Confi
                     <div class="form-group"><label>Minimum Strength</label><input type="number" name="minimumStrength" min="0" max="10" step="1" value="${item.minimumStrength}"></div>
                 </details>
             </div>
-        `
+        `,
+        ok:{label:"Save Item"},
+        reject:{label:"Cancel"}
     });
     if (!result) return null;
     const protection = Object.fromEntries(DAMAGE_TYPE_OPTIONS.map(option => [
