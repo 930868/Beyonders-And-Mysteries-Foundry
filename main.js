@@ -1,7 +1,9 @@
 import {BeyonderData} from "./modules/actor/models/beyonder.js";
 import {AntagonistData} from "./modules/actor/models/antagonist.js";
+import {ShipData} from "./modules/actor/models/ship.js";
 import {BeyonderSheet} from "./modules/actor/beyonderSheet.js";
 import {AntagonistSheet} from "./modules/actor/antagonistSheet.js";
+import {ShipSheet} from "./modules/actor/shipSheet.js";
 import {PathwayItemData} from "./modules/models/pathwayItem.js";
 import {PathwayItemSheet} from "./modules/item/sheets/pathwayItemSheet.js";
 import {BeyonderPowerData, getPathwaySymbolIcon} from "./modules/models/beyonderPower.js";
@@ -155,7 +157,18 @@ Hooks.once("init", () => {
     CONFIG.Actor.dataModels = {
         ...CONFIG.Actor.dataModels,
         Beyonder: BeyonderData,
-        Antagonist: AntagonistData
+        Antagonist: AntagonistData,
+        Ship: ShipData
+    };
+    CONFIG.Actor.typeLabels = {
+        ...CONFIG.Actor.typeLabels,
+        Beyonder:"Beyonder",
+        Antagonist:"Antagonist",
+        Ship:"Ship"
+    };
+    CONFIG.Actor.typeIcons = {
+        ...CONFIG.Actor.typeIcons,
+        Ship:"fa-solid fa-ship"
     };
     CONFIG.Combat.documentClass = BeyondCombat;
     CONFIG.Token.rulerClass = BeyondTokenRuler;
@@ -218,6 +231,15 @@ Hooks.once("init", () => {
         }
     );
     foundry.applications.apps.DocumentSheetConfig.registerSheet(
+        foundry.documents.Actor,
+        game.system.id,
+        ShipSheet,
+        {
+            types:["Ship"],
+            makeDefault:true
+        }
+    );
+    foundry.applications.apps.DocumentSheetConfig.registerSheet(
         foundry.documents.Item,
         game.system.id,
         PathwayItemSheet,
@@ -269,6 +291,7 @@ Hooks.once("init", () => {
 
     console.log("Beyond | BeyonderSheet registered", BeyonderSheet);
     console.log("Beyond | AntagonistSheet registered", AntagonistSheet);
+    console.log("Beyond | ShipSheet registered", ShipSheet);
     console.log("Beyond | BeyonderPowerSheet registered", BeyonderPowerSheet);
     console.log("Beyond | AdvantageSheet registered", AdvantageSheet);
 });

@@ -1,0 +1,43 @@
+<div class="beyonder-sheet ship-sheet" data-view-scroll>
+    <header class="identity ship-identity">
+        <div class="character-portrait ship-portrait">
+            <img src="{{actor.img}}" alt="{{actor.name}} portrait">
+        </div>
+        <div class="identity-content">
+            <div class="identity-row ship-identity-row">
+                <label class="character-name">
+                    <input type="text" data-ship-name value="{{actor.name}}" {{#unless shipEditable}}disabled{{/unless}}>
+                    Ship Name
+                </label>
+                <label>
+                    <input type="text" data-ship-field="system.ship.vesselClass" value="{{ship.vesselClass}}" {{#unless shipEditable}}disabled{{/unless}}>
+                    Vessel Class
+                </label>
+            </div>
+        </div>
+        <label class="ship-description-field">Description
+            <textarea rows="2" maxlength="2000" data-ship-field="system.ship.description" {{#unless shipEditable}}disabled{{/unless}}>{{ship.description}}</textarea>
+        </label>
+    </header>
+
+    <nav class="fields ship-tabs" aria-label="Ship sheet pages">
+        <div class="field-tab-row">
+            <button type="button" class="field-tab ship-tab active" data-ship-page="vessel">Vessel</button>
+            <button type="button" class="field-tab ship-tab" data-ship-page="crew">Crew</button>
+            <button type="button" class="field-tab ship-tab" data-ship-page="cargo">Cargo</button>
+        </div>
+    </nav>
+
+    <div class="sheet-pages ship-pages">
+        <section class="sheet-page ship-page" data-ship-page="vessel">
+            {{> "systems/Beyond/templates/actor/ship/sections/vessel.hbs"}}
+            {{> "systems/Beyond/templates/actor/ship/sections/state.hbs"}}
+        </section>
+        <section class="sheet-page ship-page" data-ship-page="crew" hidden>
+            {{> "systems/Beyond/templates/actor/ship/sections/crew.hbs"}}
+        </section>
+        <section class="sheet-page ship-page" data-ship-page="cargo" hidden>
+            {{> "systems/Beyond/templates/actor/ship/sections/cargo.hbs"}}
+        </section>
+    </div>
+</div>

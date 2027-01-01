@@ -11,6 +11,7 @@ import {
 import {getActorRollModifiers} from "../rolls/rollModifiers.js";
 import {requestTargetOwner} from "../combat/targetOwnerRequests.js";
 import {applyDamage} from "../integrity/damageApplication.js";
+import {resolveOutgoingDamage} from "../integrity/damageImmunities.js";
 import {applyIntegrityHealing} from "../integrity/integrityRecovery.js";
 import {escapeHTML as escape} from "../../../utils.js";
 import {postConditionReminder} from "../combat/conditionReminders.js";
@@ -717,6 +718,20 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
     const castState = {...state, castId};
     const summary = [];
     const conditionChanges = [];
+    let outgoingDamageSegments = [];
+    let outgoingDamageSummary = "";
+    if (allocation.damage > 0 && damageType !== "healing") {
+        const levels = ["aggravated", "mental", "spiritual"].includes(damageType)
+            ? allocation.damage
+            : allocation.damage * 2;
+        const outgoingDamage = await resolveOutgoingDamage(caster, {
+            segments:[{levels, damageType}],
+            source:name || "Beyonder Effect",
+            target:targets.map(target => target.name).join(", ")
+        });
+        outgoingDamageSegments = outgoingDamage.segments;
+        outgoingDamageSummary = outgoingDamage.summary;
+    }
     for (const target of targets) {
         if (allocation.damage > 0) {
             let levels;
@@ -734,27 +749,30 @@ export async function castEffectMaker({caster, state, successes, targetedActors 
                 const recovery = await applyIntegrityHealing(target, amounts);
                 summary.push(`${target.name}: healed ${recovery.healed} Integrity level${recovery.healed === 1 ? "" : "s"} (${recovery.healedByType.aggravated} Aggravated, ${recovery.healedByType.lethal} Lethal, ${recovery.healedByType.bashing} Bashing).`);
             } else {
-                const formDefense = await requestTargetOwner(target, "mythical-form-damage-check-request", {
-                    sourceActorUuid:caster.uuid,
-                    sourceName:name || caster.name,
-                    sourceSequence:Number(caster.system?.pathway?.sequence?.number),
-                    damageType,
-                    levels
-                });
-                if (!formDefense || formDefense.cancelled) {
-                    summary.push(`${target.name}: damage was not resolved because the Mythical Form check was cancelled.`);
-                    continue;
+                if (outgoingDamageSummary) summary.push(`${target.name}: ${outgoingDamageSummary}.`);
+                for (const segment of outgoingDamageSegments) {
+                    const formDefense = await requestTargetOwner(target, "mythical-form-damage-check-request", {
+                        sourceActorUuid:caster.uuid,
+                        sourceName:name || caster.name,
+                        sourceSequence:Number(caster.system?.pathway?.sequence?.number),
+                        damageType:segment.damageType,
+                        levels:segment.levels
+                    });
+                    if (!formDefense || formDefense.cancelled) {
+                        summary.push(`${target.name}: damage was not resolved because the Mythical Form check was cancelled.`);
+                        continue;
+                    }
+                    if (formDefense.affected === false) {
+                        summary.push(`${target.name}: their Mythical Creature Form is unaffected by this source.`);
+                        continue;
+                    }
+                    const damageSummary = await applyDamage(target, segment.levels, segment.damageType, name || caster.name, {aggravated:state.damageAggravated === true});
+                    if (damageSummary === null) {
+                        summary.push(`${target.name}: Damage was not applied because the immunity confirmation was cancelled.`);
+                        continue;
+                    }
+                    summary.push(`${target.name}: ${damageSummary}`);
                 }
-                if (formDefense.affected === false) {
-                    summary.push(`${target.name}: their Mythical Creature Form is unaffected by this source.`);
-                    continue;
-                }
-                const damageSummary = await applyDamage(target, levels, damageType, name || caster.name, {aggravated:state.damageAggravated === true});
-                if (damageSummary === null) {
-                    summary.push(`${target.name}: Damage was not applied because the immunity confirmation was cancelled.`);
-                    continue;
-                }
-                summary.push(`${target.name}: ${damageSummary}`);
             }
         }
         if (allocation.conditions > 0) {

@@ -1,7 +1,8 @@
 import {rollD10Pool} from "../../../rolls/roll.js";
 import {EFFECT_MAKER_CONDITIONS, rollConditionResistance} from "../powers/effectMaker.js";
 import {applyDamage, prepareWeaponDamage} from "../integrity/damageApplication.js";
-import {registerLocalTargetRequestHandler, requestTargetOwner, resolveTargetOwnerResponse} from "../combat/targetOwnerRequests.js";
+import {canUserResolveActor, resolveOutgoingDamage} from "../integrity/damageImmunities.js";
+import {registerLocalTargetRequestHandler, requestTargetOwner, resolveTargetOwnerResponse, traceCombat} from "../combat/targetOwnerRequests.js";
 import {
     BEYONDER_POWER_ABILITY_OPTIONS,
     BEYONDER_POWER_ATTRIBUTE_OPTIONS
@@ -240,13 +241,28 @@ async function rollAttack(attacker, weapon, target, options, index) {
 
 async function chooseDefense(actor, payload) {
     const attacker = payload.attackerUuid ? await fromUuid(payload.attackerUuid) : null;
+    traceCombat("defense.enter", {
+        targetName:actor.name,
+        targetUuid:actor.uuid,
+        attackerName:payload.attackerName,
+        attackerUuid:payload.attackerUuid,
+        weaponName:payload.weaponName,
+        attackSuccesses:safeCount(payload.attackSuccesses),
+        targetTokenUuid:payload.targetTokenUuid,
+        currentUserId:game.user?.id,
+        currentUserIsGM:game.user?.isGM === true
+    });
     const actionBlock = getConditionActionBlockReason(actor, "reaction");
-    if (actionBlock) return {cancelled:false, successes:0, description:actionBlock};
+    if (actionBlock) {
+        traceCombat("defense.skipped.action-blocked", {targetName:actor.name, actionBlock});
+        return {cancelled:false, successes:0, description:actionBlock};
+    }
     const combat = game.combat?.started ? game.combat : null;
     const combatant = combat?.combatants?.find(entry => entry.actorId === actor.id);
     const reactionKey = "inventoryReactionUse";
     const previousReaction = actor.getFlag("Beyond", reactionKey);
     if (combatant && previousReaction?.combatId === combat.id && Number(previousReaction.round) === Number(combat.round)) {
+        traceCombat("defense.skipped.reaction-already-used", {targetName:actor.name, combatId:combat.id, round:combat.round});
         return {cancelled:false, successes:0, description:"Reaction already spent this round"};
     }
     const isGrapple = payload.kind === "grapple";
@@ -278,9 +294,15 @@ async function chooseDefense(actor, payload) {
             ${eligibleShields.length ? `<option value="shield">Shield Block: Strength + Athletics</option>` : ""}
         `;
     if (offGuard && !eligibleShields.length && !isGrapple) {
+        traceCombat("defense.skipped.off-guard", {targetName:actor.name, targetTokenUuid:payload.targetTokenUuid});
         await actor.update({"system.conditions.physical.offGuard":false});
         return {cancelled:false, successes:0, description:"Off-Guard (Dodge unavailable)"};
     }
+    traceCombat("defense.dialog-opening", {
+        targetName:actor.name,
+        choices:isGrapple ? ["dodge", "athletics"] : ["dodge", ...(eligibleShields.length ? ["shield"] : [])],
+        targetTokenUuid:payload.targetTokenUuid
+    });
     const response = await foundry.applications.api.DialogV2.input({
         window:{title:`Defend ${actor.name}`},
         position:{width:480},
@@ -296,6 +318,12 @@ async function chooseDefense(actor, payload) {
                 ${eligibleShields.length ? `<label>Shield<select name="shieldId">${shieldOptions}</select></label>` : ""}
             </div>
         `
+    });
+    traceCombat("defense.dialog-resolved", {
+        targetName:actor.name,
+        cancelled:!response,
+        selectedDefense:response?.defense ?? null,
+        selectedShield:response?.shieldId ?? null
     });
     if (offGuard) await actor.update({"system.conditions.physical.offGuard":false});
     if (!response) return {cancelled:false, successes:0, description:"No defense"};
@@ -349,6 +377,13 @@ async function chooseDefense(actor, payload) {
         }
     });
     if (!result) return {cancelled:true};
+    traceCombat("defense.roll-complete", {
+        targetName:actor.name,
+        successes:safeCount(result.successes),
+        defense,
+        attributeKey,
+        abilityKey
+    });
     return {
         cancelled:false,
         successes:safeCount(result.successes),
@@ -422,6 +457,14 @@ async function resolveDamageAtTarget(actor, payload) {
         if (levels > 0) inputByType.set(damageType, (inputByType.get(damageType) ?? 0) + levels);
     }
     const inputSegments = [...inputByType].map(([damageType, levels]) => ({damageType, levels}));
+    traceCombat("damage.enter", {
+        targetName:actor.name,
+        targetUuid:actor.uuid,
+        attackerName:payload.attackerName,
+        weaponName:payload.weaponName,
+        targetTokenUuid:payload.targetTokenUuid,
+        damageSegments:inputSegments
+    });
     const rawLevels = inputSegments.reduce((total, segment) => total + segment.levels, 0);
     const originalType = Object.hasOwn(DAMAGE_TYPE_LABELS, payload.damageType) ? payload.damageType : inputSegments[0]?.damageType ?? "bashing";
     const source = `${payload.attackerName} (${payload.weaponName})`;
@@ -871,17 +914,28 @@ export async function useCombatManeuver(actor, maneuverKey) {
     return true;
 }
 
-async function runSingleAttack(attacker, weapon, target, options, index) {
+async function runSingleAttack(attacker, weapon, target, options, index, targetTokenUuid = null) {
     const attack = await rollAttack(attacker, weapon, target, options, index);
     if (!attack) return {cancelled:true, attempted:false};
     const attackSuccesses = safeCount(attack.successes);
+    traceCombat("attack.roll-complete", {
+        attackerName:attacker.name,
+        attackerUuid:attacker.uuid,
+        targetName:target.name,
+        targetUuid:target.uuid,
+        targetTokenUuid,
+        weaponName:weapon.name,
+        successes:attackSuccesses,
+        rawSuccesses:Number(attack.successes) || 0,
+        index
+    });
     if (!attackSuccesses) {
         const catastrophicFirearmFailure = options.ranged && options.abilityKey === "skills.Firearms" && safeCount(attack.ones) > 0;
         if (catastrophicFirearmFailure && weapon.system.jammed !== true) {
             await weapon.update({"system.jammed":true});
             return {cancelled:false, attempted:true, summary:`${weapon.name}: no attack successes; the firearm jammed after a catastrophic failure.`};
         }
-        return {cancelled:false, attempted:true, summary:`${weapon.name}: no attack successes; the attack misses.`};
+        return {cancelled:false, attempted:true, summary:`${weapon.name}: no attack successes; the attack misses, so no Defense roll was requested.`};
     }
 
     const attackDamageType = attacker.system?.combatRules?.spiritualCombat === true ? "spiritual" : weapon.system.damageType;
@@ -891,9 +945,22 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
         weaponName:weapon.name,
         attackSuccesses,
         kind:options.attackEffect,
-        damageType:attackDamageType
+        damageType:attackDamageType,
+        targetTokenUuid
     });
-    if (defense?.cancelled) return {cancelled:true, attempted:true};
+    traceCombat("attack.defense-response", {
+        attackerName:attacker.name,
+        targetName:target.name,
+        targetTokenUuid,
+        cancelled:defense?.cancelled === true,
+        error:defense?.error ?? null,
+        defenseSuccesses:safeCount(defense?.successes),
+        description:defense?.description ?? null
+    });
+    if (defense?.cancelled) {
+        const detail = defense.error ? ` (${escape(defense.error)})` : "";
+        return {cancelled:true, attempted:true, summary:`${weapon.name}: ${target.name}'s Defense could not be resolved${detail}.`};
+    }
     if (defense?.immune) return {cancelled:false, attempted:true, summary:`${weapon.name}: ${target.name}'s Mythical Creature Form is unaffected by this source.`};
     const netSuccesses = Math.max(0, attackSuccesses - safeCount(defense?.successes));
     if (netSuccesses <= 0) return {cancelled:false, attempted:true, summary:`${weapon.name}: ${defense?.description ?? "Defense"} canceled the attack (${attackSuccesses} attack successes).`};
@@ -947,19 +1014,28 @@ async function runSingleAttack(attacker, weapon, target, options, index) {
     }
     if (!damageSegments.length) return {cancelled:false, attempted:true, summary:`${weapon.name}: hit, but the damage roll caused no damage successes.`};
 
+    const outgoingDamage = await resolveOutgoingDamage(attacker, {
+        segments:damageSegments,
+        source:weapon.name,
+        target:target.name
+    });
+    const dealtDamageSegments = outgoingDamage.segments;
+
     const damage = await requestTargetOwner(target, "inventory-damage-request", {
         attackerName:attacker.name,
         weaponName:weapon.name,
-        damageSuccesses:damageSegments.reduce((total, segment) => total + segment.levels, 0),
-        damageSegments,
-        damageType:baseDamageType,
-        piercing:weapon.system.properties?.piercing === true
+        damageSuccesses:dealtDamageSegments.reduce((total, segment) => total + segment.levels, 0),
+        damageSegments:dealtDamageSegments,
+        damageType:dealtDamageSegments[0]?.damageType ?? baseDamageType,
+        piercing:weapon.system.properties?.piercing === true,
+        targetTokenUuid
     });
     if (damage?.cancelled) {
         const detail = damage.error ? ` (${escape(damage.error)})` : "";
         return {cancelled:false, attempted:true, summary:`${weapon.name}: damage was not applied${detail}.`};
     }
-    return {cancelled:false, attempted:true, summary:`${weapon.name}: ${netSuccesses} net attack success${netSuccesses === 1 ? "" : "es"}; ${damage.summary}`};
+    const conversionSummary = outgoingDamage.summary ? `${outgoingDamage.summary}. ` : "";
+    return {cancelled:false, attempted:true, summary:`${weapon.name}: ${netSuccesses} net attack success${netSuccesses === 1 ? "" : "es"}; ${conversionSummary}${damage.summary}`};
 }
 
 function getWeaponShotCapacity(weapon) {
@@ -1075,12 +1151,25 @@ async function resolveWeaponAttackFlow({attacker, weapon, trackAmmunition}) {
         ui.notifications.warn(`${weapon.name} is out of shots and must be reloaded before it can fire.`);
         return;
     }
-    const targets = Array.from(game.user.targets ?? []).map(token => token.actor).filter(Boolean);
-    if (targets.length !== 1) {
+    const targetTokens = Array.from(game.user.targets ?? []).filter(token => token?.actor);
+    if (targetTokens.length !== 1) {
         ui.notifications.warn("Target exactly one character before using a weapon.");
         return;
     }
-    const target = targets[0];
+    const targetToken = targetTokens[0];
+    const target = targetToken.actor;
+    const targetTokenUuid = targetToken.document?.uuid ?? targetToken.uuid ?? null;
+    traceCombat("attack.target-selected", {
+        attackerName:attacker.name,
+        attackerUuid:attacker.uuid,
+        weaponName:weapon.name,
+        targetName:target.name,
+        targetUuid:target.uuid,
+        targetTokenUuid,
+        targetCount:targetTokens.length,
+        userId:game.user?.id,
+        userIsGM:game.user?.isGM === true
+    });
     const options = await chooseAttackOptions(weapon);
     if (!options) return;
 
@@ -1098,11 +1187,11 @@ async function resolveWeaponAttackFlow({attacker, weapon, trackAmmunition}) {
             results.push(`${weapon.name}: out of shots; reload before firing again.`);
             break;
         }
-        const result = await runSingleAttack(attacker, weapon, target, attackOptions, index);
+        const result = await runSingleAttack(attacker, weapon, target, attackOptions, index, targetTokenUuid);
         weaponWasUsed ||= result.attempted === true;
         if (trackAmmunition && attackOptions.ranged && result.attempted) await consumeWeaponShot(weapon);
+        if (result.summary) results.push(result.summary);
         if (result.cancelled) break;
-        results.push(result.summary);
     }
     if (trackAmmunition && weaponWasUsed) await resolveSingleUse(weapon);
     if (!results.length) return;
@@ -1161,17 +1250,72 @@ export function initializeInventoryCombatSocket() {
         }
     });
     game.socket.on(INVENTORY_COMBAT_SOCKET, async message => {
+        if (typeof message?.type === "string" && message.type.endsWith("-request")) {
+            const supportedTargetRequest = [
+                "inventory-defense-request", "inventory-damage-request", "inventory-grapple-request",
+                "inventory-condition-defense-request", "social-defense-request", "opportunity-attack-request",
+                "mythical-form-damage-check-request", "mythical-form-witness-request",
+                "combat-maneuver-defense-request", "combat-maneuver-condition-request",
+                "combat-maneuver-flag-request"
+            ].includes(message.type);
+            traceCombat("socket.request-observed", {
+                requestType:message.type,
+                requestId:message.requestId ?? null,
+                currentUserId:game.user?.id,
+                targetUserId:message.targetUserId ?? null,
+                addressedToThisClient:message.targetUserId === game.user.id,
+                actorUuid:message.actorUuid ?? null,
+                tokenUuid:message.tokenUuid ?? null
+            });
+            if (message.targetUserId !== game.user.id || !supportedTargetRequest) {
+                traceCombat("socket.request-ignored", {
+                    requestId:message.requestId ?? null,
+                    requestType:message.type,
+                    reason:message.targetUserId !== game.user.id ? "addressed to another user" : "unsupported request type",
+                    currentUserId:game.user?.id,
+                    targetUserId:message.targetUserId ?? null
+                });
+            }
+        }
         if (message?.targetUserId === game.user.id && [
             "inventory-defense-request", "inventory-damage-request", "inventory-grapple-request",
             "inventory-condition-defense-request", "social-defense-request", "opportunity-attack-request",
-            "mythical-form-damage-check-request"
+            "mythical-form-damage-check-request", "mythical-form-witness-request",
+            "combat-maneuver-defense-request", "combat-maneuver-condition-request",
+            "combat-maneuver-flag-request"
         ].includes(message.type)) {
             const requester = game.users.get(message.requesterUserId);
             let result = {cancelled:true};
             try {
-                const actor = await fromUuid(message.actorUuid);
-                if (actor && (game.user.isGM || actor.testUserPermission?.(game.user, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER))) {
+                const tokenDocument = message.tokenUuid ? await fromUuid(message.tokenUuid) : null;
+                const actor = tokenDocument?.actor ?? await fromUuid(message.actorUuid);
+                traceCombat("socket.target-resolved", {
+                    requestId:message.requestId,
+                    requestType:message.type,
+                    tokenFound:!!tokenDocument,
+                    actorFound:!!actor,
+                    actorName:actor?.name ?? null,
+                    actorUuid:actor?.uuid ?? null,
+                    currentUserId:game.user?.id,
+                    canResolve:canUserResolveActor(actor, game.user)
+                });
+                if (!actor) {
+                    result = {cancelled:true, error:"The target actor or token could not be found on the receiving client."};
+                    ui.notifications.warn("The requested combat target could not be found in this scene.");
+                } else if (canUserResolveActor(actor, game.user)) {
+                    traceCombat("socket.handler-start", {requestId:message.requestId, requestType:message.type, actorName:actor.name});
                     result = await handleTargetRequest(actor, message.type, message.payload ?? {});
+                    traceCombat("socket.handler-complete", {
+                        requestId:message.requestId,
+                        requestType:message.type,
+                        actorName:actor.name,
+                        cancelled:result?.cancelled === true,
+                        error:result?.error ?? null,
+                        successes:result?.successes ?? null
+                    });
+                } else {
+                    result = {cancelled:true, error:`${game.user.name} cannot resolve ${actor.name}.`};
+                    ui.notifications.warn(`This client does not own ${actor.name} and cannot resolve its combat action.`);
                 }
             } catch (error) {
                 console.error("Beyond | Could not resolve inventory combat request", error);
@@ -1181,6 +1325,14 @@ export function initializeInventoryCombatSocket() {
                 result = {cancelled:true, error:String(error?.message ?? error)};
             }
             if (requester?.active) {
+                traceCombat("socket.response-send", {
+                    requestId:message.requestId,
+                    requestType:message.type,
+                    targetUserId:game.user.id,
+                    requesterId:requester.id,
+                    cancelled:result?.cancelled === true,
+                    error:result?.error ?? null
+                });
                 game.socket.emit(INVENTORY_COMBAT_SOCKET, {
                     type:"inventory-combat-response",
                     requestId:message.requestId,
@@ -1193,5 +1345,11 @@ export function initializeInventoryCombatSocket() {
         }
 
         resolveTargetOwnerResponse(message);
+    });
+    traceCombat("socket.listener-registered", {
+        channel:INVENTORY_COMBAT_SOCKET,
+        currentUserId:game.user?.id,
+        currentUserName:game.user?.name,
+        currentUserIsGM:game.user?.isGM === true
     });
 }

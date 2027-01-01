@@ -4406,6 +4406,47 @@ h3 {
     margin-top:6px;
 }
 
+.chat-message details.beyond-roll-power-enhancements {
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+    padding:6px 8px;
+    border:1px solid #806c4d;
+    background:#1b1a21;
+    color:#ece3d3;
+    font-family:"BeyondBase";
+    font-size:12px;
+}
+
+.chat-message .beyond-roll-power-enhancements > summary {
+    color:#c3a067;
+    cursor:pointer;
+    font-family:"BeyondFancy";
+}
+
+.chat-message .beyond-roll-power-enhancement-list {
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+}
+
+.chat-message .beyond-roll-power-enhancement-list details {
+    padding:5px 7px;
+    border-top:1px solid #554833;
+    background:#211f27;
+}
+
+.chat-message .beyond-roll-power-enhancement-list summary {
+    color:#c3a067;
+    cursor:pointer;
+    font-family:"BeyondFancy";
+}
+
+.chat-message .beyond-roll-power-enhancement-list p {
+    margin:5px 0 0;
+    white-space:pre-wrap;
+}
+
 /* Automatic Failure */
 
 .chat-message .beyond-roll-successes.automatic-failure strong {
@@ -13356,4 +13397,421 @@ h3 {
 .chat-message .beyond-world-compact-chat p,
 .chat-message .beyond-world-compact-chat ul {
     margin-block:.25rem;
+}
+
+.ship-sheet {
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    min-width:0;
+    overflow:auto;
+    padding:12px;
+    color:#ece3d3;
+}
+
+.ship-sheet .ship-identity {
+    display:grid;
+    grid-template-columns:78px minmax(0,1fr);
+    align-items:center;
+    gap:10px;
+    margin:0;
+    padding:8px;
+}
+
+.ship-sheet .ship-portrait {
+    flex:0 0 78px;
+    width:78px;
+    min-width:78px;
+    max-width:78px;
+    height:78px;
+    align-self:center;
+    margin:0;
+    cursor:default;
+    padding:3px;
+}
+
+.ship-sheet .identity-content { gap:5px; padding-top:0; }
+.ship-sheet .identity-content h1 {
+    position:relative;
+    top:auto;
+    left:auto;
+    align-self:center;
+    transform:none;
+    max-width:100%;
+    margin:0 auto 2px;
+    padding:0 8px;
+    font-size:21px;
+}
+.ship-sheet .ship-identity-row { grid-template-columns:minmax(0,1.35fr) minmax(140px,.8fr); }
+.ship-sheet .ship-identity-row input { min-height:29px; }
+.ship-sheet .ship-state-note {
+    margin:0;
+    color:#a0896f;
+    font-size:11px;
+}
+
+.ship-vessel-section,
+.ship-state-section,
+.ship-crew-section {
+    position:relative;
+    min-width:0;
+    margin:0;
+    padding:20px 11px 11px;
+    border:1px solid #806c4d;
+    border-radius:3px;
+    background:#1b1a21;
+}
+
+.ship-vessel-section > h2,
+.ship-state-section > h2,
+.ship-section-heading > h2 {
+    position:absolute;
+    top:-12px;
+    left:12px;
+    margin:0;
+    padding:0 7px;
+    background:#1b1a21;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:19px;
+}
+
+.ship-vessel-fields {
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:7px;
+    align-items:stretch;
+}
+
+.ship-vessel-fields > label,
+.ship-state-fields > label,
+.ship-role-card > label {
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+    min-width:0;
+    color:#c3a067;
+    font-size:11px;
+}
+
+.ship-vessel-fields input,
+.ship-state-fields input:not([type="checkbox"]),
+.ship-state-fields select,
+.ship-role-card input:not([type="checkbox"]),
+.ship-role-card select {
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    min-height:28px;
+    padding:4px 6px;
+}
+
+.ship-integrity-summary {
+    display:grid;
+    grid-template-columns:1fr auto;
+    align-items:center;
+    gap:2px 6px;
+    min-width:0;
+    padding:5px 7px;
+    border:1px solid #554833;
+    background:#211f27;
+    color:#c3a067;
+    font-size:11px;
+}
+
+.ship-integrity-summary strong { color:#ece3d3; font-size:14px; white-space:nowrap; }
+.ship-integrity-summary small { grid-column:1 / -1; color:#a0896f; line-height:1.25; }
+
+.ship-integrity-track {
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    max-width:720px;
+    margin:9px auto 0;
+    padding:8px;
+    border:1px solid #554833;
+    background:#211f27;
+}
+
+.ship-integrity-heading {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    color:#c3a067;
+    font-size:12px;
+}
+
+.ship-integrity-heading span { color:#ece3d3; }
+
+.ship-integrity-dots {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:4px;
+    max-height:150px;
+    overflow-y:auto;
+    padding:4px;
+    scrollbar-color:#806c4d #1b1a21;
+    scrollbar-width:thin;
+}
+
+.ship-integrity-dot {
+    flex:0 0 13px;
+    width:13px;
+    height:13px;
+    min-height:13px;
+    margin:0;
+    padding:0;
+    border:1px solid #a0896f;
+    border-radius:50%;
+    background:#19181e;
+    cursor:pointer;
+}
+
+.ship-integrity-dot.bashing { background:#7e99a7; border-color:#7e99a7; }
+.ship-integrity-dot.lethal { background:#a43d3d; border-color:#a43d3d; }
+.ship-integrity-dot.aggravated { background:#672174; border-color:#9c65a5; }
+.ship-integrity-dot:not(:disabled):hover { border-color:#e0b56d; box-shadow:0 0 4px #e0b56d80; }
+.ship-integrity-dot:disabled { opacity:.65; cursor:default; }
+
+.ship-integrity-legend {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:center;
+    gap:4px 12px;
+    color:#a0896f;
+    font-size:10px;
+}
+
+.ship-integrity-legend span { display:inline-flex; align-items:center; gap:4px; }
+.ship-integrity-legend i { width:9px; height:9px; border:1px solid #806c4d; border-radius:50%; }
+.ship-integrity-legend i.bashing { background:#7e99a7; }
+.ship-integrity-legend i.lethal { background:#a43d3d; }
+.ship-integrity-legend i.aggravated { background:#672174; }
+.ship-integrity-legend small { flex-basis:100%; text-align:center; }
+
+.ship-tabs { margin:0; }
+.ship-tabs .field-tab-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.ship-pages { min-height:0; }
+.ship-page[hidden] { display:none !important; }
+.ship-page > section + section { margin-top:10px; }
+
+@media (max-width: 720px) {
+    .ship-integrity-dots { justify-content:flex-start; }
+}
+
+.ship-state-section { padding-bottom:9px; }
+.ship-state-fields {
+    display:grid;
+    grid-template-columns:minmax(150px,1.2fr) repeat(2,auto) minmax(110px,.8fr) minmax(110px,.8fr) auto;
+    gap:8px;
+    align-items:end;
+}
+
+.ship-state-fields .ship-state-check {
+    display:flex;
+    flex-direction:row;
+    align-items:center;
+    gap:5px;
+    min-height:28px;
+    white-space:nowrap;
+}
+
+.ship-state-check input[type="checkbox"],
+.ship-role-veteran input[type="checkbox"] {
+    flex:0 0 auto;
+    width:14px;
+    min-height:14px;
+    margin:0;
+    accent-color:#d58836;
+}
+
+.ship-state-note { margin-top:7px !important; }
+
+.ship-section-heading {
+    position:relative;
+    display:flex;
+    justify-content:flex-end;
+    align-items:center;
+    min-height:1px;
+}
+
+.ship-section-heading > span { color:#a0896f; font-size:10px; }
+
+.ship-crew-grid {
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:8px;
+}
+
+.ship-role-card {
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    min-width:0;
+    padding:8px;
+    border:1px solid #554833;
+    border-radius:2px;
+    background:#211f27;
+}
+
+.ship-role-card.ship-role-drop-active {
+    border-color:#d6ae6e;
+    box-shadow:0 0 0 2px #d6ae6e55;
+}
+
+.ship-role-card > header {
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:6px;
+    padding-bottom:5px;
+    border-bottom:1px solid #554833;
+}
+
+.ship-role-card > header h3 {
+    margin:0 0 2px;
+    color:#c3a067;
+    font-family:"BeyondFancy";
+    font-size:16px;
+}
+
+.ship-role-card > header span { color:#a0896f; font-size:10px; }
+.ship-role-description { min-height:28px; margin:0; color:#cbbda7; font-size:11px; line-height:1.3; }
+.ship-role-card .ship-role-source,
+.ship-role-card .ship-role-actor { display:flex; flex-direction:column; gap:3px; }
+.ship-role-veteran { flex-direction:row !important; align-items:center; min-height:28px; }
+.ship-role-penalty { color:#d5a176; font-size:10px; }
+.ship-role-link-hint { color:#8d806e; font-size:9px; }
+
+.ship-role-actions {
+    display:flex;
+    justify-content:flex-end;
+    gap:5px;
+    margin-top:auto;
+}
+
+.ship-role-actions button,
+.ship-open-crew {
+    min-height:27px;
+    padding:4px 9px;
+    border:1px solid #806c4d;
+    border-radius:2px;
+    background:#24222b;
+    color:#ece3d3;
+    cursor:pointer;
+}
+
+.ship-role-actions button:hover,
+.ship-open-crew:hover { border-color:#c3a067; color:#e4aa64; }
+.ship-role-actions button:disabled,
+.ship-open-crew:disabled { opacity:.55; cursor:default; }
+
+@media (max-width: 720px) {
+    .ship-vessel-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .ship-state-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .ship-crew-grid { grid-template-columns:minmax(0,1fr); }
+}
+
+/* Ship sheet layout: identity, vessel / crew / cargo pages, and ten integrity dots per row. */
+.ship-sheet .ship-identity { grid-template-columns:78px minmax(220px,1fr) minmax(170px,.8fr); }
+.ship-description-field { display:flex; flex-direction:column; gap:4px; align-self:stretch; min-width:0; color:#c3a067; font-size:11px; }
+.ship-description-field textarea { box-sizing:border-box; width:100%; min-height:60px; height:100%; resize:vertical; }
+.ship-tabs .field-tab-row { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.ship-integrity-track { min-width:0; max-width:none; margin:0; }
+.ship-integrity-dots { display:block; max-height:none; overflow:visible; padding:0; }
+.ship-integrity-rows { display:flex; flex-direction:column; gap:3px; }
+.ship-integrity-row { display:grid; grid-template-columns:24px minmax(0,1fr); align-items:center; gap:5px; }
+.ship-integrity-row > small { color:#a0896f; text-align:right; font-size:10px; }
+.ship-integrity-row-dots { display:grid; grid-template-columns:repeat(10,13px); gap:4px; justify-content:start; }
+.ship-vessel-layout { display:grid; grid-template-columns:minmax(180px,.7fr) minmax(0,1.3fr); gap:10px; align-items:stretch; }
+.ship-vessel-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; align-content:start; }
+.ship-vessel-settings > label { display:flex; flex-direction:column; gap:3px; min-width:0; color:#c3a067; font-size:11px; }
+.ship-vessel-settings input { box-sizing:border-box; width:100%; min-width:0; min-height:28px; padding:4px 6px; }
+.ship-vessel-condition { display:grid; grid-template-columns:1fr auto; gap:3px 6px; align-items:center; grid-column:1 / -1; padding:7px; border:1px solid #554833; background:#211f27; color:#c3a067; font-size:11px; }
+.ship-vessel-condition strong { color:#ece3d3; }
+.ship-vessel-condition small { grid-column:1 / -1; color:#a0896f; line-height:1.3; }
+.ship-vessel-conditions { margin-top:10px; padding-top:7px; border-top:1px solid #554833; }
+.ship-vessel-conditions > h3 { margin:0 0 6px; color:#c3a067; font-family:"BeyondFancy"; font-size:15px; }
+.ship-vessel-condition-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 16px; }
+.ship-vessel-condition-row { display:grid; grid-template-columns:17px minmax(68px,auto) minmax(0,1fr); align-items:center; gap:5px; min-width:0; color:#cbbda7; font-size:11px; }
+.ship-vessel-condition-row strong { color:#ece3d3; font-family:"BeyondFancy"; font-size:14px; white-space:nowrap; }
+.ship-vessel-condition-row > span:last-child { color:#a0896f; }
+.ship-vessel-conditions > p { margin:6px 0 0; color:#a0896f; font-size:10px; }
+
+.ship-cargo-section { position:relative; min-width:0; margin:0; padding:20px 11px 11px; border:1px solid #806c4d; border-radius:3px; background:#1b1a21; }
+.ship-cargo-header { display:flex; align-items:end; gap:10px; padding-bottom:7px; border-bottom:1px solid #554833; }
+.ship-cargo-header > h2 { position:absolute; top:-12px; left:12px; margin:0; padding:0 7px; background:#1b1a21; color:#c3a067; font-family:"BeyondFancy"; font-size:19px; }
+.ship-cargo-header > label { display:flex; flex-direction:column; gap:3px; width:130px; color:#c3a067; font-size:10px; }
+.ship-cargo-header input { width:100%; min-height:28px; }
+.ship-cargo-used { margin:0 auto 4px 0; color:#ece3d3; font-size:13px; }
+.ship-cargo-used.overloaded,.ship-cargo-warning { color:#d98578; }
+.ship-cargo-add-menu { position:relative; margin-left:auto; }
+.ship-cargo-add-menu > summary { width:28px; height:28px; border:1px solid #806c4d; border-radius:2px; color:#e4aa64; font-size:20px; line-height:25px; text-align:center; cursor:pointer; list-style:none; }
+.ship-cargo-add-menu > summary::-webkit-details-marker { display:none; }
+.ship-cargo-add-menu > div { position:absolute; z-index:3; top:32px; right:0; display:grid; min-width:150px; padding:4px; border:1px solid #806c4d; background:#201e26; box-shadow:0 4px 12px #0008; }
+.ship-cargo-add-menu button { text-align:left; }
+.ship-cargo-remaining,.ship-cargo-warning { margin:6px 0; color:#a0896f; font-size:11px; }
+.ship-cargo-drop-hint { padding:7px; border:1px dashed #66573e; color:#a0896f; font-size:10px; text-align:center; }
+.ship-cargo-drop-active { outline:2px solid #d6ae6e; outline-offset:2px; }
+.ship-cargo-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-top:8px; }
+.ship-cargo-card { display:flex; flex-direction:column; gap:5px; min-width:0; padding:7px; border:1px solid #554833; background:#211f27; }
+.ship-cargo-card summary { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 6px; align-items:center; cursor:pointer; }
+.ship-cargo-item-name { overflow:hidden; color:#ece3d3; font-weight:bold; text-overflow:ellipsis; white-space:nowrap; }
+.ship-cargo-item-type,.ship-cargo-item-slots { color:#c3a067; font-size:10px; }
+.ship-cargo-item-summary { grid-column:1; color:#a0896f; font-size:10px; }
+.ship-cargo-item-slots { grid-column:2; grid-row:1 / span 2; }
+.ship-cargo-item-details { padding:5px 0; color:#cbbda7; font-size:11px; }
+.ship-cargo-item-details p { margin:3px 0; }
+.ship-cargo-actions { display:flex; justify-content:flex-end; gap:5px; }
+.ship-cargo-actions button,.ship-cargo-add-menu button { min-height:26px; padding:3px 8px; border:1px solid #806c4d; background:#24222b; color:#ece3d3; cursor:pointer; }
+.ship-cargo-actions button.remove { border-color:#8f504a; color:#dfa19a; }
+.ship-cargo-empty { color:#a0896f; text-align:center; }
+.ship-navigator-bonus { margin:0 0 8px; padding:6px 8px; border:1px solid #806c4d; color:#e4aa64; font-size:11px; }
+
+@media (max-width:720px) {
+    .ship-sheet .ship-identity { grid-template-columns:58px minmax(0,1fr); }
+    .ship-sheet .ship-portrait { width:58px; min-width:58px; max-width:58px; height:58px; }
+    .ship-description-field { grid-column:1 / -1; }
+    .ship-vessel-layout { grid-template-columns:minmax(0,1fr); }
+    .ship-vessel-condition-list { grid-template-columns:minmax(0,1fr); }
+    .ship-cargo-grid { grid-template-columns:minmax(0,1fr); }
+    .ship-cargo-header { flex-wrap:wrap; }
+}
+
+.ship-integrity-row-dots { grid-template-columns:repeat(10,24px); justify-content:center; gap:5px; }
+.ship-sheet .ship-integrity-row-dots .integrity-box.ship-integrity-dot {
+    flex:0 0 24px;
+    width:24px;
+    height:24px;
+    min-height:24px;
+    box-sizing:border-box;
+    margin:0;
+    padding:0;
+    border:1px solid #AF8746c0;
+    border-radius:0;
+    background-color:#19181e;
+}
+.ship-sheet .ship-integrity-row-dots .integrity-box.ship-integrity-dot.bashing { background-color:#d58836c0; border:2px solid #975E20c0; }
+.ship-sheet .ship-integrity-row-dots .integrity-box.ship-integrity-dot.lethal { background-color:#9E0E0Ec0; border:2px solid #4B0707c0; }
+.ship-sheet .ship-integrity-row-dots .integrity-box.ship-integrity-dot.aggravated { background-color:#1C3144c0; border:2px solid #060A0Ec0; }
+.ship-sheet .ship-integrity-row-dots .integrity-box.ship-integrity-dot:disabled { opacity:.75; }
+
+.ship-state-condition-grid { display:grid; grid-template-columns:minmax(180px,.8fr) minmax(0,1.2fr); gap:14px; }
+.ship-state-condition-group { min-width:0; }
+.ship-state-condition-group > h3 { margin:0 0 6px; color:#c3a067; font-family:"BeyondFancy"; font-size:15px; }
+.ship-state-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px 10px; align-items:center; }
+.ship-state-option,.ship-state-level { display:flex; align-items:center; gap:6px; min-width:0; min-height:26px; padding:2px 3px; border:0; background:transparent; color:#ece3d3; font-family:"BeyondFancy"; font-size:15px; text-align:left; white-space:nowrap; }
+.ship-state-option { cursor:pointer; }
+.ship-state-option.active { color:#e4aa64; }
+.ship-state-option:disabled { opacity:.75; cursor:default; }
+.ship-state-option .condition-marker,.ship-state-level .condition-marker { flex:0 0 17px; width:17px; height:17px; }
+.ship-state-level input { width:52px; min-width:0; min-height:25px; padding:3px 5px; }
+.ship-state-note { margin:8px 0 0 !important; color:#a0896f; font-size:10px; }
+
+@media (max-width:720px) {
+    .ship-state-condition-grid { grid-template-columns:minmax(0,1fr); }
+    .ship-state-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }

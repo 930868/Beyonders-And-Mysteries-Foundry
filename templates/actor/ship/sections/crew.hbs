@@ -1,0 +1,55 @@
+<section class="ship-crew-section">
+    <div class="ship-section-heading"><h2>Crew Roles</h2><span>Role rolls start at difficulty 6; change the roll dialog for your table.</span></div>
+    {{#if (or shipNavigatorBonuses.dice shipNavigatorBonuses.difficulty)}}
+        <p class="ship-navigator-bonus">Next Helmsman maneuver: {{#if shipNavigatorBonuses.dice}}+{{shipNavigatorBonuses.dice}} die{{/if}}{{#if shipNavigatorBonuses.difficulty}}{{#if shipNavigatorBonuses.dice}}, {{/if}}−{{shipNavigatorBonuses.difficulty}} difficulty{{#if shipNavigatorBonuses.difficultyDeferred}} next naval round{{/if}}{{/if}}.</p>
+    {{/if}}
+    <div class="ship-crew-grid">
+        {{#each shipCrewRoles as |role|}}
+            <article class="ship-role-card" data-ship-role-card="{{role.key}}" data-ship-role-drop="{{role.key}}">
+                <header>
+                    <div><h3>{{role.label}}</h3><span>{{role.rollAttributeLabel}} + {{role.abilityLabel}}</span></div>
+                    {{#if role.linkedActorName}}<button type="button" class="ship-open-crew" data-ship-open-crew="{{role.key}}" title="Open linked actor sheet">Open</button>{{/if}}
+                </header>
+                <p class="ship-role-description">{{role.description}}</p>
+                <label class="ship-role-source">Pool Source
+                    <select data-ship-field="system.ship.crew.{{role.key}}.source" {{#unless @root.shipEditable}}disabled{{/unless}}>
+                        <option value="narrator" {{#if (eq role.source "narrator")}}selected{{/if}}>Narrator crew</option>
+                        <option value="linked" {{#if (eq role.source "linked")}}selected{{/if}}>Linked actor</option>
+                        <option value="manual" {{#if (eq role.source "manual")}}selected{{/if}}>Manual dice pool</option>
+                    </select>
+                </label>
+                {{#if (eq role.source "linked")}}
+                    <label class="ship-role-actor">Linked actor
+                        <select data-ship-field="system.ship.crew.{{role.key}}.actorId" {{#unless @root.shipEditable}}disabled{{/unless}}>
+                            <option value="">Choose a character or NPC</option>
+                            {{#each role.actorOptions as |actorOption|}}
+                                <option value="{{actorOption.id}}" {{#if actorOption.selected}}selected{{/if}}>{{actorOption.name}} ({{actorOption.typeLabel}})</option>
+                            {{/each}}
+                        </select>
+                    </label>
+                    {{#if role.hasAttributeChoice}}
+                        <label>Attribute
+                            <select data-ship-field="system.ship.crew.{{role.key}}.attributeKey" {{#unless @root.shipEditable}}disabled{{/unless}}>
+                                {{#each role.attributeOptions as |option|}}<option value="{{option.key}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>{{/each}}
+                            </select>
+                        </label>
+                    {{/if}}
+                    {{#if role.rolePenalty}}<small class="ship-role-penalty">{{role.rolePenalty}} dice: linked actor holds multiple roles</small>{{/if}}
+                {{else if (eq role.source "manual")}}
+                    <label>Dice Pool<input type="number" min="0" max="100" step="1" data-ship-field="system.ship.crew.{{role.key}}.manualPool" value="{{role.manualPool}}" {{#unless @root.shipEditable}}disabled{{/unless}}></label>
+                {{else}}
+                    <label class="ship-role-veteran"><input type="checkbox" data-ship-field="system.ship.crew.{{role.key}}.veteranCrew" {{#if role.veteranCrew}}checked{{/if}} {{#unless @root.shipEditable}}disabled{{/unless}}> Veteran navy / Church of Storms crew (4 dice)</label>
+                {{/if}}
+                <div class="ship-role-actions">
+                    {{#if (eq role.key "helmsman")}}
+                        <button type="button" data-ship-roll="helmsman">Naval Initiative</button>
+                        <button type="button" data-ship-roll="helmsman-maneuver">Maneuver</button>
+                    {{else}}
+                        <button type="button" data-ship-roll="{{role.key}}">Roll</button>
+                    {{/if}}
+                </div>
+                <small class="ship-role-link-hint">Select a linked actor or drag an actor onto this card.</small>
+            </article>
+        {{/each}}
+    </div>
+</section>

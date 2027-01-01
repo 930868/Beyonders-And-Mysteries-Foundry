@@ -1,0 +1,53 @@
+<section class="ship-cargo-section" data-ship-cargo-drop>
+    <header class="ship-cargo-header">
+        <h2>Cargo</h2>
+        <label>Maximum Slots
+            <input type="number" min="0" max="100000" step="1" data-ship-field="system.ship.cargoSlots" value="{{shipCargoCapacity}}" {{#unless shipEditable}}disabled{{/unless}}>
+        </label>
+        <strong class="ship-cargo-used {{#if shipCargoOverloaded}}overloaded{{/if}}">{{shipCargoUsed}} / {{shipCargoCapacity}} slots</strong>
+        <details class="ship-cargo-add-menu">
+            <summary title="Create cargo item" aria-label="Create cargo item">+</summary>
+            <div>
+                <button type="button" data-ship-add-cargo="Weapon" {{#unless shipEditable}}disabled{{/unless}}>Weapon</button>
+                <button type="button" data-ship-add-cargo="Armor" {{#unless shipEditable}}disabled{{/unless}}>Armor or Shield</button>
+                <button type="button" data-ship-add-cargo="Other" {{#unless shipEditable}}disabled{{/unless}}>Other Item</button>
+                <button type="button" data-ship-add-cargo="SealedArtifact" {{#unless shipEditable}}disabled{{/unless}}>Sealed Artifact</button>
+            </div>
+        </details>
+    </header>
+    {{#if shipCargoOverloaded}}
+        <p class="ship-cargo-warning">Cargo exceeds capacity by {{shipCargoOverage}} slots. Items remain aboard; adjust the load or capacity as needed.</p>
+    {{else}}
+        <p class="ship-cargo-remaining">{{shipCargoRemaining}} slots available.</p>
+    {{/if}}
+    <div class="ship-cargo-drop-hint">Drop Weapon, Armor, Other, or Sealed Artifact items here.</div>
+    {{#if shipCargoItems.length}}
+        <div class="ship-cargo-grid">
+            {{#each shipCargoItems as |item|}}
+                <article class="ship-cargo-card" data-ship-cargo-item="{{item.id}}">
+                    <details>
+                        <summary>
+                            <span class="ship-cargo-item-name">{{item.name}}</span>
+                            <span class="ship-cargo-item-type">{{item.typeLabel}}</span>
+                            {{#if item.isWeapon}}<span class="ship-cargo-item-summary">{{item.weaponTypeLabel}} · {{item.damageTypeLabel}} {{item.damageModifier}}</span>{{/if}}
+                            <span class="ship-cargo-item-slots">{{item.slots}} slots</span>
+                        </summary>
+                        <div class="ship-cargo-item-details">
+                            {{#if item.isWeapon}}
+                                {{#if item.rangeLabel}}<p>Range: {{item.rangeLabel}}</p>{{/if}}
+                                {{#if item.shots}}<p>Shots: {{item.shotsRemaining}} / {{item.shots}}</p>{{/if}}
+                            {{/if}}
+                            {{#if item.description}}<p>{{item.description}}</p>{{/if}}
+                        </div>
+                    </details>
+                    <div class="ship-cargo-actions">
+                        <button type="button" data-ship-edit-cargo="{{item.id}}">Edit</button>
+                        <button type="button" class="remove" data-ship-remove-cargo="{{item.id}}" {{#unless @root.shipEditable}}disabled{{/unless}}>Remove</button>
+                    </div>
+                </article>
+            {{/each}}
+        </div>
+    {{else}}
+        <p class="ship-cargo-empty">No cargo items yet. Drop or create a weapon to add it to the ship.</p>
+    {{/if}}
+</section>

@@ -1,0 +1,30 @@
+<section class="ship-state-section">
+    <h2>Naval State</h2>
+    <div class="ship-state-condition-grid">
+        <div class="ship-state-condition-group">
+            <h3>Sea Condition</h3>
+            <div class="ship-state-options sea-condition-options">
+                <button type="button" class="ship-state-option {{#if (eq ship.seaCondition "calm")}}active{{/if}}" data-ship-sea-condition="calm" aria-pressed="{{#if (eq ship.seaCondition "calm")}}true{{else}}false{{/if}}" {{#unless shipEditable}}disabled{{/unless}}>
+                    <span class="condition-marker normal {{#if (eq ship.seaCondition "calm")}}active{{/if}}"></span>Calm
+                </button>
+                <button type="button" class="ship-state-option {{#if (eq ship.seaCondition "rough")}}active{{/if}}" data-ship-sea-condition="rough" aria-pressed="{{#if (eq ship.seaCondition "rough")}}true{{else}}false{{/if}}" {{#unless shipEditable}}disabled{{/unless}}>
+                    <span class="condition-marker normal {{#if (eq ship.seaCondition "rough")}}active{{/if}}"></span>Rough seas
+                </button>
+                <button type="button" class="ship-state-option {{#if (eq ship.seaCondition "storm")}}active{{/if}}" data-ship-sea-condition="storm" aria-pressed="{{#if (eq ship.seaCondition "storm")}}true{{else}}false{{/if}}" {{#unless shipEditable}}disabled{{/unless}}>
+                    <span class="condition-marker normal {{#if (eq ship.seaCondition "storm")}}active{{/if}}"></span>Storm
+                </button>
+            </div>
+        </div>
+        <div class="ship-state-condition-group">
+            <h3>Conditions</h3>
+            <div class="ship-state-options">
+                <button type="button" class="ship-state-option {{#if ship.fog}}active{{/if}}" data-ship-condition-toggle="fog" aria-pressed="{{#if ship.fog}}true{{else}}false{{/if}}" {{#unless shipEditable}}disabled{{/unless}}><span class="condition-marker normal {{#if ship.fog}}active{{/if}}"></span>Fog</button>
+                <button type="button" class="ship-state-option {{#if ship.night}}active{{/if}}" data-ship-condition-toggle="night" aria-pressed="{{#if ship.night}}true{{else}}false{{/if}}" {{#unless shipEditable}}disabled{{/unless}}><span class="condition-marker normal {{#if ship.night}}active{{/if}}"></span>Night</button>
+                <button type="button" class="ship-state-option {{#if ship.fire}}active{{/if}}" data-ship-condition-toggle="fire" aria-pressed="{{#if ship.fire}}true{{else}}false{{/if}}" {{#unless shipEditable}}disabled{{/unless}}><span class="condition-marker severe {{#if ship.fire}}active{{/if}}"></span>Fire aboard</button>
+                <label class="ship-state-level"><span class="condition-marker severe {{#if ship.flooding}}active{{/if}}"></span>Flooding<input type="number" min="0" max="4" step="1" data-ship-field="system.ship.flooding" value="{{ship.flooding}}" {{#unless shipEditable}}disabled{{/unless}}></label>
+                <label class="ship-state-level"><span class="condition-marker normal {{#if ship.panickedCrew}}active{{/if}}"></span>Panicked crew<input type="number" min="0" max="100000" step="1" data-ship-field="system.ship.panickedCrew" value="{{ship.panickedCrew}}" {{#unless shipEditable}}disabled{{/unless}}></label>
+            </div>
+        </div>
+    </div>
+    <p class="ship-state-note">Sea state and active conditions are shown here. Apply other situational rulings through the roll dialog.</p>
+</section>

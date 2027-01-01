@@ -1,0 +1,47 @@
+<section class="ship-vessel-section">
+    <h2>Vessel</h2>
+    <div class="ship-vessel-layout">
+        <div class="ship-vessel-settings">
+            <label>Maximum Integrity<input type="number" min="1" max="500" step="1" data-ship-field="system.ship.maximumIntegrity" value="{{ship.maximumIntegrity}}" {{#unless shipEditable}}disabled{{/unless}}></label>
+            <label>Hull<input type="number" min="0" max="100" step="1" data-ship-field="system.ship.hull" value="{{ship.hull}}" {{#unless shipEditable}}disabled{{/unless}}></label>
+            <label>Minimum Crew<input type="number" min="0" max="100000" step="1" data-ship-field="system.ship.minimumCrew" value="{{ship.minimumCrew}}" {{#unless shipEditable}}disabled{{/unless}}></label>
+            <label>Current Crew<input type="number" min="0" max="100000" step="1" data-ship-field="system.ship.currentCrew" value="{{ship.currentCrew}}" {{#unless shipEditable}}disabled{{/unless}}></label>
+            <label>Top Speed (knots)<input type="number" min="0" max="1000" step="0.1" data-ship-field="system.ship.speedKnots" value="{{ship.speedKnots}}" {{#unless shipEditable}}disabled{{/unless}}></label>
+            <label>Current Speed (knots)<input type="number" min="0" max="1000" step="0.1" data-ship-field="system.ship.currentKnots" value="{{ship.currentKnots}}" {{#unless shipEditable}}disabled{{/unless}}></label>
+        </div>
+        <div class="ship-integrity-track" aria-label="Vessel Integrity track">
+            <div class="ship-integrity-heading"><strong>Integrity</strong><span>{{shipCurrentIntegrity}} / {{ship.maximumIntegrity}} remaining</span></div>
+            <div class="ship-integrity-rows">
+                {{#each shipIntegrityRows as |row|}}
+                    <div class="ship-integrity-row">
+                        <small>{{row.label}}</small>
+                        <div class="ship-integrity-row-dots">
+                            {{#each row.dots as |dot|}}
+                                <button type="button" class="integrity-box ship-integrity-dot {{dot.type}}" data-ship-integrity-dot="{{dot.index}}" title="Integrity {{dot.number}}: {{dot.label}}" aria-label="Integrity {{dot.number}}: {{dot.label}}" {{#unless @root.shipEditable}}disabled{{/unless}}></button>
+                            {{/each}}
+                        </div>
+                    </div>
+                {{/each}}
+            </div>
+            <div class="ship-integrity-legend">
+                <span><i class="bashing"></i>Bashing {{ship.damage.bashing}}</span>
+                <span><i class="lethal"></i>Lethal {{ship.damage.lethal}}</span>
+                <span><i class="aggravated"></i>Aggravated {{ship.damage.aggravated}}</span>
+                <small>Click a dot to mark damage; right-click to clear or downgrade it.</small>
+            </div>
+        </div>
+    </div>
+    <div class="ship-vessel-conditions">
+        <h3>Integrity Conditions</h3>
+        <div class="ship-vessel-condition-list">
+            {{#each shipConditionOptions as |condition|}}
+                <div class="ship-vessel-condition-row">
+                    <span class="condition-marker {{condition.markerClass}} {{#if condition.active}}active{{/if}}"></span>
+                    <strong>{{condition.label}}</strong>
+                    <span>{{condition.description}}</span>
+                </div>
+            {{/each}}
+        </div>
+        <p>Effective maximum speed: {{shipEffectiveKnots}} knots.{{#if shipSpeedOverLimit}} Current speed exceeds this condition-adjusted limit.{{/if}}</p>
+    </div>
+</section>

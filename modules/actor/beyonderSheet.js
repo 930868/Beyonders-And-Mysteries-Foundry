@@ -153,6 +153,35 @@ const {ActorSheetV2} = foundry.applications.sheets;
 const INVENTORY_ITEM_TYPES = new Set(["Weapon", "Armor", "Other", "Container"]);
 const CHARACTER_JOURNAL_FLAG = "characterJournalEntryUuid";
 
+function getPowerEnhancementsForChat(power) {
+    return Array.from(power?.system?.upgrades ?? [])
+        .map(upgrade => ({
+            sequence:Number(upgrade?.sequence),
+            description:String(upgrade?.description ?? "").trim()
+        }))
+        .filter(enhancement => Number.isInteger(enhancement.sequence) && enhancement.sequence >= 0 && enhancement.description)
+        .sort((a, b) => b.sequence - a.sequence);
+}
+
+function renderPowerEnhancementsChatHtml(power) {
+    const enhancements = getPowerEnhancementsForChat(power);
+    if (!enhancements.length) return "";
+
+    return `
+        <details class="beyond-roll-power-enhancements">
+            <summary>Enhancements</summary>
+            <div class="beyond-roll-power-enhancement-list" aria-label="Higher Sequence Enhancements">
+                ${enhancements.map(enhancement => `
+                    <details>
+                        <summary>S.${foundry.utils.escapeHTML(String(enhancement.sequence))}</summary>
+                        <p>${foundry.utils.escapeHTML(enhancement.description)}</p>
+                    </details>
+                `).join("")}
+            </div>
+        </details>
+    `;
+}
+
 class InlineCharacterJournalSheet extends foundry.applications.sheets.journal.JournalEntrySheet {
     constructor(document, mount, pageId = null) {
         super({
@@ -5119,7 +5148,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         }], {canEdit:this.isEditable});
 
         const description = String(power.system.description ?? "").trim();
-        const enhancementDescription = String(activeVersion.enhancementDescription ?? "").trim();
+        const enhancementsHtml = renderPowerEnhancementsChatHtml(power);
         await ChatMessage.create({
             speaker:ChatMessage.getSpeaker({actor:this.actor}),
             content:`
@@ -5132,10 +5161,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         ${description
                             ? `<p>${foundry.utils.escapeHTML(description)}</p>`
                             : `<p>No description configured.</p>`}
-                        ${enhancementDescription ? `
-                            <p><strong>S.${activeVersion.sequence} Enhancement:</strong> ${foundry.utils.escapeHTML(enhancementDescription)}</p>
-                        ` : ""}
                     </details>
+                    ${enhancementsHtml}
                     ${integrityRecoveryResult?.message ? `
                         <div class="beyond-roll-success-description beyond-roll-integrity-recovery">
                             <strong>Integrity Recovery:</strong>
@@ -5153,10 +5180,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
         const power = this.actor.items.get(event.currentTarget.dataset.showBeyonderPower);
         if (!power || power.type !== "BeyonderPower") return;
-        const currentSequence = this.actor.system.pathway?.sequence?.number;
-        const activeVersion = getEffectiveBeyonderPowerVersion(power.system, currentSequence);
         const description = String(power.system.description ?? "").trim();
-        const enhancementDescription = String(activeVersion.enhancementDescription ?? "").trim();
+        const enhancementsHtml = renderPowerEnhancementsChatHtml(power);
         await ChatMessage.create({
             speaker:ChatMessage.getSpeaker({actor:this.actor}),
             content:`
@@ -5169,10 +5194,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
                         ${description
                             ? `<p>${foundry.utils.escapeHTML(description)}</p>`
                             : `<p>No description configured.</p>`}
-                        ${enhancementDescription ? `
-                            <p><strong>S.${activeVersion.sequence} Enhancement:</strong> ${foundry.utils.escapeHTML(enhancementDescription)}</p>
-                        ` : ""}
                     </details>
+                    ${enhancementsHtml}
                 </div>
             `
         });
@@ -5604,11 +5627,7 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         const untrained = hasAbilityBase && abilityValue === 0;
         const successDescription = String(premadeRoll.successEffect ?? "").trim();
         const powerDescription = String(power.system.description ?? "").trim();
-        const enhancementDescription = String(activeVersion.enhancementDescription ?? "").trim();
-        const chatPowerDescription = [
-            powerDescription,
-            enhancementDescription ? `S.${activeVersion.sequence} Enhancement: ${enhancementDescription}` : ""
-        ].filter(Boolean).join("\n\n");
+        const powerEnhancements = getPowerEnhancementsForChat(power);
         const attributeValue = attributeRecord
             ? Math.max(0, Math.trunc(Number(attributeRecord.value) || 0))
             : 0;
@@ -5737,7 +5756,8 @@ export class BeyonderSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
             isDeterminationRoll:poolType === "determination",
             abilityKey:hasAbilityBase ? premadeRoll.ability : null,
             successDescription,
-            powerDescription:chatPowerDescription,
+            powerDescription,
+            powerEnhancements,
             integrityRecoverySource:{
                 id:power.id,
                 name:power.name,

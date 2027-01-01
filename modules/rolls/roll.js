@@ -195,6 +195,7 @@ export async function rollD10Pool({
     difficulty = 6,
     successDescription = "",
     powerDescription = "",
+    powerEnhancements = [],
     integrityRecoverySource = null,
     integrityRecoveryRollIndex = null,
     baseLabel = "Base Pool",
@@ -2970,6 +2971,20 @@ export async function rollD10Pool({
 
         const escapedSuccessDescription = foundry.utils.escapeHTML(String(successDescription ?? "").trim());
         const escapedPowerDescription = foundry.utils.escapeHTML(String(powerDescription ?? "").trim());
+        const powerEnhancementCards = Array.from(powerEnhancements ?? [])
+            .map(enhancement => ({
+                sequence:Number(enhancement?.sequence),
+                description:String(enhancement?.description ?? "").trim()
+            }))
+            .filter(enhancement => Number.isInteger(enhancement.sequence) && enhancement.sequence >= 0 && enhancement.description)
+            .sort((a, b) => b.sequence - a.sequence)
+            .map(enhancement => `
+                <details>
+                    <summary>S.${foundry.utils.escapeHTML(String(enhancement.sequence))}</summary>
+                    <p>${foundry.utils.escapeHTML(enhancement.description)}</p>
+                </details>
+            `)
+            .join("");
         const extendedRollCompleted = Boolean(extendedRollProgress &&
             extendedRollProgress.successes >= extendedRollProgress.target);
         const showExtendedRollRemoval = extendedRollCompleted && allowExtendedRollCompletionRemoval && !extendedRollRecord;
@@ -3218,6 +3233,15 @@ export async function rollD10Pool({
                         <details class="beyond-roll-power-description">
                             <summary>Ability Description</summary>
                             <p>${escapedPowerDescription}</p>
+                        </details>
+                    ` : ""}
+
+                    ${powerEnhancementCards ? `
+                        <details class="beyond-roll-power-enhancements">
+                            <summary>Enhancements</summary>
+                            <div class="beyond-roll-power-enhancement-list" aria-label="Higher Sequence Enhancements">
+                                ${powerEnhancementCards}
+                            </div>
                         </details>
                     ` : ""}
 

@@ -6,7 +6,7 @@ import {escapeHTML as escape, safeCount} from "../../../utils.js";
 
 const DAMAGE_IMMUNITY_SOCKET = "system.Beyond";
 const pendingDamageImmunityRequests = new Map();
-function readActorDamageImmunities(actor, damageType) {
+function readActorDamageImmunities(actor, damageType, {includeConversions = false} = {}) {
     if (!actor || !DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) return [];
     const currentSequence = actor.system?.pathway?.sequence?.number;
     const candidates = [];
@@ -39,24 +39,26 @@ function readActorDamageImmunities(actor, damageType) {
                 description:String(rule.description ?? "").trim()
             });
         });
-        const conversions = normalizeDamageLevelConversions(item.type === "BeyonderPower"
-            ? getEffectiveBeyonderPowerVersion(item.system, currentSequence).damageLevelConversions
-            : item.system?.damageLevelConversions)[damageType] ?? [];
-        conversions.forEach((rule, index) => candidates.push({
-            id:`${item.id}:${damageType}:conversion:${index}`,
-            index:index + 1,
-            name:String(item.name ?? "Damage Conversion"),
-            sourceType:item.type === "BeyonderPower" ? "Power" : item.type === "Transgression"
-                ? "Transgression"
-                : item.type === "Derangement" ? "Derangement"
-                    : (item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage"),
-            damageType,
-            effect:"convertLevel",
-            effectLabel:"Convert damage levels",
-            amount:rule.amount,
-            changeTo:rule.changeTo,
-            description:rule.description
-        }));
+        if (includeConversions) {
+            const conversions = normalizeDamageLevelConversions(item.type === "BeyonderPower"
+                ? getEffectiveBeyonderPowerVersion(item.system, currentSequence).damageLevelConversions
+                : item.system?.damageLevelConversions)[damageType] ?? [];
+            conversions.forEach((rule, index) => candidates.push({
+                id:`${item.id}:${damageType}:conversion:${index}`,
+                index:index + 1,
+                name:String(item.name ?? "Damage Conversion"),
+                sourceType:item.type === "BeyonderPower" ? "Power" : item.type === "Transgression"
+                    ? "Transgression"
+                    : item.type === "Derangement" ? "Derangement"
+                        : (item.system?.polarity === "disadvantage" ? "Disadvantage" : "Advantage"),
+                damageType,
+                effect:"convertLevel",
+                effectLabel:"Convert damage levels",
+                amount:rule.amount,
+                changeTo:rule.changeTo,
+                description:rule.description
+            }));
+        }
     }
 
     for (const source of getSealedArtifactModifierSources(actor.items)) {
@@ -77,24 +79,26 @@ function readActorDamageImmunities(actor, damageType) {
                 description:String(rule.description ?? "").trim()
             });
         });
-        const conversions = normalizeDamageLevelConversions(source.system?.damageLevelConversions)[damageType] ?? [];
-        conversions.forEach((rule, index) => candidates.push({
-            id:`${source.id}:${damageType}:conversion:${index}`,
-            index:index + 1,
-            name:source.name,
-            sourceType:"Sealed Artifact",
-            damageType,
-            effect:"convertLevel",
-            effectLabel:"Convert damage levels",
-            amount:rule.amount,
-            changeTo:rule.changeTo,
-            description:rule.description
-        }));
+        if (includeConversions) {
+            const conversions = normalizeDamageLevelConversions(source.system?.damageLevelConversions)[damageType] ?? [];
+            conversions.forEach((rule, index) => candidates.push({
+                id:`${source.id}:${damageType}:conversion:${index}`,
+                index:index + 1,
+                name:source.name,
+                sourceType:"Sealed Artifact",
+                damageType,
+                effect:"convertLevel",
+                effectLabel:"Convert damage levels",
+                amount:rule.amount,
+                changeTo:rule.changeTo,
+                description:rule.description
+            }));
+        }
     }
 
     for (const entry of getActiveTiedModifiers(actor)) {
         const {item, resource, tied, index:tiedIndex} = entry;
-        if (!["damageImmunities", "damageLevelConversion"].includes(tied.modifierType)) continue;
+        if (tied.modifierType !== "damageImmunities" && !(includeConversions && tied.modifierType === "damageLevelConversion")) continue;
         const isConversion = tied.modifierType === "damageLevelConversion";
         const rules = isConversion
             ? normalizeDamageLevelConversions(tied.damageLevelConversions)[damageType] ?? []
@@ -132,8 +136,7 @@ function readActorDamageImmunities(actor, damageType) {
 
 function describeRule(rule) {
     let description;
-    if (rule.effect === "convertLevel") description = `Convert up to ${rule.amount} ${DAMAGE_TYPE_LABELS[rule.damageType]} level${rule.amount === 1 ? "" : "s"} to ${DAMAGE_TYPE_LABELS[rule.changeTo] ?? "Aggravated"}`;
-    else if (rule.effect === "reduce") description = `Reduce damage by ${rule.amount} level${rule.amount === 1 ? "" : "s"}`;
+    if (rule.effect === "reduce") description = `Reduce damage by ${rule.amount} level${rule.amount === 1 ? "" : "s"}`;
     else if (rule.effect === "halve") description = "Split damage in half, rounding down to a whole level";
     else if (rule.effect === "change") description = `Change damage to ${DAMAGE_TYPE_LABELS[rule.changeTo] ?? "Bashing"}`;
     else description = "Ignore this damage completely";
@@ -161,7 +164,7 @@ async function promptForDamageImmunities(actor, levels, damageType, source, rule
         content:`
             <div class="damage-immunity-dialog">
                 <p><strong>${levels} ${DAMAGE_TYPE_LABELS[damageType]}</strong> damage${source ? ` from ${escape(source)}` : ""} is about to be applied.</p>
-                <p>Select each applicable immunity or damage conversion. Unselected conversions leave the damage unchanged.</p>
+                <p>Select each applicable damage immunity. Unselected rules leave the damage unchanged.</p>
                 <div class="damage-immunity-choice-list">${options}</div>
             </div>
         `
@@ -174,13 +177,111 @@ async function promptForDamageImmunities(actor, levels, damageType, source, rule
     }).map(rule => rule.id);
 }
 
+async function promptForOutgoingDamageConversions(actor, segments, rules, source, target) {
+    const options = rules.map((rule, index) => `
+        <label class="damage-immunity-choice">
+            <input type="checkbox" name="outgoingDamageConversion${index}">
+            <span class="damage-immunity-choice-copy">
+                <strong>${escape(rule.name)} <small>${escape(rule.sourceType)} Â· ${escape(DAMAGE_TYPE_LABELS[rule.damageType])} rule ${rule.index}</small></strong>
+                <span>Convert up to ${rule.amount} ${escape(DAMAGE_TYPE_LABELS[rule.damageType])} level${rule.amount === 1 ? "" : "s"} to ${escape(DAMAGE_TYPE_LABELS[rule.changeTo] ?? rule.changeTo)}.</span>
+                ${rule.description ? `<em>Applies when: ${escape(rule.description)}</em>` : `<em>No applicability description configured.</em>`}
+            </span>
+        </label>
+    `).join("");
+    const damageList = segments
+        .map(segment => `${safeCount(segment.levels)} ${DAMAGE_TYPE_LABELS[segment.damageType]}`)
+        .join(", ");
+    const response = await foundry.applications.api.DialogV2.input({
+        classes:["beyond-damage-immunity-dialog", "beyond-outgoing-damage-conversion-dialog"],
+        window:{title:`${actor.name}: Damage You Deal`},
+        position:{width:560},
+        rejectClose:false,
+        content:`
+            <div class="damage-immunity-dialog">
+                <p>You are dealing <strong>${escape(damageList)}</strong>${source ? ` with ${escape(source)}` : ""}${target ? ` to <strong>${escape(target)}</strong>` : ""}.</p>
+                <p>Select any conversions you want to apply to this damage. Closing this window leaves it unchanged.</p>
+                <div class="damage-immunity-choice-list">${options}</div>
+            </div>
+        `
+    });
+    if (!response) return [];
+    return rules.filter((rule, index) => {
+        const value = response[`outgoingDamageConversion${index}`];
+        return value === true || value === "true" || value === "on";
+    }).map(rule => rule.id);
+}
+
+/** Let the source of damage choose which of their configured conversions apply. */
+export async function resolveOutgoingDamage(actor, {segments = [], source = "", target = ""} = {}) {
+    const normalizedSegments = [];
+    for (const segment of Array.isArray(segments) ? segments : []) {
+        const damageType = segment?.damageType;
+        const levels = safeCount(segment?.levels);
+        if (!levels || !DAMAGE_TYPE_OPTIONS.some(option => option.value === damageType)) continue;
+        const existing = normalizedSegments.find(entry => entry.damageType === damageType);
+        if (existing) existing.levels += levels;
+        else normalizedSegments.push({levels, damageType});
+    }
+    if (!actor || !normalizedSegments.length) return {segments:normalizedSegments, selected:[], summary:""};
+
+    const rules = normalizedSegments.flatMap(segment =>
+        readActorDamageImmunities(actor, segment.damageType, {includeConversions:true})
+            .filter(rule => rule.effect === "convertLevel")
+    );
+    if (!rules.length) return {segments:normalizedSegments, selected:[], summary:""};
+
+    const selectedIds = await promptForOutgoingDamageConversions(actor, normalizedSegments, rules, source, target);
+    if (!selectedIds.length) return {segments:normalizedSegments, selected:[], summary:""};
+
+    const convertedSegments = normalizedSegments.map(segment => ({...segment}));
+    const appliedRules = [];
+    for (const rule of rules.filter(candidate => selectedIds.includes(candidate.id))) {
+        if (rule.changeTo === rule.damageType) continue;
+        const sourceSegment = convertedSegments.find(segment => segment.damageType === rule.damageType && segment.levels > 0);
+        if (!sourceSegment) continue;
+        const amount = Math.min(sourceSegment.levels, safeCount(rule.amount));
+        if (!amount) continue;
+        sourceSegment.levels -= amount;
+        const destination = convertedSegments.find(segment => segment.damageType === rule.changeTo);
+        if (destination) destination.levels += amount;
+        else convertedSegments.push({levels:amount, damageType:rule.changeTo});
+        appliedRules.push({
+            ...rule,
+            convertedAmount:amount
+        });
+    }
+    const finalSegments = convertedSegments.filter(segment => segment.levels > 0);
+    const summary = appliedRules.map(rule =>
+        `${rule.name}: converted ${rule.convertedAmount} ${DAMAGE_TYPE_LABELS[rule.damageType]} level${rule.convertedAmount === 1 ? "" : "s"} to ${DAMAGE_TYPE_LABELS[rule.changeTo] ?? rule.changeTo}`
+    ).join("; ");
+    return {segments:finalSegments, selected:appliedRules, summary};
+}
+
 export function getActiveTargetOwner(actor) {
-    const owners = Array.from(game.users ?? [])
-        .filter(user => user.active && actor.testUserPermission?.(user, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER));
-    return owners.find(user => !user.isGM && user.character?.uuid === actor.uuid) ??
-        owners.find(user => !user.isGM) ??
-        owners.find(user => user.isGM) ??
+    if (!actor) return null;
+    const activeUsers = Array.from(game.users ?? []).filter(user => user.active);
+    const activeGM = game.users?.activeGM;
+    const playerOwners = activeUsers.filter(user => {
+        const isAssignedCharacter = user.character?.uuid === actor.uuid;
+        const explicitPermission = Number(actor.ownership?.[user.id]) >= CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
+        if (user.isGM) return false;
+        if (isAssignedCharacter) return true;
+        return explicitPermission && actor.testUserPermission?.(user, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER);
+    });
+    return playerOwners.find(user => user.character?.uuid === actor.uuid) ??
+        playerOwners[0] ??
+        (game.user?.isGM && game.user.active ? game.user : null) ??
+        (activeGM?.active ? activeGM : null) ??
+        activeUsers.find(user => user.isGM) ??
         null;
+}
+
+export function canUserResolveActor(actor, user) {
+    return Boolean(actor && user && (
+        user.isGM ||
+        user.character?.uuid === actor.uuid ||
+        actor.testUserPermission?.(user, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER)
+    ));
 }
 
 function promptOnActiveOwner(actor, levels, damageType, source, owner) {
@@ -219,7 +320,7 @@ export function initializeDamageImmunitySocket() {
             let result = {cancelled:true, selectedIds:[]};
             try {
                 const actor = await fromUuid(message.actorUuid);
-                if (actor?.testUserPermission?.(game.user, CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER) || game.user.isGM) {
+                if (canUserResolveActor(actor, game.user)) {
                     const levels = safeCount(message.levels);
                     const damageType = DAMAGE_TYPE_OPTIONS.some(option => option.value === message.damageType) ? message.damageType : "bashing";
                     const rules = readActorDamageImmunities(actor, damageType);
@@ -265,9 +366,6 @@ export async function resolveIncomingDamage(actor, {levels, damageType, source =
         ? await promptOnActiveOwner(actor, originalLevels, damageType, source, owner)
         : await promptForDamageImmunities(actor, originalLevels, damageType, source, rules);
     if (selectedIds === null) {
-        if (rules.every(rule => rule.effect === "convertLevel")) {
-            return {levels:originalLevels, damageType, segments:[{levels:originalLevels, damageType}], selected:[], cancelled:false};
-        }
         return {levels:originalLevels, damageType, selected:[], cancelled:true};
     }
 
@@ -280,15 +378,6 @@ export async function resolveIncomingDamage(actor, {levels, damageType, source =
         else if (rule.effect === "halve") adjustedLevels = adjustedLevels - affected + Math.floor(affected / 2);
     }
     const segments = adjustedLevels > 0 ? [{levels:adjustedLevels, damageType}] : [];
-    for (const rule of selected.filter(entry => entry.effect === "convertLevel")) {
-        const source = segments.find(segment => segment.damageType === damageType && segment.levels > 0);
-        if (!source) continue;
-        const converted = Math.min(source.levels, rule.amount);
-        source.levels -= converted;
-        const destination = segments.find(segment => segment.damageType === rule.changeTo);
-        if (destination) destination.levels += converted;
-        else segments.push({levels:converted, damageType:rule.changeTo});
-    }
     const changeRule = selected.find(rule => rule.effect === "change");
     if (changeRule) {
         let remaining = changeRule.limit ?? Number.POSITIVE_INFINITY;
